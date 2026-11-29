@@ -706,7 +706,7 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
 
         var badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
         var errors = Assert.IsType<Dictionary<string, string[]>>(badRequest.Value);
-        Assert.Equal("Decision cannot reference itself.", Assert.Single(errors["parentDecisionIds"]));
+        Assert.Equal($"Decision {child.Id} cannot be its own parent.", Assert.Single(errors["parentDecisionIds"]));
         var connections = await repository.GetConnectionsAsync(child.Slug, CancellationToken.None);
         Assert.Equal(parent.Id, Assert.Single(connections!.Connected).Id);
         Assert.Equal(before, await FollowUpSnapshotAsync(parent.Id, child.Id));
@@ -910,6 +910,157 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
         command.Parameters.AddWithValue("decision_id", decisionId);
         var actualParentIds = (int[])(await command.ExecuteScalarAsync())!;
         Assert.Equal(expectedParentIds.Order().ToArray(), actualParentIds);
+    }
+
+    [Theory]
+    [InlineData("missing", false)]
+    [InlineData("deleted", false)]
+    [InlineData("other-project", false)]
+    [InlineData("missing", true)]
+    [InlineData("deleted", true)]
+    [InlineData("other-project", true)]
+    [InlineData("self", false)]
+    [InlineData("mixed-self", false)]
+    [InlineData("duplicate-self", false)]
+    [InlineData("self", true)]
+    [InlineData("mixed-self", true)]
+    [InlineData("duplicate-self", true)]
+    public async Task Invalid_parents_roll_back_the_entire_write(string kind, bool patch)
+    {
+        var parent = await repository.CreateAsync(ProjectId, UserId, Draft("Original parent"), CancellationToken.None);
+        var replacement = await repository.CreateAsync(ProjectId, UserId, Draft("Replacement parent"), CancellationToken.None);
+        var child = await repository.CreateAsync(ProjectId, UserId, Draft("Unchanged child", [parent.Id, replacement.Id]), CancellationToken.None);
+        var badId = int.MaxValue;
+        var selfParent = kind is "self" or "mixed-self" or "duplicate-self";
+        if (selfParent)
+        {
+            // This class owns its isolated database and runs its tests serially.
+            // Read the next identity without advancing it so Create receives its own ID.
+            badId = patch ? child.Id : checked((int)await database.Count(
+                "SELECT last_value + 1 FROM decisions_id_seq"));
+        }
+        else if (kind != "missing")
+        {
+            var invalid = await repository.CreateAsync(kind == "other-project" ? OtherProjectId : ProjectId,
+                UserId, Draft("Invalid parent"), CancellationToken.None);
+            badId = invalid.Id;
+            if (kind == "deleted")
+            {
+                await repository.DeleteAsync(invalid.Slug, UserId, CancellationToken.None);
+            }
+        }
+        int[] parentIds = kind switch
+        {
+            "self" => [badId],
+            "duplicate-self" => [badId, badId],
+            _ => [replacement.Id, badId],
+        };
+        var before = await SnapshotDecisionTables();
+        var error = await Assert.ThrowsAsync<DecisionValidationException>(async () =>
+        {
+            if (patch)
+            {
+                await repository.UpdateDraftAsync(child.Slug, UserId, new UpdateDecisionDraftRequest(
+                    "Must roll back", "Changed context", null, null, null, "changed-topic", null, null,
+                    [Signal("Changed")], [new DecisionOptionInput("Changed", true, 0)], parentIds),
+                    CancellationToken.None);
+            }
+            else
+            {
+                await repository.CreateAsync(ProjectId, UserId, Draft("Must not exist", parentIds), CancellationToken.None);
+            }
+        });
+        Assert.Equal("parentDecisionIds", error.Field);
+        Assert.Equal(selfParent
+            ? $"Decision {badId} cannot be its own parent."
+            : $"Decision {badId} does not exist in this project.", error.Message);
+        Assert.Equal(before, await SnapshotDecisionTables());
+    }
+
+    [Fact]
+    public async Task Valid_parents_and_topic_save_and_null_preserves_while_empty_clears_edges()
+    {
+        var first = await repository.CreateAsync(ProjectId, UserId, Draft("First"), CancellationToken.None);
+        var second = await repository.CreateAsync(ProjectId, UserId, Draft("Second"), CancellationToken.None);
+        var child = await repository.CreateAsync(ProjectId, UserId, Draft("Child", [first.Id]), CancellationToken.None);
+        Assert.Equal("pricing", child.Topic);
+        Assert.Equal(first.Id, Assert.Single((await repository.GetConnectionsAsync(child.Slug, CancellationToken.None))!.Connected).Id);
+
+        foreach (var parents in new IReadOnlyList<int>?[] { [second.Id], [second.Id, second.Id], null, Array.Empty<int>() })
+        {
+            await repository.UpdateDraftAsync(child.Slug, UserId, new UpdateDecisionDraftRequest(
+                null, null, null, null, null, null, null, null, null, null, parents), CancellationToken.None);
+            var connected = (await repository.GetConnectionsAsync(child.Slug, CancellationToken.None))!.Connected;
+            if (parents is { Count: 0 }) Assert.Empty(connected);
+            else Assert.Equal(second.Id, Assert.Single(connected).Id);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Create_accepts_null_or_empty_parents(bool empty)
+    {
+        var child = await repository.CreateAsync(ProjectId, UserId,
+            Draft("No parents", empty ? Array.Empty<int>() : null), CancellationToken.None);
+        Assert.Empty((await repository.GetConnectionsAsync(child.Slug, CancellationToken.None))!.Connected);
+    }
+
+    [Fact]
+    public async Task Candidate_parent_share_lock_waits_and_rechecks_deletion_before_replacing_edges()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = timeout.Token;
+        var original = await repository.CreateAsync(ProjectId, UserId, Draft("Original parent"), ct);
+        var candidate = await repository.CreateAsync(ProjectId, UserId, Draft("Candidate parent"), ct);
+        var child = await repository.CreateAsync(ProjectId, UserId, Draft("Child", [original.Id]), ct);
+        var before = await FollowUpSnapshotAsync(original.Id, candidate.Id, child.Id);
+
+        // This writer intentionally bypasses the service's project lock.
+        await using var writer = await database.DataSource.OpenConnectionAsync(ct);
+        await using var transaction = await writer.BeginTransactionAsync(ct);
+        await using (var deletion = new NpgsqlCommand(
+            "UPDATE decisions SET is_deleted = true WHERE id = @id", writer, transaction))
+        {
+            deletion.Parameters.AddWithValue("id", candidate.Id);
+            Assert.Equal(1, await deletion.ExecuteNonQueryAsync(ct));
+        }
+
+        var patch = DraftController().Patch(child.Slug, ReplaceParents(candidate.Id) with { Title = "Changed" }, ct);
+        await using var waiting = database.DataSource.CreateCommand("""
+            SELECT EXISTS (
+                SELECT 1 FROM pg_stat_activity
+                WHERE datname = current_database() AND wait_event_type = 'Lock'
+                  AND query LIKE '%FOR SHARE%'
+                  AND @writer_pid = ANY(pg_blocking_pids(pid))
+            )
+            """);
+        waiting.Parameters.AddWithValue("writer_pid", writer.ProcessID);
+        while (!(bool)(await waiting.ExecuteScalarAsync(ct))!)
+        {
+            Assert.False(patch.IsCompleted, "Parent validation must wait for the candidate row lock.");
+            await Task.Delay(20, ct);
+        }
+
+        await transaction.CommitAsync(ct);
+        var result = await patch.WaitAsync(ct);
+        var badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
+        var errors = Assert.IsType<Dictionary<string, string[]>>(badRequest.Value);
+        Assert.Equal($"Decision {candidate.Id} does not exist in this project.", Assert.Single(errors["parentDecisionIds"]));
+        Assert.Equal("Child", (await repository.GetAsync(child.Slug, ct))!.Title);
+        Assert.Equal(before, await FollowUpSnapshotAsync(original.Id, candidate.Id, child.Id));
+    }
+
+    private async Task<string[]> SnapshotDecisionTables()
+    {
+        var snapshots = new List<string>();
+        foreach (var table in new[] { "decisions", "decision_options", "decision_signals", "decision_edges" })
+        {
+            await using var command = database.DataSource.CreateCommand(
+                $"SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY id), '[]'::jsonb)::text FROM {table} t");
+            snapshots.Add((string)(await command.ExecuteScalarAsync())!);
+        }
+        return snapshots.ToArray();
     }
 
     private static CreateDecisionDraftRequest Draft(string title, IReadOnlyList<int>? parents = null, int? meetingId = null) =>

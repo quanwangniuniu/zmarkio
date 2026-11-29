@@ -113,6 +113,34 @@ public sealed class TenantIsolationTests : IAsyncLifetime
         Assert.Equal("Globex secret", await Scalar<string>($"SELECT title FROM org_globex.decisions WHERE slug = '{GlobexSlug}'"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Parent_validation_errors_are_mapped_to_field_level_400(bool patch)
+    {
+        await using var factory = new PostgresApiFactory(postgres.GetConnectionString());
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", JwtTestTokenFactory.CreateValidToken(AcmeUser));
+        client.DefaultRequestHeaders.Add("x-project-id", SharedProject.ToString());
+        var path = "/api/decisions/drafts";
+        if (patch)
+        {
+            using var created = await client.PostAsJsonAsync(path, new { title = "Existing draft" });
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            using var draft = System.Text.Json.JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+            path += $"/{draft.RootElement.GetProperty("slug").GetString()}";
+        }
+
+        var payload = new { parentDecisionIds = new[] { 123 }, topic = "pricing" };
+        using var response = patch
+            ? await client.PatchAsJsonAsync(path, payload)
+            : await client.PostAsJsonAsync(path, payload);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = await response.Content.ReadFromJsonAsync<Dictionary<string, string[]>>();
+        Assert.Equal("Decision 123 does not exist in this project.", Assert.Single(errors!["parentDecisionIds"]));
+        Assert.Single(errors);
+    }
+
     [Fact]
     public async Task Connections_http_routes_keep_response_and_permissions_with_postgres_di()
     {

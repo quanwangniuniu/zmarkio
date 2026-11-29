@@ -102,15 +102,21 @@ public sealed class DecisionRelationshipService(
 
         if (parentDecisionIds.Contains(decisionId))
         {
-            throw new DecisionValidationException("parentDecisionIds", "Decision cannot reference itself.");
+            throw new DecisionValidationException("parentDecisionIds", $"Decision {decisionId} cannot be its own parent.");
         }
 
         var candidates = parentDecisionIds.Distinct().ToArray();
-        if (candidates.Length > 0 &&
-            await repository.CountValidParentsAsync(session, projectId, candidates, ct) != candidates.Length)
+        if (candidates.Length > 0)
         {
-            throw new DecisionValidationException(
-                "parentDecisionIds", "Each parent must be an existing, non-deleted decision in the same project.");
+            var validIds = await repository.LockValidParentIdsAsync(session, projectId, candidates, ct);
+            foreach (var parentId in candidates)
+            {
+                if (!validIds.Contains(parentId))
+                {
+                    throw new DecisionValidationException(
+                        "parentDecisionIds", $"Decision {parentId} does not exist in this project.");
+                }
+            }
         }
 
         await repository.DeleteIncomingFollowUpEdgesAsync(session, decisionId, ct);

@@ -1,4 +1,5 @@
 import { metaSpec } from '@/src/platforms/meta';
+import { tiktokSpec } from '@/src/platforms/tiktok';
 import type { PlatformField, PlatformSpec } from '@/src/platforms/types';
 import { validateCopy } from '@/src/platforms/validateCopy';
 
@@ -12,6 +13,25 @@ describe('validateCopy', () => {
     expect(validateCopy(metaSpec, { [field]: atLimit })).toEqual([]);
     expect(validateCopy(metaSpec, { [field]: atLimit + ' ' })).toEqual([
       { field, rule: 'max_chars', actual: limit + 1, limit },
+    ]);
+  });
+
+  it.each<[string, number]>([
+    ['A', 1], ['文', 2], ['あ', 2], ['한', 2], ['，', 2],
+    ['𠀀', 2], ['\u{1B11F}', 2], ['ｱ', 1],
+  ])('counts %s as %i toward the TikTok ad text limit', (character, width) => {
+    const atLimit = character.repeat(100 / width);
+    expect(validateCopy(tiktokSpec, { ad_text: atLimit })).toEqual([]);
+    expect(validateCopy(tiktokSpec, { ad_text: atLimit + character })).toEqual([
+      { field: 'ad_text', rule: 'max_chars', actual: 100 + width, limit: 100 },
+    ]);
+  });
+
+  it('adds wide and narrow characters in the same TikTok draft', () => {
+    const atLimit = '中A'.repeat(33) + 'B';
+    expect(validateCopy(tiktokSpec, { ad_text: atLimit })).toEqual([]);
+    expect(validateCopy(tiktokSpec, { ad_text: atLimit + '，' })).toEqual([
+      { field: 'ad_text', rule: 'max_chars', actual: 102, limit: 100 },
     ]);
   });
 
@@ -68,8 +88,8 @@ describe('validateCopy', () => {
 
   it.each([
     {
-      key: 'wide_title', label: 'Wide title', type: 'string', required: false,
-      limits: { maxChars: 30, characterCounting: 'double-width' },
+      key: 'post', label: 'Post', type: 'string', required: false,
+      limits: { maxChars: 280, characterCounting: 'x-weighted' },
     },
     {
       key: 'headlines', label: 'Headlines', type: 'string[]', required: false,

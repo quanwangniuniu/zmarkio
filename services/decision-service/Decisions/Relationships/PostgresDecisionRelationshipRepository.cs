@@ -215,20 +215,28 @@ public sealed class PostgresDecisionRelationshipRepository
         }
     }
 
-    internal async Task<long> CountValidParentsAsync(
+    internal async Task<HashSet<int>> LockValidParentIdsAsync(
         TenantSession session, int projectId, int[] candidateParentIds, CancellationToken ct)
     {
         using var parentCheck = CreateCommand(session);
         parentCheck.CommandText = """
-            SELECT COUNT(*)
+            SELECT id
             FROM decisions
             WHERE id = ANY(@parent_ids)
               AND project_id = @project_id
               AND is_deleted = false
+            ORDER BY id
+            FOR SHARE
             """;
         parentCheck.Parameters.AddWithValue("parent_ids", candidateParentIds);
         parentCheck.Parameters.AddWithValue("project_id", projectId);
-        return Convert.ToInt64(await parentCheck.ExecuteScalarAsync(ct));
+        var validIds = new HashSet<int>();
+        await using var reader = await parentCheck.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            validIds.Add(reader.GetInt32(0));
+        }
+        return validIds;
     }
 
     internal async Task<bool> IntroducesCycleAsync(
