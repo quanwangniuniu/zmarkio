@@ -5,6 +5,7 @@ from django.core.cache import cache
 from django.db import transaction
 from rest_framework import serializers
 
+from calendars.models import CalendarSettings
 from campaign.models import Campaign, PerformanceCheckIn, PerformanceSnapshot
 from csm.models import Ticket
 from decision.models import Decision, Review, Signal
@@ -52,29 +53,6 @@ NAVIGATION_GROUPS = {
     'content': (('ads_draft', 'Ads Draft'), ('email_draft', 'Email Draft'), ('notion', 'Notion')),
     'collaborate': (('meetings', 'Meetings'), ('calendar', 'Calendar'), ('messages', 'Messages'), ('miro', 'Miro')),
     'tools': (('workflows', 'Workflows'), ('timeline', 'Timeline')),
-}
-
-# Surface keys follow `calendar.<field>.<value>`; `nav_item` maps to `nav.item.calendar.*`.
-# Only in-app pages read this config. The public `/book/[orgSlug]/[linkSlug]` page never does,
-# so booking links already sent out keep working when Calendar surfaces are disabled.
-CALENDAR_SURFACES = {
-    'tab': (('day', 'Day'), ('week', 'Week'), ('month', 'Month'), ('year', 'Year'), ('agenda', 'Agenda')),
-    'section': (
-        ('scope_switch', 'Booking link scope switch'),
-        ('toolbar_today', 'Today button'),
-        ('toolbar_navigation', 'Previous / next buttons'),
-        ('toolbar_all_events', 'All events toggle'),
-        ('toolbar_ask_agent', 'Ask Agent button'),
-    ),
-    'panel': (('sidebar', 'Calendar sidebar'),),
-    'nav_item': (('booking_links', 'Booking links'),),
-}
-
-CALENDAR_SURFACE_ATTRIBUTES = {
-    'tab': LIST_ATTRIBUTES,
-    'section': ('enabled',),
-    'panel': ('enabled',),
-    'nav_item': ('enabled',),
 }
 
 TASK_SURFACES = {
@@ -126,9 +104,9 @@ MODULE_OPTION_FIELDS = {
         for group, items in NAVIGATION_GROUPS.items()
     },
     'calendar': {
-        # Week is the page's default view, so it cannot be disabled.
-        field: OptionField(None, field, None, CALENDAR_SURFACE_ATTRIBUTES[field], items, 'week' if field == 'tab' else None)
-        for field, items in CALENDAR_SURFACES.items()
+        'tab': OptionField(CalendarSettings, 'default_view', None, LIST_ATTRIBUTES),
+        'scope': OptionField(None, 'scope', None, ('enabled',), (('team', 'Team'), ('personal', 'Personal')), 'personal'),
+        'toolbar': OptionField(None, 'toolbar', None, ('enabled',), (('booking_links', 'Create Booking link'),)),
     },
     'tasks': {
         **{field: OptionField(None, field, None, LIST_ATTRIBUTES, items) for field, items in TASK_SURFACES.items()},

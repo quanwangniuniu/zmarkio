@@ -63,12 +63,7 @@ const MODULE_SECTIONS: Record<ModuleKey, { title: string; fields: Record<string,
   },
   calendar: {
     title: 'Calendar',
-    fields: {
-      tab: 'View Tabs',
-      section: 'Sections & Toolbar',
-      panel: 'Panels',
-      nav_item: 'Navigation',
-    },
+    fields: { tab: 'Views', scope: 'Booking Link Scope', toolbar: 'Toolbar' },
   },
   tasks: {
     title: 'Tasks Page',

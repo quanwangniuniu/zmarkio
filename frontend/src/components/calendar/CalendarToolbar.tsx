@@ -5,7 +5,7 @@ import Link from "next/link";
 import type { CalendarViewType } from "@/lib/api/calendarApi";
 import { ChevronLeft, ChevronRight, Link2 } from "lucide-react";
 import { useBuildUrl } from "@/lib/buildUrl";
-import { calendarViewTabs, isCalendarSurfaceEnabled } from "@/lib/calendar/calendarConfig";
+import { calendarViewLabel, isBookingLinksEnabled, visibleCalendarViews } from "@/lib/calendar/calendarConfig";
 import { useOptionConfigVersion } from "@/lib/orgCustomization/configLoader";
 
 type CalendarToolbarProps = {
@@ -35,8 +35,6 @@ export function CalendarToolbar({
 }: CalendarToolbarProps) {
   const buildUrl = useBuildUrl();
   useOptionConfigVersion();
-  const showToday = isCalendarSurfaceEnabled("section.toolbar_today");
-  const showNavigation = isCalendarSurfaceEnabled("section.toolbar_navigation");
 
   return (
     <header
@@ -44,36 +42,32 @@ export function CalendarToolbar({
       data-testid="calendar-toolbar"
     >
       <div className="flex min-w-0 flex-wrap items-center gap-2 sm:flex-nowrap sm:gap-3">
-        {showToday && (
+        <button
+          type="button"
+          onClick={onToday}
+          className="inline-flex shrink-0 items-center rounded-md border border-[#3CCED7] px-3 py-1.5 text-sm font-medium text-[#3CCED7] transition-colors hover:bg-[#3CCED7]/10"
+          data-testid="calendar-today"
+        >
+          Today
+        </button>
+        <div className="flex shrink-0 items-center">
           <button
             type="button"
-            onClick={onToday}
-            className="inline-flex shrink-0 items-center rounded-md border border-[#3CCED7] px-3 py-1.5 text-sm font-medium text-[#3CCED7] transition-colors hover:bg-[#3CCED7]/10"
-            data-testid="calendar-today"
+            onClick={() => onOffset("prev")}
+            className="flex h-8 w-8 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100"
+            aria-label="Previous period"
           >
-            Today
+            <ChevronLeft className="h-4 w-4" />
           </button>
-        )}
-        {showNavigation && (
-          <div className="flex shrink-0 items-center">
-            <button
-              type="button"
-              onClick={() => onOffset("prev")}
-              className="flex h-8 w-8 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100"
-              aria-label="Previous period"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onOffset("next")}
-              className="flex h-8 w-8 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100"
-              aria-label="Next period"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
-        )}
+          <button
+            type="button"
+            onClick={() => onOffset("next")}
+            className="flex h-8 w-8 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100"
+            aria-label="Next period"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
         <span
           data-testid="calendar-header-title"
           className="min-w-0 flex-1 truncate text-sm font-semibold text-gray-900 sm:text-base"
@@ -83,7 +77,7 @@ export function CalendarToolbar({
       </div>
 
       <div className="flex min-w-0 items-center gap-2 sm:gap-3" ref={viewSwitcherRef}>
-        {onShowAllEventsChange && isCalendarSurfaceEnabled("section.toolbar_all_events") && (
+        {onShowAllEventsChange && (
           <div
             className="inline-flex shrink-0 items-center gap-2 text-xs text-gray-600 sm:text-sm"
             data-testid="calendar-all-events-toggle"
@@ -109,7 +103,7 @@ export function CalendarToolbar({
             </button>
           </div>
         )}
-        {isCalendarSurfaceEnabled("nav_item.booking_links") && (
+        {isBookingLinksEnabled() && (
           <Link
             href={buildUrl("/calendar/booking-links")}
             className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[#3CCED7] bg-[#3CCED7]/10 px-3 py-1.5 text-xs font-medium text-[#0E8A96] transition-colors hover:bg-[#3CCED7]/20 sm:text-sm"
@@ -119,7 +113,7 @@ export function CalendarToolbar({
             Create Booking link
           </Link>
         )}
-        {onAskAgent && isCalendarSurfaceEnabled("section.toolbar_ask_agent") && (
+        {onAskAgent && (
           <button
             type="button"
             onClick={onAskAgent}
@@ -134,7 +128,7 @@ export function CalendarToolbar({
           data-testid="calendar-view-tabs"
           role="tablist"
         >
-          {calendarViewTabs().map(({ view, label }) => {
+          {visibleCalendarViews().map((view) => {
             const isActive = currentView === view;
             return (
               <button
@@ -151,7 +145,7 @@ export function CalendarToolbar({
                     : "text-gray-600 hover:text-gray-900"
                 }`}
               >
-                {label}
+                {calendarViewLabel(view)}
               </button>
             );
           })}

@@ -43,7 +43,7 @@ import {
 } from '@/lib/bookingLinkList';
 import BookingLinkQuickInvite from './BookingLinkQuickInvite';
 import { CalendarScopeSwitch } from './CalendarScopeSwitch';
-import { isCalendarSurfaceEnabled } from '@/lib/calendar/calendarConfig';
+import { enabledBookingScopes } from '@/lib/calendar/calendarConfig';
 import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
 import toast from 'react-hot-toast';
 
@@ -123,6 +123,7 @@ interface BookingLinkManagerProps {
 export default function BookingLinkManager({ orgSlug }: BookingLinkManagerProps) {
   const projectId = useProjectStore((state) => state.activeProject?.id ?? null);
   useOptionConfigVersion();
+  const teamScopeEnabled = enabledBookingScopes().includes('team');
   const [links, setLinks] = useState<BookingLinkDTO[]>([]);
   const [calendars, setCalendars] = useState<CalendarDTO[]>([]);
   const [members, setMembers] = useState<ProjectMemberData[]>([]);
@@ -386,7 +387,7 @@ export default function BookingLinkManager({ orgSlug }: BookingLinkManagerProps)
   }, [calendars, creatingCalendar]);
 
   const startCreating = () => {
-    const scope = defaultBookingScope(calendars);
+    const scope = teamScopeEnabled ? defaultBookingScope(calendars) : 'personal';
     const calendarId = defaultCalendarId(calendars, scope);
     setForm({
       ...DEFAULT_FORM,
@@ -668,7 +669,7 @@ export default function BookingLinkManager({ orgSlug }: BookingLinkManagerProps)
               </div>
             </div>
 
-            {isCalendarSurfaceEnabled('section.scope_switch') && (
+            {teamScopeEnabled && (
               <div className="sm:col-span-2">
                 <p className="block text-xs font-medium text-gray-600">Type</p>
                 <div className="mt-1">
