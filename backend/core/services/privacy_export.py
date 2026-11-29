@@ -312,15 +312,18 @@ def _query_variation_rows(user):
         # information_schema filters by privileges and could hide real permission faults.
         cursor.execute(
             """
-            SELECT n.nspname
+            SELECT n.nspname, COUNT(a.attnum) = 2 AS has_platform_fields
             FROM pg_catalog.pg_namespace AS n
             JOIN pg_catalog.pg_class AS c ON c.relnamespace = n.oid
+            LEFT JOIN pg_catalog.pg_attribute AS a ON a.attrelid = c.oid
+                AND a.attname IN ('platform', 'fields') AND NOT a.attisdropped
             WHERE n.nspname = ANY(%s::text[]) AND c.relname = %s
+            GROUP BY n.nspname
             """,
             [candidates, table_name],
         )
-        schemas = [row[0] for row in cursor.fetchall()]
-        if not schemas:
+        sources = cursor.fetchall()
+        if not sources:
             return None
 
         source_query = sql.SQL("""
@@ -330,7 +333,7 @@ def _query_variation_rows(user):
                    v.model_name, v.prompt_version, v.batch_id, v.batch_position,
                    v.status, v.created_by_id, p.name AS project_display,
                    c.meta_creative_id AS creative_ref, c.name AS creative_name,
-                   %s::text AS source_schema
+                   %s::text AS source_schema, {copy_columns}
             FROM {} AS v
             LEFT JOIN {} AS p ON p.id = v.project_id
             LEFT JOIN {} AS c ON c.id = v.creative_id
@@ -338,11 +341,16 @@ def _query_variation_rows(user):
         """)
         queries = []
         parameters = []
-        for schema in schemas:
+        for schema, has_platform_fields in sources:
+            copy_columns = (
+                sql.SQL("v.platform, v.fields::text AS fields") if has_platform_fields
+                else sql.SQL("'meta'::text AS platform, NULL::text AS fields")
+            )
             queries.append(source_query.format(
                 sql.Identifier(schema, table_name),
                 sql.Identifier(schema, Project._meta.db_table),
                 sql.Identifier("public", MetaAdCreative._meta.db_table),
+                copy_columns=copy_columns,
             ))
             parameters.extend([schema, user.id])
         # Count all matching rows before the global limit.
@@ -364,6 +372,11 @@ def _query_variation_rows(user):
     total_count = rows[0]["total_count"]
     for row in rows:
         row.pop("total_count")
+        if row["platform"] == "meta":
+            # Studio's legacy columns remain authoritative for Meta, even after migration 003.
+            row["fields"] = {key: row[key] for key in ("hook", "headline", "description", "cta")}
+        else:
+            row["fields"] = json.loads(row["fields"] or "{}")
         row["project"] = {"id": row.pop("project_id"), "display": row.pop("project_display")}
         creative_id = row.pop("creative_id")
         creative_ref = row.pop("creative_ref")
