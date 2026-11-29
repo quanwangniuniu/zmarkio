@@ -1,4 +1,5 @@
 using System.Text.Json;
+using DecisionService.Decisions.Validation;
 using Npgsql;
 using NpgsqlTypes;
 
@@ -1656,6 +1657,10 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
             return;
         }
 
+        var parentIds = parentDecisionIds.Distinct().ToArray();
+        await ParentDecisionValidator.ValidateAsync(
+            connection, transaction, decisionId, projectId, parentIds, ct);
+
         using (var deleteCommand = connection.CreateCommand())
         {
             deleteCommand.Transaction = transaction;
@@ -1664,7 +1669,7 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
             await deleteCommand.ExecuteNonQueryAsync(ct);
         }
 
-        foreach (var parentId in parentDecisionIds.Distinct().Where(parentId => parentId != decisionId))
+        foreach (var parentId in parentIds)
         {
             using var command = connection.CreateCommand();
             command.Transaction = transaction;

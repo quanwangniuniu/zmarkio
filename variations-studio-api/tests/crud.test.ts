@@ -96,10 +96,8 @@ describe('POST /variations/', () => {
   it('rejects a creative owned by another project', async () => {
     const response = await create(payload({ creative: Number(fixture.creativeB) }));
 
-    expect(response.status).toBe(400);
-    await expect(readJson(response)).resolves.toEqual({
-      error: 'creative does not belong to project',
-    });
+    expect(response.status).toBe(404);
+    await expect(readJson(response)).resolves.toEqual({ detail: 'Not found.' });
   });
 
   it('accepts a creative reachable from the project', async () => {
@@ -146,6 +144,20 @@ describe('PATCH /variations/{slug}/ copy storage', () => {
       userId: fixture.memberUserId, status: 'draft',
     });
   }
+
+  it.each([
+    { headline: '!!!', expectedSlug: /\S/ },
+    { headline: 'Generate', expectedSlug: /^adcopyvariation-generate(?:-[1-9]\d*)?$/ },
+  ])('updates a draft titled $headline by its returned slug', async ({ headline, expectedSlug }) => {
+    const created = await create(payload({ headline }));
+    expect(created.status).toBe(201);
+    const { id, slug } = await readJson(created);
+    expect(slug).toMatch(expectedSlug);
+
+    const updated = await patch(slug as string, { headline: 'Edited headline' });
+    expect(updated.status).toBe(200);
+    await expect(readJson(updated)).resolves.toMatchObject({ id, slug, headline: 'Edited headline' });
+  });
 
   it.each([null, { hook: 'Stale hook' }])('rebuilds legacy Meta fields (%p) after a partial edit', async fields => {
     const row = await newVariation();
