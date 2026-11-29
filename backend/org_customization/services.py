@@ -55,8 +55,6 @@ NAVIGATION_GROUPS = {
     'tools': (('workflows', 'Workflows'), ('timeline', 'Timeline')),
 }
 
-# Surface keys follow `meetings.<field>.<value>`; `filter_type` maps to `meetings.filter.type.*`.
-# The dashboard `UpcomingMeetingsPanel` is owned by D1 (`overview.panel.upcoming_meetings`), not registered here.
 MEETING_SURFACES = {
     'filter': (
         ('date_from', 'Date from'),
@@ -72,15 +70,7 @@ MEETING_SURFACES = {
         ('review-retrospective', 'Review & Retrospective'),
         ('deployment-sync', 'Deployment Sync'),
     ),
-    'section': (('action_items', 'Action items'),),
     'panel': (('knowledge_nav', 'Contextual knowledge'),),
-}
-
-MEETING_SURFACE_ATTRIBUTES = {
-    'filter': ('enabled',),
-    'filter_type': LIST_ATTRIBUTES,
-    'section': ('enabled',),
-    'panel': ('enabled',),
 }
 
 TASK_SURFACES = {
@@ -132,7 +122,7 @@ MODULE_OPTION_FIELDS = {
         for group, items in NAVIGATION_GROUPS.items()
     },
     'meetings': {
-        field: OptionField(None, field, None, MEETING_SURFACE_ATTRIBUTES[field], items)
+        field: OptionField(None, field, None, LIST_ATTRIBUTES if field == 'filter_type' else ('enabled',), items)
         for field, items in MEETING_SURFACES.items()
     },
     'tasks': {

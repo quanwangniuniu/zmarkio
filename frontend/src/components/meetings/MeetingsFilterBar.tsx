@@ -7,7 +7,7 @@ import AdvancedFilterDialog, {
   type AdvancedFilterState,
   countActiveAdvancedFilters,
 } from './AdvancedFilterDialog';
-import { configureMeetingTypeOptions } from '@/lib/meetings/meetingsConfig';
+import { meetingTypeOptions } from '@/lib/meetings/meetingsConfig';
 import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
 
 const ALL_TYPES_VALUE = '__all__';
@@ -43,7 +43,7 @@ export default function MeetingsFilterBar({
 
   const typeSelectOptions: InlineSelectOption[] = [
     { value: ALL_TYPES_VALUE, label: 'All types' },
-    ...configureMeetingTypeOptions(typeOptions).map((t) => ({ value: t.slug, label: t.label })),
+    ...meetingTypeOptions(typeOptions).map((t) => ({ value: t.slug, label: t.label })),
   ];
 
   const tagSelectOptions: InlineSelectOption[] = useMemo(

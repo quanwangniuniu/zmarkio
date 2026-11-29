@@ -9,7 +9,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 import { MEETING_TYPE_FILTER_OPTIONS } from '@/lib/meetings/meetingTypeSlugs';
-import { configureMeetingTypeOptions } from '@/lib/meetings/meetingsConfig';
+import { meetingTypeOptions } from '@/lib/meetings/meetingsConfig';
 import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
 import { cn } from '@/lib/utils';
 
@@ -66,7 +66,7 @@ export function MeetingTypeMultiSelectButton({
         onOpenAutoFocus={(e) => e.preventDefault()}
       >
         <div className="max-h-[min(60vh,320px)] overflow-y-auto py-1">
-          {configureMeetingTypeOptions(MEETING_TYPE_FILTER_OPTIONS).map((o) => {
+          {meetingTypeOptions(MEETING_TYPE_FILTER_OPTIONS).map((o) => {
             const checked = value.includes(o.slug);
             return (
               <button

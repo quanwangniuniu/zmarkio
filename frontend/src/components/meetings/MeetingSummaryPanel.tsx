@@ -18,7 +18,7 @@ import { MeetingSummaryKnowledgeNav } from '@/components/meetings/MeetingSummary
 import { MeetingSummaryRelatedArtifacts } from '@/components/meetings/MeetingSummaryRelatedArtifacts';
 import { ZoomPostMeetingSection } from '@/components/meetings/ZoomPostMeetingSection';
 import { MeetingActionItemsSection } from '@/components/meetings/MeetingActionItemsSection';
-import { isMeetingSurfaceEnabled } from '@/lib/meetings/meetingsConfig';
+import { isKnowledgeNavEnabled } from '@/lib/meetings/meetingsConfig';
 import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
 import { ProjectMemberPicker } from '@/components/meetings/ProjectMemberPicker';
 import { formatProjectMemberLabel } from '@/components/meetings/projectMemberLabel';
@@ -590,21 +590,19 @@ export function MeetingSummaryPanel({
               )}
             </PanelSection>
 
-            {isMeetingSurfaceEnabled('section.action_items') && (
-              <PanelSection
-                title="Action items"
-                description="Capture follow-ups from this meeting and convert them into project tasks in one step. Lineage is stored on the task."
-              >
-                <MeetingActionItemsSection
-                  projectId={projectId}
-                  meetingId={meetingId}
-                  projectMembers={projectMembers}
-                  onChanged={() => void loadMeeting()}
-                />
-              </PanelSection>
-            )}
+            <PanelSection
+              title="Action items"
+              description="Capture follow-ups from this meeting and convert them into project tasks in one step. Lineage is stored on the task."
+            >
+              <MeetingActionItemsSection
+                projectId={projectId}
+                meetingId={meetingId}
+                projectMembers={projectMembers}
+                onChanged={() => void loadMeeting()}
+              />
+            </PanelSection>
 
-            {isMeetingSurfaceEnabled('panel.knowledge_nav') && (
+            {isKnowledgeNavEnabled() && (
               <PanelSection
                 title="Contextual knowledge"
                 description="Meeting → tasks and decisions (origin links). Use this to reconstruct reasoning and execution chains."

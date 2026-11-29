@@ -63,12 +63,7 @@ const MODULE_SECTIONS: Record<ModuleKey, { title: string; fields: Record<string,
   },
   meetings: {
     title: 'Meetings',
-    fields: {
-      filter: 'Advanced Filters',
-      filter_type: 'Meeting Type Filter',
-      section: 'Detail Sections',
-      panel: 'Detail Panels',
-    },
+    fields: { filter: 'Advanced Filters', filter_type: 'Meeting Type Filter', panel: 'Detail Panels' },
   },
   tasks: {
     title: 'Tasks Page',

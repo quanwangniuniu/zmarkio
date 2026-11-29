@@ -29,8 +29,8 @@ import AgendaSection from '@/components/meetings/detail/AgendaSection';
 import ActionItemsSection from '@/components/meetings/detail/ActionItemsSection';
 import ContextualKnowledgeSection from '@/components/meetings/detail/ContextualKnowledgeSection';
 import RelatedArtifactsSection from '@/components/meetings/detail/RelatedArtifactsSection';
+import { isKnowledgeNavEnabled } from '@/lib/meetings/meetingsConfig';
 import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
-import { isMeetingSurfaceEnabled } from '@/lib/meetings/meetingsConfig';
 
 interface Member {
   id: number;
@@ -279,19 +279,17 @@ export default function MeetingDetailPage() {
                   onItemsChange={setAgenda}
                 />
 
-                {isMeetingSurfaceEnabled('section.action_items') && (
-                  <ActionItemsSection
-                    projectId={projectId}
-                    meetingId={meeting.id}
-                    items={actionItems}
-                    members={members}
-                    readOnly={readOnly}
-                    onItemsChange={setActionItems}
-                    onTaskCreated={() => bumpRefresh()}
-                  />
-                )}
+                <ActionItemsSection
+                  projectId={projectId}
+                  meetingId={meeting.id}
+                  items={actionItems}
+                  members={members}
+                  readOnly={readOnly}
+                  onItemsChange={setActionItems}
+                  onTaskCreated={() => bumpRefresh()}
+                />
 
-                {isMeetingSurfaceEnabled('panel.knowledge_nav') && (
+                {isKnowledgeNavEnabled() && (
                   <ContextualKnowledgeSection
                     projectId={projectId}
                     meetingId={meeting.id}
