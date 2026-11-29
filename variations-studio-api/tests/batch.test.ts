@@ -83,16 +83,16 @@ function mockBatchReplies(firstPass: CopyJson[], retry: (feedback: string) => Co
   });
 }
 
-function generateBatch(count: number, options: { platform?: unknown } = {}) {
+function generateBatch(count: number, options: { platform?: unknown; base_copy?: CopyJson } = {}) {
   return generate(
     studioRequest('/api/ad_copy_variation/variations/generate/', {
       token,
       body: {
         project_id: String(fixture.projectA),
         source_mode: 'custom',
-        ...options,
         count,
         base_copy: copy('Base'),
+        ...options,
       },
     })
   );
@@ -111,6 +111,37 @@ describe('generate platform selection', () => {
     expect(response.status).toBe(400);
     await expect(readJson(response)).resolves.toEqual({ error: 'platform must be a registered platform' });
     expect(ollamaMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects a selection-only platform before calling the model', async () => {
+    const response = await generateBatch(1, { platform: 'google_rsa' });
+    expect(response.status).toBe(400);
+    await expect(readJson(response)).resolves.toEqual({ error: 'Platform "google_rsa" is available for selection only.' });
+    expect(ollamaMock).not.toHaveBeenCalled();
+  });
+
+  it('retries over-limit TikTok text and persists the platform CTA for each draft', async () => {
+    const adText = '茶'.repeat(50);
+    const baseCopy = { ad_text: 'Launch a new tea blend', call_to_action: 'SHOP_NOW' };
+    mockBatchReplies([
+      { ad_text: adText + '茶', call_to_action: 'SHOP_NOW' },
+      { ad_text: 'Join our tea tasting', call_to_action: 'unlisted button' },
+    ], () => ({ ad_text: adText, call_to_action: 'download now' }));
+
+    const response = await generateBatch(2, { platform: 'tiktok', base_copy: baseCopy });
+    expect(response.status).toBe(200);
+    const body = await readJson(response);
+    expect(body).toMatchObject({ count_succeeded: 2, count_failed: 0 });
+    expect(ollamaMock).toHaveBeenCalledTimes(3);
+    const prompts = ollamaMock.mock.calls.map(([, prompt]) => prompt);
+    expect(prompts[0]).toContain(baseCopy.ad_text);
+    expect(prompts).toContainEqual(expect.stringContaining('ad_text: 102 characters (maximum 100)'));
+
+    const rows = await findBatchVariations(fixture.schema, fixture.projectA, String(body.batch_id));
+    expect(rows).toMatchObject([
+      { platform: 'tiktok', fields: { ad_text: adText, call_to_action: 'DOWNLOAD_NOW' } },
+      { platform: 'tiktok', fields: { ad_text: 'Join our tea tasting', call_to_action: 'LEARN_MORE' } },
+    ]);
   });
 });
 

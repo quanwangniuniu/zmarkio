@@ -104,22 +104,22 @@ describe('platform configuration in generation and creation', () => {
     jest.mocked(getPlatformSpec).mockReturnValue({
       ...metaSpec,
       fields: [...metaSpec.fields, {
-        key: 'wide_title', label: 'Wide title', type: 'string', required: false,
-        limits: { maxChars: 30, characterCounting: 'double-width' },
+        key: 'post', label: 'Post', type: 'string', required: false,
+        limits: { maxChars: 280, characterCounting: 'x-weighted' },
       }],
     });
     jest.mocked(insertVariations).mockClear();
     const copy = { hook: 'Hook', headline: 'Headline', description: 'Description', cta: 'SHOP_NOW' };
     const generateCopy = jest.fn()
       .mockResolvedValueOnce(copy)
-      .mockResolvedValueOnce({ ...copy, wide_title: 'Offer' });
+      .mockResolvedValueOnce({ ...copy, post: 'Offer' });
     const getErrorMessage = jest.fn(() => null);
 
     await expect(runCustomGenerate({
       schema: 'test_tenant', organizationId: BigInt(3), userId: 7,
       body: { project_id: '12', source_mode: 'custom', count: 2, base_copy: copy },
       generator: { modelName: 'test-model', generateCopy, getErrorMessage },
-    })).rejects.toThrow('Unsupported copy validation rules for meta.wide_title');
+    })).rejects.toThrow('Unsupported copy validation rules for meta.post');
     expect(getErrorMessage).not.toHaveBeenCalled();
     expect(insertVariations).not.toHaveBeenCalled();
   });

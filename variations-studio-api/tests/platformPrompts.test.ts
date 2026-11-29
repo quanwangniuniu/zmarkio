@@ -1,5 +1,6 @@
 import { buildExternalUrlPrompt, buildSystemPrompt, buildUserPrompt } from '@/src/ai/prompts';
 import { metaSpec } from '@/src/platforms/meta';
+import { tiktokSpec } from '@/src/platforms/tiktok';
 import type { PlatformSpec } from '@/src/platforms/types';
 
 const freeTextSpec: PlatformSpec = {
@@ -27,6 +28,10 @@ const source = {
 const pageText = `${source.title}\n${source.body}\n${source.action}`;
 
 describe('platform-aware prompts', () => {
+  it('assembles the TikTok system prompt', () => {
+    expect(buildSystemPrompt(tiktokSpec)).toMatchSnapshot();
+  });
+
   it('assembles the free-text platform system prompt', () => {
     expect(buildSystemPrompt(freeTextSpec)).toMatchSnapshot();
   });

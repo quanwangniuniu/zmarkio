@@ -1,5 +1,6 @@
 import api, { LLM_BATCH_TIMEOUT_MS } from '@/lib/api';
 import { generateVariation, listAiVariations, listPlatforms, updateVariation } from '@/lib/api/adCopyVariationApi';
+import type { StudioPlatformSpec } from '@/types/adCopyVariation';
 
 jest.mock('@/lib/api', () => ({
   __esModule: true,
@@ -10,8 +11,8 @@ jest.mock('@/lib/api', () => ({
 const mockApi = api as jest.Mocked<typeof api>;
 
 it('retrieves the ordered platform specifications', async () => {
-  const platforms = [{
-    id: 'text', display_name: 'Text', fields: [
+  const platforms: StudioPlatformSpec[] = [{
+    id: 'preview', display_name: 'Preview', supports_copy_writes: false, fields: [
       { key: 'ad_text', label: 'Ad text', required: true, type: 'string', limits: { max_chars: 100 } },
     ], cta: { kind: 'none' },
   }];

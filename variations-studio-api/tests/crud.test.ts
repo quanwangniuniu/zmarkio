@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { DELETE as deleteVariation, GET as getVariation, PATCH as patchVariation } from '@/app/api/ad_copy_variation/variations/[id]/route';
+import { POST as bulkReview } from '@/app/api/ad_copy_variation/variations/bulk_review/route';
 import { GET as listVariations, POST as createVariation } from '@/app/api/ad_copy_variation/variations/route';
 import { prisma } from '@/lib/prisma';
 import { tenantTable } from '@/lib/tenant';
@@ -224,6 +225,55 @@ describe('manual variation copy storage', () => {
     expect((await create(payload({ platform: 'unregistered' }))).status).toBe(400);
   });
 
+  it('rejects creating copy on a selection-only platform before inserting a row', async () => {
+    const batchId = randomUUID();
+    const response = await create({
+      project: Number(fixture.projectA), source_mode: 'custom', platform: 'google_rsa', batch_id: batchId,
+    });
+    expect(response.status).toBe(400);
+    await expect(readJson(response)).resolves.toEqual({ error: 'Platform "google_rsa" is available for selection only.' });
+    expect(await findBatchVariations(fixture.schema, fixture.projectA, batchId)).toEqual([]);
+  });
+
+  it('creates a TikTok draft, validates edits and returns the reviewed copy in its platform list', async () => {
+    const batchId = randomUUID();
+    const longText = '茶'.repeat(51);
+    const created = await create({
+      project: Number(fixture.projectA), source_mode: 'custom', platform: 'tiktok',
+      batch_id: batchId, fields: { ad_text: longText },
+    });
+    expect(created.status).toBe(201);
+    const original = await readJson(created);
+    expect(original).toMatchObject({
+      platform: 'tiktok', fields: { ad_text: longText, call_to_action: '' },
+      hook: '', headline: '', description: '', cta: '',
+    });
+    const slug = original.slug as string;
+    const invalid = await patch(slug, {
+      fields: { ad_text: '新'.repeat(51), call_to_action: 'download now' }, status: 'reviewed',
+    });
+    expect(invalid.status).toBe(400);
+    const { error } = await readJson(invalid);
+    expect(error).toContain('ad_text: 102 characters (maximum 100)');
+    expect(error).toContain('call_to_action must exactly match an allowed value');
+    await expect(readJson(await detail(slug))).resolves.toMatchObject({ status: 'draft', fields: original.fields });
+
+    const fields = { ad_text: '新'.repeat(50), call_to_action: 'DOWNLOAD_NOW' };
+    expect((await patch(slug, { fields })).status).toBe(200);
+    const reviewed = await bulkReview(studioRequest('/api/ad_copy_variation/variations/bulk_review/', {
+      token, body: { project_id: Number(fixture.projectA), selected_ids: [original.id] },
+    }));
+    expect(reviewed.status).toBe(200);
+
+    const listUrl = `/api/ad_copy_variation/variations/?project_id=${fixture.projectA}&batch_id=${batchId}`;
+    const result = await listVariations(studioRequest(`${listUrl}&platform=tiktok`, { token }));
+    await expect(readJson(result)).resolves.toMatchObject({
+      count: 1, results: [{ id: original.id, slug, platform: 'tiktok', status: 'reviewed', fields }],
+    });
+    const defaultList = await listVariations(studioRequest(listUrl, { token }));
+    await expect(readJson(defaultList)).resolves.toMatchObject({ count: 0, results: [] });
+  });
+
   it('saves and retrieves registered non-Meta fields by slug and platform', async () => {
     const common = { project: Number(fixture.projectA), source_mode: 'custom', platform: 'test_text' };
     const legacy = { hook: '', headline: '', description: '', cta: '' };
@@ -304,18 +354,48 @@ describe('manual variation copy storage', () => {
     expect(await storedFields(row.id)).toEqual(fields);
   });
 
-  it('does not rebuild non-Meta fields from the legacy text columns', async () => {
+  it('does not rebuild unregistered platform fields from the legacy text columns', async () => {
     const row = await newVariation();
     const fields = { headlines: ['First headline', 'Second headline'], descriptions: ['First description', 'Second description'] };
     await prisma.$executeRaw`
       UPDATE ${tenantTable(fixture.schema, VARIATION_TABLE)}
-      SET platform = 'google_rsa', fields = ${JSON.stringify(fields)}::jsonb WHERE id = ${row.id}`;
+      SET platform = 'legacy_unregistered', fields = ${JSON.stringify(fields)}::jsonb WHERE id = ${row.id}`;
 
     const response = await patch(row.slug, { hook: 'Edited legacy hook' });
 
     expect(response.status).toBe(200);
-    await expect(readJson(response)).resolves.toMatchObject({ platform: 'google_rsa', fields });
+    await expect(readJson(response)).resolves.toMatchObject({ platform: 'legacy_unregistered', fields });
     expect(await storedFields(row.id)).toEqual(fields);
+  });
+
+  it('allows status changes but rejects copy edits to a stored selection-only draft', async () => {
+    const row = await newVariation();
+    const fields = { headlines: ['Original headline'], descriptions: ['Original description'] };
+    await prisma.$executeRaw`
+      UPDATE ${tenantTable(fixture.schema, VARIATION_TABLE)}
+      SET platform = 'google_rsa', fields = ${JSON.stringify(fields)}::jsonb WHERE id = ${row.id}`;
+
+    for (const edit of [
+      { hook: 'Edited legacy hook' },
+      { fields: { headlines: ['Edited headline'] }, status: 'reviewed' },
+    ]) {
+      const response = await patch(row.slug, edit);
+      expect(response.status).toBe(400);
+      await expect(readJson(response)).resolves.toEqual({ error: 'Platform "google_rsa" is available for selection only.' });
+    }
+    await expect(readJson(await detail(row.slug))).resolves.toMatchObject({
+      platform: 'google_rsa', status: 'draft', hook: 'Fixture hook', fields,
+    });
+
+    const reviewed = await bulkReview(studioRequest('/api/ad_copy_variation/variations/bulk_review/', {
+      token, body: { project_id: Number(fixture.projectA), selected_ids: [Number(row.id)] },
+    }));
+    expect(reviewed.status).toBe(200);
+    await expect(readJson(reviewed)).resolves.toMatchObject({ reviewed_count: 1, results: [{ status: 'reviewed', fields }] });
+
+    const response = await patch(row.slug, { status: 'draft' });
+    expect(response.status).toBe(200);
+    await expect(readJson(response)).resolves.toMatchObject({ status: 'draft', fields });
   });
 
   it.each([

@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import toast from 'react-hot-toast';
 import VariationsStudioPage from '@/app/(project)/variations-studio/page';
 import api from '@/lib/api';
+import type { StudioPlatformSpec } from '@/types/adCopyVariation';
 
 jest.mock('@/components/auth/ProtectedRoute', () => ({
   ProtectedRoute: ({ children }: React.PropsWithChildren) => children,
@@ -23,16 +24,16 @@ jest.mock('react-hot-toast', () => ({
 
 const platformsUrl = '/api/ad_copy_variation/platforms/';
 const draftsUrl = '/api/ad_copy_variation/variations/';
-const platforms = [
+const platforms: StudioPlatformSpec[] = [
   {
-    id: 'meta', display_name: 'Meta',
+    id: 'meta', display_name: 'Meta', supports_copy_writes: true,
     fields: ['Hook', 'Headline', 'Description', 'CTA'].map(label => ({
       key: label.toLowerCase(), label, required: true, type: 'string', limits: {},
     })),
     cta: { kind: 'enum', field: 'cta', values: ['SHOP_NOW'] },
   },
   {
-    id: 'text_only', display_name: 'Text only',
+    id: 'text_only', display_name: 'Text only', supports_copy_writes: true,
     fields: [
       { key: 'main_line', label: 'Main line', type: 'string', required: true, limits: {} },
       { key: 'tagline', label: 'Tagline', type: 'string', required: false, limits: {} },
@@ -182,6 +183,96 @@ it('disables generation and explains why drafts are unavailable when platform di
   fireEvent.click(screen.getByRole('button', { name: 'AI Drafts' }));
   expect(screen.getByText('Platform information is unavailable. AI drafts cannot be displayed.')).toBeVisible();
   expect(screen.queryByText('No AI drafts match these filters.')).not.toBeInTheDocument();
+});
+
+it('shows repeated field limits and disables both generation actions on a selection-only platform', async () => {
+  const assetGroups: StudioPlatformSpec = {
+    id: 'asset_groups', display_name: 'Search assets', supports_copy_writes: false, cta: { kind: 'none' },
+    fields: [
+      { key: 'headlines', label: 'Headlines', required: true, type: 'string[]', min_items: 3, max_items: 15,
+        item_limits: { max_chars: 30, character_counting: 'double-width' } },
+      { key: 'descriptions', label: 'Descriptions', required: true, type: 'string[]', min_items: 2, max_items: 4,
+        item_limits: { max_chars: 90, character_counting: 'double-width' } },
+    ],
+  };
+  jest.mocked(api.get).mockResolvedValueOnce({ data: { platforms: [platforms[0], assetGroups] } });
+  await generate(200, { ...failedBatch, count_succeeded: 1, count_failed: 1, failed_indices: [1], results: [metaDraft] });
+  const metaCard = within(await screen.findByRole('article'));
+  const platform = screen.getByRole('combobox', { name: 'Platform' });
+  const generateNew = screen.getByRole('button', { name: 'Generate 2 variations' });
+  const generateMore = screen.getByRole('button', { name: 'Generate 2 more' });
+  const custom = within(screen.getByRole('tabpanel', { name: 'Custom content' }));
+  fireEvent.change(custom.getByRole('textbox', { name: 'Headline' }), { target: { value: 'Original Meta headline' } });
+  fireEvent.change(platform, { target: { value: assetGroups.id } });
+
+  expect(screen.getByText(/view the fields for Search assets/i)).toBeVisible();
+  expect(custom.queryByRole('textbox')).not.toBeInTheDocument();
+  expect(custom.getAllByRole('term').map(term => term.textContent)).toEqual(['Headlines', 'Descriptions']);
+  const [headlines, descriptions] = custom.getAllByRole('definition');
+  expect(headlines).toHaveTextContent(/3–15 items.*30 characters each.*double-width characters count as 2/i);
+  expect(descriptions).toHaveTextContent(/2–4 items.*90 characters each.*double-width characters count as 2/i);
+  expect(generateNew).toBeDisabled();
+  expect(generateMore).toBeDisabled();
+  expect(screen.queryByText(/more” to retry/)).not.toBeInTheDocument();
+  jest.mocked(api.post).mockClear();
+  fireEvent.click(generateNew);
+  fireEvent.click(generateMore);
+  expect(api.post).not.toHaveBeenCalled();
+  expect(metaCard.getByRole('button', { name: 'Edit variation 1' })).toBeEnabled();
+
+  fireEvent.change(platform, { target: { value: 'meta' } });
+  const restoredHeadline = custom.getByRole('textbox', { name: 'Headline' });
+  expect(restoredHeadline).toBeEnabled();
+  expect(restoredHeadline).toHaveValue('Original Meta headline');
+  expect(generateNew).toBeEnabled();
+  expect(generateMore).toBeEnabled();
+});
+
+it('expands the CTA options supplied by a selection-only platform', async () => {
+  const preview: StudioPlatformSpec = {
+    id: 'preview', display_name: 'Preview', supports_copy_writes: false,
+    fields: [{ key: 'action', label: 'Call to action', required: false, type: 'string', limits: {} }],
+    cta: { kind: 'enum', field: 'action', values: ['APPLY', 'REGISTER'] },
+  };
+  jest.mocked(api.get).mockResolvedValueOnce({ data: { platforms: [preview] } });
+  render(<VariationsStudioPage />);
+  const toggle = await screen.findByText('View 2 options');
+  const options = screen.getByText('APPLY, REGISTER');
+  expect(options).not.toBeVisible();
+  fireEvent.click(toggle);
+  expect(options).toBeVisible();
+});
+
+it('previews weighted text and lets a saved selection-only draft be reviewed while its copy is locked', async () => {
+  const postSpec: StudioPlatformSpec = {
+    id: 'preview_post', display_name: 'Post preview', supports_copy_writes: false, cta: { kind: 'none' },
+    fields: [
+      { key: 'text', label: 'Post text', type: 'string', required: true, limits: { max_chars: 280, character_counting: 'x-weighted' } },
+      { key: 'headline', label: 'Website card headline', type: 'string', required: false, limits: { max_chars: 70 } },
+    ],
+  };
+  const row = { ...textDraft, platform: postSpec.id, fields: { text: 'Original post', headline: 'Site heading' } };
+  jest.mocked(api.get).mockResolvedValueOnce({ data: { platforms: [platforms[0], postSpec] } })
+    .mockResolvedValueOnce({ data: { results: [row], count: 1 } })
+    .mockResolvedValueOnce({ data: { results: [{ ...row, status: 'reviewed' }], count: 1 } });
+  const post = jest.spyOn(api, 'post').mockResolvedValue({ data: { reviewed_count: 1 } });
+  render(<VariationsStudioPage />);
+  await screen.findByRole('textbox', { name: 'Headline' });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Platform' }), { target: { value: postSpec.id } });
+  const custom = within(screen.getByRole('tabpanel', { name: 'Custom content' }));
+  expect(custom.getAllByRole('term').map(term => term.textContent)).toEqual(['Post text', 'Website card headline']);
+  const [textLimit, headlineLimit] = custom.getAllByRole('definition');
+  expect(textLimit).toHaveTextContent(/required.*280 weighted characters/i);
+  expect(headlineLimit).toHaveTextContent(/optional.*70 characters/i);
+
+  fireEvent.click(screen.getByRole('button', { name: 'AI Drafts' }));
+  const draft = within(await screen.findByRole('article'));
+  expect(draft.getByText(row.fields.text)).toBeVisible();
+  expect(draft.getByRole('button', { name: 'Edit draft 8' })).toBeDisabled();
+  fireEvent.click(draft.getByRole('checkbox', { name: 'Select draft 8' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Review selected drafts' }));
+  expect(post).toHaveBeenCalledWith(`${draftsUrl}bulk_review/`, { project_id: 1, selected_ids: [row.id] });
+  expect(await screen.findByText('Reviewed', { selector: 'span' })).toBeVisible();
 });
 
 it('uses the selected platform for generation and each saved card’s own fields for display and editing', async () => {

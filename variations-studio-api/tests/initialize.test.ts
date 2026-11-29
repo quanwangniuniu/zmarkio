@@ -99,11 +99,13 @@ it('requires authentication and an organization to read platform specifications'
 it('returns the public platform specifications before draft storage is initialized', async () => {
   const response = await listPlatforms(studioRequest(platformsEndpoint, { token }));
   expect(response.status).toBe(200);
-  const { platforms }: { platforms: { id: string }[] } = await response.json();
-  expect(platforms.map(platform => platform.id)).toEqual(listPlatformIds());
+  const { platforms }: { platforms: { id: string; supports_copy_writes: boolean }[] } = await response.json();
+  expect(platforms.map(({ id, supports_copy_writes }) => [id, supports_copy_writes]))
+    .toEqual(listPlatformIds().map(id => [id, id === 'meta' || id === 'tiktok']));
   expect(platforms).toContainEqual({
     id: 'meta',
     display_name: 'Meta (Facebook + Instagram Feed)',
+    supports_copy_writes: true,
     fields: [
       { key: 'hook', label: 'Hook', type: 'string', required: true, limits: { max_words: 10, max_chars: 50 } },
       { key: 'headline', label: 'Headline', type: 'string', required: true, limits: { max_chars: 40 } },

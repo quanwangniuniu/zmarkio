@@ -270,10 +270,10 @@ function VariationsStudioContent() {
     setCount(clamped);
   };
 
-  const generateDisabled = !projectId || !target || !sourceInputValid || isGenerating || !hasProjectStoreHydrated;
+  const generateDisabled = !projectId || !target?.supports_copy_writes || !sourceInputValid || isGenerating || !hasProjectStoreHydrated;
 
   const runGenerate = async (append: boolean) => {
-    if (!target) return;
+    if (!target?.supports_copy_writes) return;
     if (!projectId) {
       toast.error("Select an active project before generating variations.");
       return;
@@ -494,6 +494,11 @@ function VariationsStudioContent() {
               ))}
             </select>
             {platforms === null && <p role="status" className="mt-2 text-[12px] text-gray-500">Loading platforms…</p>}
+            {target && !target.supports_copy_writes && (
+              <p role="status" className="mt-2 text-[13px] text-gray-600">
+                You can view the fields for {target.display_name}. Copy generation is unavailable.
+              </p>
+            )}
           </div>
           <Tabs
             value={mode}
@@ -550,7 +555,7 @@ function VariationsStudioContent() {
             </TabsContent>
 
             <TabsContent value="custom" className="pt-4 mt-0">
-              {target && (
+              {target && (target.supports_copy_writes ? (
                 <>
                   <div className={SECTION_LABEL}>Custom base copy</div>
                   <CopyEditor
@@ -560,7 +565,9 @@ function VariationsStudioContent() {
                     source
                   />
                 </>
-              )}
+              ) : (
+                <PlatformFieldPreview spec={target} />
+              ))}
             </TabsContent>
 
             <TabsContent value="external_url" className="pt-4 mt-0">
@@ -714,7 +721,7 @@ function VariationsStudioContent() {
             {lastBatchSummary.succeeded} of {lastBatchSummary.requested}
             {" succeeded. "}
             {lastBatchSummary.failed} failed.
-            {!lastBatchSummary.error && (lastBatchSummary.fieldFailures.length === 0 || cards.length > 0) && (
+            {target?.supports_copy_writes && !lastBatchSummary.error && (lastBatchSummary.fieldFailures.length === 0 || cards.length > 0) && (
               <> Click &ldquo;Generate {count} more&rdquo; to retry.</>
             )}
             {lastBatchSummary.fieldFailures.length > 0 && (
@@ -962,6 +969,40 @@ function ResultCard({
         )}
       </div>
     </article>
+  );
+}
+
+function PlatformFieldPreview({ spec }: { spec: StudioPlatformSpec }) {
+  return (
+    <dl className="space-y-3 text-[14px]">
+      {spec.fields.map((field) => {
+        const repeated = field.type === "string[]";
+        const limits = repeated ? field.item_limits : field.limits;
+        const details = [field.required ? "Required" : "Optional"];
+        const each = repeated ? " each" : "";
+        if (repeated) details.push(`${field.min_items}–${field.max_items} items`);
+        if (limits.max_chars !== undefined) {
+          const unit = limits.character_counting === "x-weighted" ? "weighted characters" : "characters";
+          details.push(`up to ${limits.max_chars} ${unit}${each}`);
+        }
+        if (limits.max_words !== undefined) details.push(`up to ${limits.max_words} words${each}`);
+        if (limits.character_counting === "double-width") details.push("double-width characters count as 2");
+        return (
+          <div key={field.key} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <dt className="font-medium text-gray-700">{field.label}</dt>
+            <dd className="text-gray-600">
+              {details.join(" · ")}
+              {spec.cta.kind === "enum" && spec.cta.field === field.key && (
+                <details className="mt-1">
+                  <summary className="cursor-pointer">View {spec.cta.values.length} options</summary>
+                  <p className="mt-1 text-[13px]">{spec.cta.values.join(", ")}</p>
+                </details>
+              )}
+            </dd>
+          </div>
+        );
+      })}
+    </dl>
   );
 }
 
@@ -1465,9 +1506,9 @@ function AiDraftsTab({
                       <button
                         type="button"
                         onClick={() => startRowEdit(row)}
-                        disabled={!spec}
+                        disabled={!spec?.supports_copy_writes}
                         aria-label={`Edit draft ${row.id}`}
-                        title="Edit"
+                        title={spec?.supports_copy_writes ? "Edit" : "Copy editing is unavailable for this platform."}
                         className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-500 ring-1 ring-gray-200 transition hover:text-gray-900 hover:ring-gray-300 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <Pencil className="h-3.5 w-3.5" />

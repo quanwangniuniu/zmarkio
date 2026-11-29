@@ -9,7 +9,15 @@ export function resolveRequestPlatform(value: unknown): PlatformSpec {
   if (typeof id !== 'string' || !listPlatformIds().includes(id)) {
     throw new ApiError(400, 'platform must be a registered platform');
   }
-  return getPlatformSpec(id);
+  const spec = getPlatformSpec(id);
+  requireCopyWrites(spec);
+  return spec;
+}
+
+export function requireCopyWrites(spec: PlatformSpec): void {
+  if (spec.selectionOnly) {
+    throw new ApiError(400, `Platform "${spec.id}" is available for selection only.`);
+  }
 }
 
 function serializeLimits(limits: TextLimits) {
@@ -33,10 +41,11 @@ function serializeField(field: PlatformField) {
   };
 }
 
-export function serializePlatform({ id, displayName, fields, cta }: PlatformSpec) {
+export function serializePlatform({ id, displayName, selectionOnly, fields, cta }: PlatformSpec) {
   return {
     id,
     display_name: displayName,
+    supports_copy_writes: !selectionOnly,
     fields: fields.map(serializeField),
     cta: cta.kind === 'enum' ? { kind: cta.kind, field: cta.field, values: cta.values } : cta,
   };

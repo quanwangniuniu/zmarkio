@@ -6,7 +6,7 @@ export type AdCopyVariationCopy = Record<string, string>;
 interface StudioTextLimits {
   max_chars?: number;
   max_words?: number;
-  character_counting?: 'unicode-code-points' | 'double-width';
+  character_counting?: 'unicode-code-points' | 'double-width' | 'x-weighted';
 }
 
 export type StudioPlatformField = {
@@ -21,6 +21,7 @@ export type StudioPlatformField = {
 export interface StudioPlatformSpec {
   id: string;
   display_name: string;
+  supports_copy_writes: boolean;
   fields: StudioPlatformField[];
   cta:
     | { kind: 'none' }

@@ -3,8 +3,8 @@ info:
   title: Variations Studio API (Ad Copy Variation)
   version: 1.0.0
   description: |
-    HTTP contract for Variations Studio: generate Meta ad-copy variations
-    (hook / headline / description / CTA), review batches, and manage AI Drafts.
+    Discover platform copy fields, generate ad-copy variations on supported
+    platforms, review batches, and manage AI Drafts.
 
     Served by the `variations-studio-api` Node service behind nginx at
     `/api/ad_copy_variation/`.
@@ -40,7 +40,9 @@ paths:
       description: |
         Requires an authenticated user with a resolvable organization. The Studio
         form can request these definitions before selecting a project or
-        initializing variation storage.
+        initializing variation storage. Meta is listed first. Each platform's
+        `supports_copy_writes` flag indicates whether clients can generate,
+        manually create, or edit its copy.
       responses:
         '200':
           description: Platforms available for selection
@@ -182,7 +184,8 @@ paths:
         Manual create (not LLM generate). Body field for the project is
         `project` (not `project_id`), matching Django.
         Supply platform copy in `fields`. Omitting `platform`, sending null, or
-        sending an empty string selects Meta. An unregistered platform returns 400.
+        sending an empty string selects Meta. Unknown and selection-only platforms
+        return 400 before a draft is created.
         Missing string fields default to empty strings, including the slug source.
         Manual creation does not enforce copy length limits. Meta also accepts the
         legacy top-level copy keys. Mixing the two forms returns 400.
@@ -242,12 +245,14 @@ paths:
       summary: Update writable copy fields or status
       description: |
         Send `fields` to update any subset of copy keys for the draft's stored
-        platform. Send `status` at the top level, alone or alongside the copy.
+        platform. On a selection-only platform, submitting `fields` or any
+        legacy top-level copy key returns 400, including when sent with `status`.
+        Updating `status` alone or through batch review is allowed.
         Meta also accepts the legacy top-level copy keys. Mixing those keys with
         `fields` returns 400. Drafts on historical unregistered platforms retain
         their legacy top-level edits and ignore nested `fields` submitted without
         legacy copy keys. A valid top-level `status` still applies.
-        For a registered platform, only copy fields included in the request are checked
+        For a writable platform, only copy fields included in the request are checked
         against that platform's limits. An enumerated CTA must match an allowed value
         exactly (for example, `LEARN_MORE` on Meta).
         If any submitted field fails validation, the server returns 400 with an `error`
@@ -307,7 +312,9 @@ paths:
 
         The target platform determines the output fields, text limits and CTA
         policy for every draft in the batch. An unknown platform ID or a
-        non-string, non-null value returns 400. In `source_mode=custom`,
+        non-string, non-null value returns 400. Selection-only platforms also
+        return 400 before the model is called or any draft is created.
+        In `source_mode=custom`,
         supply the source text in `base_copy` using the target platform's field keys.
 
         In `source_mode=existing`, omitting `creative_id` returns 400. The
@@ -537,13 +544,16 @@ components:
   schemas:
     StudioPlatform:
       type: object
-      required: [id, display_name, fields, cta]
+      required: [id, display_name, supports_copy_writes, fields, cta]
       properties:
         id:
           type: string
           example: meta
         display_name:
           type: string
+        supports_copy_writes:
+          type: boolean
+          description: Enables draft generation, manual creation, and copy edits for this platform.
         fields:
           type: array
           description: Copy fields in form display order.
@@ -601,8 +611,9 @@ components:
         max_words: { type: integer }
         character_counting:
           type: string
-          enum: [unicode-code-points, double-width]
+          enum: [unicode-code-points, double-width, x-weighted]
           default: unicode-code-points
+          description: With double-width counting, each wide or fullwidth code point counts as two units and other code points count as one.
 
     SourceMode:
       type: string
@@ -738,7 +749,11 @@ components:
       type: string
       nullable: true
       default: meta
-      description: A registered target platform ID. Omitting it or passing null or an empty string selects Meta.
+      description: |
+        The target platform must have `supports_copy_writes` set to true.
+        Omitting this value or passing null or an empty string selects Meta.
+        Unknown platforms return 400 with `platform must be a registered platform`.
+        Selection-only platforms return 400 with `Platform "<id>" is available for selection only.`.
 
     VariationCreateRequest:
       type: object
@@ -909,7 +924,7 @@ components:
         rule:
           type: string
           enum: [max_words, max_chars]
-          description: Counts whitespace-delimited words for `max_words` and Unicode code points for `max_chars` on Meta.
+          description: The max_words rule counts whitespace-delimited words. The max_chars rule uses the field's character_counting policy.
         actual:
           type: integer
           description: Measured count in the units of the rule.
