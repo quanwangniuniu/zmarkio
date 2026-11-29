@@ -1,4 +1,4 @@
-"""MED-326: AuthorizationMiddleware blocks org-admin privileges until MFA is passed."""
+"""AuthorizationMiddleware blocks org-admin privileges until MFA is passed."""
 
 from datetime import timedelta
 
@@ -66,7 +66,7 @@ def client_with(token):
 
 
 def pre_mfa_token(user):
-    """A token issued without MFA, e.g. a session that started before MED-326 shipped."""
+    """A token issued without MFA, e.g. a session that started before MFA was required."""
     return str(build_user_refresh_token(user).access_token)
 
 

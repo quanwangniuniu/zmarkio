@@ -1,4 +1,4 @@
-"""MED-326: TOTP MFA for org admins - helpers, enrollment and the login MFA step."""
+"""TOTP MFA for org admins - helpers, enrollment and the login MFA step."""
 
 import hashlib
 from datetime import datetime, timedelta, timezone as dt_timezone

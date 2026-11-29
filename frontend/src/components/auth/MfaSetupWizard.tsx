@@ -17,7 +17,7 @@ type MfaSetupWizardProps = {
 
 const RECOVERY_CODES_FILENAME = 'mediajira-recovery-codes.txt';
 
-// MED-326: two screens — scan and confirm, then save the recovery codes.
+// Two screens — scan and confirm, then save the recovery codes.
 export default function MfaSetupWizard({
   mfaToken,
   onComplete,

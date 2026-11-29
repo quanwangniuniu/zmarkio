@@ -1,4 +1,4 @@
-"""TOTP MFA enrollment endpoints for org admins (MED-326)."""
+"""TOTP MFA enrollment endpoints for org admins."""
 
 from django.db import transaction
 from django.utils import timezone

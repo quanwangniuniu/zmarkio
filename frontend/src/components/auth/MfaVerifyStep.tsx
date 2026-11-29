@@ -13,7 +13,7 @@ type MfaVerifyStepProps = {
   onRestart: () => void;
 };
 
-// MED-326: second sign-in step for org admins who have set up MFA.
+// Second sign-in step for org admins who have set up MFA.
 export default function MfaVerifyStep({ mfaToken, onSuccess, onRestart }: MfaVerifyStepProps) {
   const completeLogin = useAuthStore((state) => state.completeLogin);
   const [useRecoveryCode, setUseRecoveryCode] = useState(false);

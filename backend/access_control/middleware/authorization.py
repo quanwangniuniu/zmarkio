@@ -56,7 +56,7 @@ class AuthorizationMiddleware:
                 self._log_override(request, user, 'SUPERUSER', module_key, action_key)
             return None
 
-        # MED-326: org-admin privileges need a token that passed MFA this session.
+        # Org-admin privileges need a token that passed MFA this session.
         # Same rule as mfa.requires_mfa(): an admin record in any org, or any
         # level-2 role (expired or not) in the active org schema.
         mfa_pending = not mfa.request_has_mfa(request) and not mfa.is_mfa_exempt_path(request.path)

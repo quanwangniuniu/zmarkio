@@ -193,7 +193,7 @@ class GoogleOAuthCallbackViewTest(TestCase):
     @patch('authentication.views.requests.get')
     @patch('cryptography.x509.load_pem_x509_certificate')
     def test_callback_org_admin_gets_mfa_challenge_instead_of_tokens(self, mock_load_cert, mock_requests, mock_get_header, mock_jwt_decode, mock_oauth_session):
-        """MED-326: Google sign-in must not let an org admin skip MFA."""
+        """Google sign-in must not let an org admin skip MFA."""
         organization = Organization.objects.create(name='Google MFA Org')
         user = User.objects.create_user(
             username='googleadmin',

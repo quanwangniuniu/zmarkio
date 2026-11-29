@@ -1,7 +1,7 @@
 import { expect, type APIRequestContext } from '@playwright/test';
 import { totp } from './totp';
 
-// MED-326: finish an org admin's sign-in through the real MFA API, using a
+// Finish an org admin's sign-in through the real MFA API, using a
 // computed TOTP code instead of a phone. Shared by the MFA and budget E2E.
 
 type MfaChallenge = { mfa_required: true; mfa_enrollment_required: boolean; mfa_token: string };

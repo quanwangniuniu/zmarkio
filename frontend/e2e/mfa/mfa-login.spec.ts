@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { test, expect } from './mfa-fixtures';
 import { totp } from './totp';
 
-// MED-326: real backend, no mocked routes.
+// Real backend, no mocked routes.
 const ADMIN_PAGE = '/admin/override-audits';
 const ADMIN_API = '/api/access_control/admin-override-audits/';
 

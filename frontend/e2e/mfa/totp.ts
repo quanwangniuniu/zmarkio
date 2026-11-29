@@ -1,6 +1,6 @@
 import { createHmac } from 'crypto';
 
-// MED-326: compute the authenticator-app code for a base32 secret, so E2E tests
+// Compute the authenticator-app code for a base32 secret, so E2E tests
 // can complete MFA without a phone. Same algorithm as pyotp on the backend
 // (RFC 6238: HMAC-SHA1, 30-second steps, 6 digits).
 

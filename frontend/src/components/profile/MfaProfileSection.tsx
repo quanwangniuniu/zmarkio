@@ -9,7 +9,7 @@ type MfaProfileSectionProps = {
   autoStart?: boolean;
 };
 
-// MED-326: "Security" tab of the profile page, shown to org admins.
+// "Security" tab of the profile page, shown to org admins.
 export default function MfaProfileSection({ autoStart = false }: MfaProfileSectionProps) {
   const completeLogin = useAuthStore((state) => state.completeLogin);
   const [view, setView] = useState<'intro' | 'setup' | 'enabled'>(autoStart ? 'setup' : 'intro');

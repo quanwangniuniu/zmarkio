@@ -256,7 +256,7 @@ class Command(BaseCommand):
         return users
 
     def _ensure_mfa(self, user):
-        """Org admins must pass MFA to sign in (MED-326). Enroll them with a fresh
+        """Org admins must pass MFA to sign in. Enroll them with a fresh
         secret each run so the E2E login can compute the TOTP code."""
         secret = mfa.generate_secret()
         device, _ = MfaDevice.objects.get_or_create(user=user)

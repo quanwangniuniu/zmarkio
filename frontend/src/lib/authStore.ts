@@ -49,7 +49,7 @@ interface AuthState {
     retry_after_seconds?: number;
     requires_captcha?: boolean;
     lockout_until?: string;
-    // MED-326: password accepted for an org admin; MFA comes next.
+    // Password accepted for an org admin; MFA comes next.
     mfa?: MfaChallenge;
   }>;
   completeLogin: (response: LoginResponse) => Promise<void>;

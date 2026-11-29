@@ -100,7 +100,7 @@ class TeamsAuthorizationBase(TestCase):
         if user is None:
             return {}
         refresh = RefreshToken.for_user(user)
-        # MED-326: org admins in these tests have passed MFA this session.
+        # Org admins in these tests have passed MFA this session.
         refresh['mfa_verified'] = True
         token = str(refresh.access_token)
         return {

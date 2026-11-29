@@ -97,7 +97,7 @@ export default defineConfig({
       dependencies: ['setup'],
       testIgnore: [/e2e[\\/]auth[\\/]/, /e2e[\\/]mfa[\\/]/, ...budgetRealE2eSpecs, ...mockOnlyE2eSpecs],
     },
-    // MED-326: real-backend MFA flows; each test provisions its own org admin.
+    // Real-backend MFA flows; each test provisions its own org admin.
     {
       name: 'mfa-chromium',
       use: { ...devices['Desktop Chrome'] },

@@ -106,7 +106,7 @@ export async function apiAuthHeaders(
     throw new Error(`Login failed for ${email} (${loginResp.status()}): ${await loginResp.text()}`);
   }
   let body = await loginResp.json();
-  // MED-326: org admins finish sign-in with a TOTP code from the fixture's mfa_secret.
+  // Org admins finish sign-in with a TOTP code from the fixture's mfa_secret.
   if (isMfaChallenge(body)) {
     const mfaSecret = Object.values(loadBudgetE2EFixtures()?.users ?? {}).find((user) => user.email === email)?.mfa_secret;
     if (!mfaSecret) {

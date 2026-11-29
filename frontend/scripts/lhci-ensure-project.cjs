@@ -42,7 +42,7 @@ async function requestJson(method, url, token, body) {
 }
 
 /**
- * MED-326: org admins must pass MFA to sign in, and a user's first project
+ * Org admins must pass MFA to sign in, and a user's first project
  * auto-creates an org with that user as admin. So a throwaway account creates
  * the org and the audited account joins it as a regular member first.
  */

@@ -24,7 +24,7 @@ function GoogleCallbackContent() {
   useEffect(() => {
     const handleCallback = async () => {
       try {
-        // MED-326: org admins continue with MFA on the login page. The mfa_token
+        // Org admins continue with MFA on the login page. The mfa_token
         // stays in an HttpOnly cookie that the MFA endpoints read, not in the URL.
         if (searchParams.get('mfa') === 'required') {
           sessionStorage.setItem(

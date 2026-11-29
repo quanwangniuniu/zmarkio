@@ -54,7 +54,7 @@ export interface LoginResponse {
   requires_password_setup?: boolean;
 }
 
-// MED-326: an org admin's password was accepted, but MFA must come next.
+// An org admin's password was accepted, but MFA must come next.
 export interface MfaChallengeResponse {
   message: string;
   mfa_required: true;

@@ -1,4 +1,4 @@
-"""TOTP multi-factor authentication helpers for org admins (MED-326).
+"""TOTP multi-factor authentication helpers for org admins.
 
 Shared by the enrollment endpoints, the login MFA step and the authorization
 middleware. Secrets are stored encrypted (MfaDevice.set_secret); recovery codes

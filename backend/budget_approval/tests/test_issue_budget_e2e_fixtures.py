@@ -58,7 +58,7 @@ def test_issue_budget_e2e_fixtures_round_trip():
     assert payload["budget_pool_composite"]
     assert payload["single_approver_budget_pool_composite"]
 
-    # MED-326: the org admin is enrolled in MFA and the E2E run gets the secret.
+    # The org admin is enrolled in MFA and the E2E run gets the secret.
     org_admin_secret = payload["users"]["org_admin"]["mfa_secret"]
     device = MfaDevice.objects.get(user__email=payload["users"]["org_admin"]["email"])
     assert device.is_confirmed

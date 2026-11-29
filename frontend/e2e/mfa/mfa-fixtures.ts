@@ -5,7 +5,7 @@ import { enrollMfaAfterLogin, verifyMfaAfterLogin } from './mfa-api';
 // secret is set by the fixture (enrolledAdmin) or by the test after enrolling in the UI (newOrgAdmin).
 export type OrgAdmin = { email: string; password: string; secret: string; recoveryCodes: string[] };
 
-// MED-326: each test gets its own real org admin, created through the public API,
+// Each test gets its own real org admin, created through the public API,
 // and everything it created is removed afterwards.
 async function withOrgAdmin(
   playwright: PlaywrightWorkerArgs['playwright'],

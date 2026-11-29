@@ -213,7 +213,7 @@ function ProfileContent() {
   const setUser = useAuthStore((s) => s.setUser);
   const router = useRouter();
   const [activeSection, setActiveSection] = useState<SectionKey>('overview');
-  // MED-326: admins blocked by MFA_REQUIRED are sent to /profile?mfa=setup.
+  // Admins blocked by MFA_REQUIRED are sent to /profile?mfa=setup.
   const [mfaSetupRequested, setMfaSetupRequested] = useState(false);
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('mfa') === 'setup') {

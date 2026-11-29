@@ -421,11 +421,11 @@ function notifySessionEvicted() {
   window.location.href = '/login';
 }
 
-// MED-326: sessionStorage keys read by the login page.
+// SessionStorage keys read by the login page.
 export const MFA_REAUTH_STORAGE_KEY = 'mfa_reauth';
 export const MFA_CHALLENGE_STORAGE_KEY = 'mfa_challenge';
 
-// MED-326: an org admin's token has not passed MFA. Several requests can be
+// An org admin's token has not passed MFA. Several requests can be
 // rejected at once, so only the first one redirects.
 let _mfaRedirectPending = false;
 
@@ -512,7 +512,7 @@ api.interceptors.response.use(
       url === '/auth/login/' ||
       url === '/auth/token/refresh/' ||
       url === '/auth/logout/' ||
-      // MED-326: a 401 here means the short-lived mfa_token expired, not the session.
+      // A 401 here means the short-lived mfa_token expired, not the session.
       url === '/auth/mfa/verify/';
 
     if (status === 401 && !isAuthEndpoint && !shouldBypassGlobalLogout) {

@@ -65,7 +65,7 @@ function LoginPageContent() {
     } catch { /* ignore */ }
   }, []);
 
-  // MED-326: pick up an MFA step handed over by the Google callback page, and
+  // Pick up an MFA step handed over by the Google callback page, and
   // explain why an org admin whose session lacked MFA was signed out.
   useEffect(() => {
     try {

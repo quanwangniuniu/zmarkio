@@ -146,7 +146,7 @@ async function loginWithApi(baseUrl, email, password) {
   const data = await res.json();
   if (!data.token) {
     if (data.mfa_required) {
-      lhciInfo('login: this account is an org admin and must pass MFA; use a regular org member (MED-326)');
+      lhciInfo('login: this account is an org admin and must pass MFA; use a regular org member');
     }
     lhciInfo('login: response OK but missing token field');
     throw new Error('LHCI login response missing token');

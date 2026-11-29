@@ -38,7 +38,7 @@ async function loginRequest(
     throw new Error(`Budget E2E login failed for ${email} (${response.status()}): ${await response.text()}`);
   }
   const body = await response.json();
-  // MED-326: org admins finish sign-in with a TOTP code from the fixture's mfa_secret.
+  // Org admins finish sign-in with a TOTP code from the fixture's mfa_secret.
   if (isMfaChallenge(body)) {
     const mfaSecret = Object.values(loadBudgetE2EFixtures()?.users ?? {}).find((user) => user.email === email)?.mfa_secret;
     if (!mfaSecret) {

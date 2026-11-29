@@ -389,7 +389,7 @@ class LoginView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
         
-        # Org admins must pass TOTP MFA before any token is issued (MED-326).
+        # Org admins must pass TOTP MFA before any token is issued.
         # Failure counters are only cleared once the MFA step succeeds.
         if mfa.requires_mfa(user):
             return Response(mfa_challenge_payload(user), status=status.HTTP_200_OK)
@@ -846,7 +846,7 @@ class GoogleOAuthCallbackView(APIView):
                         redirect_url = f"{settings.FRONTEND_URL}/set-password?token={temp_token}"
                         return redirect(redirect_url)
                     
-                    # Org admins still need MFA after Google sign-in (MED-326). The
+                    # Org admins still need MFA after Google sign-in. The
                     # mfa_token goes in an HttpOnly cookie, never in the redirect URL.
                     if mfa.requires_mfa(user):
                         setup = '1' if mfa.get_confirmed_device(user) is None else '0'
