@@ -12,10 +12,11 @@ export const existingMode: SourceModeHandler = {
   async resolve(ctx: GenerateContext, body: Record<string, unknown>): Promise<SourceModeResult> {
     const loaded = await loadCreativeForProject(
       parseCreativeId(body.creative_id),
-      ctx.projectId
+      ctx.projectId,
+      ctx.organizationId
     );
     return {
-      userPrompt: buildUserPrompt(creativeToTemplate(loaded), ctx.instruction),
+      userPrompt: buildUserPrompt(creativeToTemplate(loaded), ctx.instruction, ctx.spec),
       creativeId: loaded.id,
       sourceRef: '',
     };

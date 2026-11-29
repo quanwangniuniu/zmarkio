@@ -15,15 +15,14 @@ export const externalUrlMode: SourceModeHandler = {
     try {
       const pageText = await fetchUrlText(sourceRef);
       return {
-        userPrompt: buildExternalUrlPrompt(pageText, ctx.instruction),
+        userPrompt: buildExternalUrlPrompt(pageText, ctx.instruction, ctx.spec),
         creativeId: null,
         sourceRef,
       };
     } catch (err) {
       const message =
         err instanceof BrowserlessError ? err.message : 'Browserless fetch failed';
-      const count =
-        typeof body.count === 'number' ? body.count : 1;
+      const { count } = ctx;
       return {
         earlyReturn: true,
         response: {

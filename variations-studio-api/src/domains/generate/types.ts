@@ -1,10 +1,13 @@
-import type { CopyJson } from '@/src/ai/types';
+import type { PlatformSpec } from '@/src/platforms';
 
 export type GenerateContext = {
   schema: string;
+  organizationId: bigint;
   userId: number;
   projectId: bigint;
+  count: number;
   instruction: string;
+  spec: PlatformSpec;
 };
 
 export type SourceModeResult = {
