@@ -23,7 +23,7 @@ public sealed class DecisionRelationshipService(
         string lookup, int? actorId, bool isSuperuser, DecisionConnectionsUpdateRequest request, CancellationToken ct)
     {
         await using var session = await connections.OpenAsync(ct);
-        var payload = await UpdateConnectionsAsync(session, lookup, actorId, isSuperuser, request, ct);
+        var payload = await UpdateConnectionsAsync(session, lookup, actorId, request, ct);
         if (payload is not null)
         {
             await session.CommitAsync();
@@ -32,16 +32,24 @@ public sealed class DecisionRelationshipService(
     }
 
     internal async Task<DecisionConnectionsResponse?> UpdateConnectionsAsync(
-        TenantSession session, string lookup, int? actorId, bool isSuperuser, DecisionConnectionsUpdateRequest request,
+        TenantSession session, string lookup, int? actorId, DecisionConnectionsUpdateRequest request,
         CancellationToken ct)
     {
         var source = await repository.FindSourceAsync(session, lookup, ct);
-        if (source is not { ProjectId: int projectId } decision)
+        if (source is not { ProjectId: int projectId } decision || actorId is not int userId)
         {
             return null;
         }
 
-        var targetIds = await ResolveConnectionTargetIdsAsync(session, decision, projectId, actorId, isSuperuser, request, ct);
+        var access = await repository.FindSourceWriteAccessAsync(session, projectId, userId, ct);
+        if (access is not { } sourceAccess ||
+            (!sourceAccess.IsSuperuser && !DecisionPermissionPolicy.IsAllowed(sourceAccess.Role, DecisionAccessAction.Edit)))
+        {
+            return null;
+        }
+
+        var targetIds = await ResolveConnectionTargetIdsAsync(
+            session, decision, projectId, userId, sourceAccess.IsSuperuser, request, ct);
         if (targetIds is null)
         {
             return null;
@@ -98,20 +106,24 @@ public sealed class DecisionRelationshipService(
         }
 
         var candidates = parentDecisionIds.Distinct().ToArray();
-        if (candidates.Length > 0)
+        if (candidates.Length > 0 &&
+            await repository.CountValidParentsAsync(session, projectId, candidates, ct) != candidates.Length)
         {
-            if (await repository.CountValidParentsAsync(session, projectId, candidates, ct) != candidates.Length)
-            {
-                throw new DecisionValidationException(
-                    "parentDecisionIds", "Each parent must be an existing, non-deleted decision in the same project.");
-            }
-
-            if (await repository.IntroducesCycleAsync(session, decisionId, candidates, ct))
-            {
-                throw new DecisionValidationException("parentDecisionIds", "Adding this parent introduces a cycle.");
-            }
+            throw new DecisionValidationException(
+                "parentDecisionIds", "Each parent must be an existing, non-deleted decision in the same project.");
         }
 
-        await repository.ReplaceFollowUpEdgesAsync(session, decisionId, projectId, actorId, candidates, ct);
+        await repository.DeleteIncomingFollowUpEdgesAsync(session, decisionId, ct);
+        if (candidates.Length == 0)
+        {
+            return;
+        }
+
+        if (await repository.IntroducesCycleAsync(session, decisionId, candidates, ct))
+        {
+            throw new DecisionValidationException("parentDecisionIds", "Adding this parent introduces a cycle.");
+        }
+
+        await repository.InsertFollowUpEdgesAsync(session, decisionId, projectId, actorId, candidates, ct);
     }
 }

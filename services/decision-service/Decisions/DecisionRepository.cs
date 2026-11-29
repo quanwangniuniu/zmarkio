@@ -54,6 +54,11 @@ public sealed class DecisionSelfApprovalException()
 {
 }
 
+public sealed class DecisionConnectionsNotSupportedException()
+    : Exception("Connection updates are not supported by the configured Decision storage.")
+{
+}
+
 public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionConnectionsOperations
 {
     private readonly ConcurrentDictionary<int, DecisionRecord> _decisions = new();
@@ -106,6 +111,7 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
 
     public Task<DecisionDetailDto> CreateAsync(int? projectId, int? actorId, CreateDecisionDraftRequest request, CancellationToken ct)
     {
+        RejectUnsupportedParents(request.ParentDecisionIds);
         var now = DateTimeOffset.UtcNow;
         var id = Interlocked.Increment(ref _nextDecisionId) - 1;
         var projectSeq = NextProjectSequence(projectId);
@@ -160,6 +166,7 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
             return Task.FromResult<DecisionDetailDto?>(null);
         }
 
+        RejectUnsupportedParents(request.ParentDecisionIds);
         var now = DateTimeOffset.UtcNow;
         var updated = existing with
         {
@@ -435,7 +442,18 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
 
     public Task<DecisionConnectionsResponse?> UpdateConnectionsAsync(string lookup, int? actorId, bool isSuperuser, DecisionConnectionsUpdateRequest request, CancellationToken ct)
     {
-        return GetConnectionsAsync(lookup, ct);
+        return Find(lookup) is null
+            ? Task.FromResult<DecisionConnectionsResponse?>(null)
+            : Task.FromException<DecisionConnectionsResponse?>(new DecisionConnectionsNotSupportedException());
+    }
+
+    private static void RejectUnsupportedParents(IReadOnlyList<int>? parentIds)
+    {
+        if (parentIds is { Count: > 0 })
+        {
+            throw new DecisionValidationException(
+                "parentDecisionIds", "Parent relationships are not supported by the configured Decision storage.");
+        }
     }
 
     public Task<DecisionGraphResponse> GetGraphAsync(int projectId, bool allProjects, int userId, bool isSuperuser, CancellationToken ct)

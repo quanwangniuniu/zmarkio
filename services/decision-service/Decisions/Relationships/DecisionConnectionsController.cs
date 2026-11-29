@@ -37,8 +37,15 @@ public sealed class DecisionConnectionsController(
         {
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
-        var connections = await operations.UpdateConnectionsAsync(lookup, access.UserId, access.IsSuperuser, request, cancellationToken);
-        return connections is null ? BadRequest(new { detail = "Connections could not be updated." }) : Ok(connections);
+        try
+        {
+            var connections = await operations.UpdateConnectionsAsync(lookup, access.UserId, access.IsSuperuser, request, cancellationToken);
+            return connections is null ? BadRequest(new { detail = "Connections could not be updated." }) : Ok(connections);
+        }
+        catch (DecisionConnectionsNotSupportedException exception)
+        {
+            return StatusCode(StatusCodes.Status501NotImplemented, new { detail = exception.Message });
+        }
     }
 
     private int? ProjectId()

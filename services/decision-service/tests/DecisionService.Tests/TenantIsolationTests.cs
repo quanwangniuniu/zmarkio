@@ -227,6 +227,86 @@ public sealed class TenantIsolationTests : IAsyncLifetime
             new DecisionConnectionsUpdateRequest([103], null), StatusCodes.Status404NotFound);
     }
 
+    [Theory]
+    [InlineData("viewer", "id", false)]
+    [InlineData("missing", "sequence", true)]
+    [InlineData("inactive", "empty", false)]
+    [InlineData("deleted", "null", true)]
+    [InlineData("deleted-project", "sequence", false)]
+    [InlineData("null-actor", "id", true)]
+    [InlineData("inactive-user", "id", false)]
+    [InlineData("untrusted-superuser", "cross-project", true)]
+    public async Task Connections_write_boundary_rejects_unauthorized_actor(
+        string scenario, string input, bool useRepository)
+    {
+        await SeedConnectionsAsync("org_acme");
+        await Execute($"UPDATE org_acme.core_projectmember SET role = 'owner' WHERE user_id = {AcmeUser} AND project_id = 20");
+        var change = scenario switch
+        {
+            "viewer" => "UPDATE org_acme.core_projectmember SET role = 'viewer' WHERE project_id = 20",
+            "missing" => "DELETE FROM org_acme.core_projectmember WHERE project_id = 20",
+            "inactive" => "UPDATE org_acme.core_projectmember SET is_active = false WHERE project_id = 20",
+            "deleted" => "UPDATE org_acme.core_projectmember SET is_deleted = true WHERE project_id = 20",
+            "deleted-project" => "UPDATE org_acme.core_project SET is_deleted = true WHERE id = 20",
+            "inactive-user" => $"UPDATE public.core_customuser SET is_active = false WHERE id = {AcmeUser}",
+            "untrusted-superuser" => "DELETE FROM org_acme.core_projectmember WHERE project_id = 21",
+            _ => null,
+        };
+        if (change is not null)
+        {
+            await Execute(change);
+        }
+
+        var request = input switch
+        {
+            "id" => new DecisionConnectionsUpdateRequest([103], null),
+            "sequence" => new DecisionConnectionsUpdateRequest(null, [3]),
+            "empty" => new DecisionConnectionsUpdateRequest([], null),
+            "cross-project" => new DecisionConnectionsUpdateRequest([104], null),
+            _ => new DecisionConnectionsUpdateRequest(null, null),
+        };
+        int? actor = scenario == "null-actor" ? null : AcmeUser;
+        var superuserHint = scenario is "untrusted-superuser" or "null-actor";
+        var connections = Connections(AcmeUser);
+        var service = MigratedDatabase.Relationships(connections);
+        const string snapshot = "SELECT jsonb_agg(to_jsonb(e) ORDER BY e.id)::text FROM org_acme.decision_edges e";
+        var before = await Scalar<string>(snapshot);
+
+        var result = useRepository
+            ? await new PostgresDecisionRepository(connections, service)
+                .UpdateConnectionsAsync("source", actor, superuserHint, request, CancellationToken.None)
+            : await service.UpdateConnectionsAsync("source", actor, superuserHint, request, CancellationToken.None);
+
+        Assert.Null(result);
+        Assert.Equal(before, await Scalar<string>(snapshot));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Connections_reactivate_deleted_conflict_without_rewriting_active_audit(bool deleted)
+    {
+        await SeedConnectionsAsync("org_acme");
+        await Execute($"""
+            UPDATE org_acme.core_projectmember SET role = 'owner' WHERE project_id = 20;
+            INSERT INTO org_acme.decision_edges
+                (from_decision_id, to_decision_id, edge_type, is_deleted, created_at, updated_at, created_by_id)
+            VALUES (101, 103, 'FOLLOW_UP', {deleted}, '2020-01-01T00:00:00Z', '2020-01-01T00:00:00Z', {GlobexUser});
+            """);
+        var recordId = await Scalar("SELECT id FROM org_acme.decision_edges WHERE from_decision_id = 101 AND to_decision_id = 103");
+
+        var result = await Repository(AcmeUser).UpdateConnectionsAsync(
+            "source", AcmeUser, false, new DecisionConnectionsUpdateRequest([103], null), CancellationToken.None);
+
+        Assert.Equal(103, Assert.Single(result!.Connected).Id);
+        Assert.Equal(1, await Scalar($"""
+            SELECT count(*) FROM org_acme.decision_edges
+            WHERE id = {recordId} AND edge_type = 'RELATED' AND is_deleted = false
+              AND created_at = '2020-01-01T00:00:00Z' AND updated_at > created_at
+              AND created_by_id = {(deleted ? AcmeUser : GlobexUser)}
+            """));
+    }
+
     private Task SeedConnectionsAsync(string schema) => Execute($"""
         INSERT INTO {schema}.core_project (id, name, organization_id)
         VALUES (20, 'Source project', 1), (21, 'Target project', 1);

@@ -84,6 +84,29 @@ public sealed class PostgresDecisionRelationshipRepository
         );
     }
 
+    internal async Task<(bool IsSuperuser, string? Role)?> FindSourceWriteAccessAsync(
+        TenantSession session, int projectId, int actorId, CancellationToken ct)
+    {
+        using var command = CreateCommand(session);
+        command.CommandText = """
+            SELECT actor.is_superuser, membership.role
+            FROM core_project project
+            JOIN public.core_customuser actor ON actor.id = @actor_id AND actor.is_active = true
+            LEFT JOIN core_projectmember membership ON membership.project_id = project.id
+                AND membership.user_id = actor.id
+                AND membership.is_active = true
+                AND membership.is_deleted = false
+            WHERE project.id = @project_id AND project.is_deleted = false
+            LIMIT 1
+            """;
+        command.Parameters.AddWithValue("project_id", projectId);
+        command.Parameters.AddWithValue("actor_id", actorId);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        return await reader.ReadAsync(ct)
+            ? (reader.GetBoolean(0), reader.IsDBNull(1) ? null : reader.GetString(1))
+            : null;
+    }
+
     internal async Task<IReadOnlyList<int>> FindAllowedTargetIdsAsync(
         TenantSession session, int projectId, int[] ids, int? actorId, bool isSuperuser, CancellationToken ct)
     {
@@ -177,7 +200,12 @@ public sealed class PostgresDecisionRelationshipRepository
                     edge_type
                 )
                 VALUES (@now, @now, false, @from_id, @to_id, @actor_id, 'RELATED')
-                ON CONFLICT (from_decision_id, to_decision_id) DO UPDATE SET edge_type = 'RELATED', updated_at = EXCLUDED.updated_at
+                ON CONFLICT (from_decision_id, to_decision_id) DO UPDATE SET
+                    edge_type = EXCLUDED.edge_type,
+                    is_deleted = false,
+                    updated_at = EXCLUDED.updated_at,
+                    created_by_id = CASE WHEN decision_edges.is_deleted THEN EXCLUDED.created_by_id
+                                         ELSE decision_edges.created_by_id END
                 """;
             insertCommand.Parameters.AddWithValue("now", DateTimeOffset.UtcNow);
             insertCommand.Parameters.AddWithValue("from_id", fromId);
@@ -230,16 +258,17 @@ public sealed class PostgresDecisionRelationshipRepository
         return Convert.ToBoolean(await validationCommand.ExecuteScalarAsync(ct));
     }
 
-    internal async Task ReplaceFollowUpEdgesAsync(
+    internal async Task DeleteIncomingFollowUpEdgesAsync(TenantSession session, int decisionId, CancellationToken ct)
+    {
+        using var command = CreateCommand(session);
+        command.CommandText = "DELETE FROM decision_edges WHERE to_decision_id = @decision_id AND edge_type = 'FOLLOW_UP'";
+        command.Parameters.AddWithValue("decision_id", decisionId);
+        await command.ExecuteNonQueryAsync(ct);
+    }
+
+    internal async Task InsertFollowUpEdgesAsync(
         TenantSession session, int decisionId, int projectId, int? actorId, int[] candidateParentIds, CancellationToken ct)
     {
-        using (var deleteCommand = CreateCommand(session))
-        {
-            deleteCommand.CommandText = "DELETE FROM decision_edges WHERE to_decision_id = @decision_id AND edge_type = 'FOLLOW_UP'";
-            deleteCommand.Parameters.AddWithValue("decision_id", decisionId);
-            await deleteCommand.ExecuteNonQueryAsync(ct);
-        }
-
         foreach (var parentId in candidateParentIds)
         {
             using var command = CreateCommand(session);
