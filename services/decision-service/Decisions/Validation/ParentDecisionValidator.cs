@@ -7,10 +7,17 @@ internal static class ParentDecisionValidator
     public static async Task ValidateAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
+        int decisionId,
         int projectId,
         int[] parentIds,
         CancellationToken ct)
     {
+        if (parentIds.Contains(decisionId))
+        {
+            throw new DecisionValidationException("parentDecisionIds",
+                $"Decision {decisionId} cannot be its own parent.");
+        }
+
         if (parentIds.Length > 0)
         {
             using var validationCommand = connection.CreateCommand();

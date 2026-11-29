@@ -427,13 +427,27 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
     [InlineData("missing", true)]
     [InlineData("deleted", true)]
     [InlineData("other-project", true)]
+    [InlineData("self", false)]
+    [InlineData("mixed-self", false)]
+    [InlineData("duplicate-self", false)]
+    [InlineData("self", true)]
+    [InlineData("mixed-self", true)]
+    [InlineData("duplicate-self", true)]
     public async Task Invalid_parents_roll_back_the_entire_write(string kind, bool patch)
     {
         var parent = await repository.CreateAsync(ProjectId, UserId, Draft("Original parent"), CancellationToken.None);
         var replacement = await repository.CreateAsync(ProjectId, UserId, Draft("Replacement parent"), CancellationToken.None);
-        var child = await repository.CreateAsync(ProjectId, UserId, Draft("Unchanged child", [parent.Id]), CancellationToken.None);
+        var child = await repository.CreateAsync(ProjectId, UserId, Draft("Unchanged child", [parent.Id, replacement.Id]), CancellationToken.None);
         var badId = int.MaxValue;
-        if (kind != "missing")
+        var selfParent = kind is "self" or "mixed-self" or "duplicate-self";
+        if (selfParent)
+        {
+            // This class owns its isolated database and runs its tests serially.
+            // Read the next identity without advancing it so Create receives its own ID.
+            badId = patch ? child.Id : checked((int)await database.Count(
+                "SELECT last_value + 1 FROM decisions_id_seq"));
+        }
+        else if (kind != "missing")
         {
             var invalid = await repository.CreateAsync(kind == "other-project" ? OtherProjectId : ProjectId,
                 UserId, Draft("Invalid parent"), CancellationToken.None);
@@ -443,6 +457,12 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
                 await repository.DeleteAsync(invalid.Slug, UserId, CancellationToken.None);
             }
         }
+        int[] parentIds = kind switch
+        {
+            "self" => [badId],
+            "duplicate-self" => [badId, badId],
+            _ => [replacement.Id, badId],
+        };
         var before = await SnapshotDecisionTables();
         var error = await Assert.ThrowsAsync<DecisionValidationException>(async () =>
         {
@@ -450,16 +470,18 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
             {
                 await repository.UpdateDraftAsync(child.Slug, UserId, new UpdateDecisionDraftRequest(
                     "Must roll back", "Changed context", null, null, null, "changed-topic", null, null,
-                    [Signal("Changed")], [new DecisionOptionInput("Changed", true, 0)], [replacement.Id, badId]),
+                    [Signal("Changed")], [new DecisionOptionInput("Changed", true, 0)], parentIds),
                     CancellationToken.None);
             }
             else
             {
-                await repository.CreateAsync(ProjectId, UserId, Draft("Must not exist", [replacement.Id, badId]), CancellationToken.None);
+                await repository.CreateAsync(ProjectId, UserId, Draft("Must not exist", parentIds), CancellationToken.None);
             }
         });
         Assert.Equal("parentDecisionIds", error.Field);
-        Assert.Equal($"Decision {badId} does not exist in this project.", error.Message);
+        Assert.Equal(selfParent
+            ? $"Decision {badId} cannot be its own parent."
+            : $"Decision {badId} does not exist in this project.", error.Message);
         Assert.Equal(before, await SnapshotDecisionTables());
     }
 
@@ -472,7 +494,7 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
         Assert.Equal("pricing", child.Topic);
         Assert.Equal(first.Id, Assert.Single((await repository.GetConnectionsAsync(child.Slug, CancellationToken.None))!.Connected).Id);
 
-        foreach (var parents in new IReadOnlyList<int>?[] { [second.Id], null, Array.Empty<int>() })
+        foreach (var parents in new IReadOnlyList<int>?[] { [second.Id], [second.Id, second.Id], null, Array.Empty<int>() })
         {
             await repository.UpdateDraftAsync(child.Slug, UserId, new UpdateDecisionDraftRequest(
                 null, null, null, null, null, null, null, null, null, null, parents), CancellationToken.None);

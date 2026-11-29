@@ -1659,7 +1659,7 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
 
         var parentIds = parentDecisionIds.Distinct().ToArray();
         await ParentDecisionValidator.ValidateAsync(
-            connection, transaction, projectId, parentIds, ct);
+            connection, transaction, decisionId, projectId, parentIds, ct);
 
         using (var deleteCommand = connection.CreateCommand())
         {
@@ -1669,7 +1669,7 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
             await deleteCommand.ExecuteNonQueryAsync(ct);
         }
 
-        foreach (var parentId in parentIds.Where(parentId => parentId != decisionId))
+        foreach (var parentId in parentIds)
         {
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
