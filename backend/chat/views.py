@@ -19,7 +19,7 @@ from django.core.cache import cache
 from django.http import HttpResponse
 from django.conf import settings
 from datetime import datetime
-from .models import Chat, ChatParticipant, LinkPreview, Message, MessageStatus, ChatType, ChannelVisibility, MessageAttachment, MessageReaction, PinnedMessage, SavedMessage, ScheduledMessage
+from .models import Chat, ChatParticipant, LinkPreview, Message, ChatType, ChannelVisibility, MessageAttachment, PinnedMessage, SavedMessage, ScheduledMessage
 from .serializers import (
     ChatSerializer,
     ChatListSerializer,
@@ -49,6 +49,7 @@ from .serializers import (
 )
 from .services import (
     ChatService,
+    ReactionService,
     ChatStarService,
     LinkPreviewFetchError,
     MessageService,
@@ -1306,46 +1307,11 @@ class MessageViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         emoji = serializer.validated_data['emoji']
 
-        # Serialize concurrent toggles on the same message: lock the message row
-        # so a second request waits until the first one commits, then sees its
-        # reaction instead of trying to insert a duplicate (which would 500).
-        from .tasks import notify_reaction_update
-        with transaction.atomic():
-            Message.objects.select_for_update().get(pk=message.pk)
-
-            # Check if reaction already exists
-            existing = MessageReaction.objects.filter(
-                message=message,
-                user=request.user,
-                emoji=emoji
-            ).first()
-
-            if existing:
-                # Toggle off - remove reaction
-                existing.delete()
-                action_taken = 'removed'
-            else:
-                # Add new reaction
-                MessageReaction.objects.create(
-                    message=message,
-                    user=request.user,
-                    emoji=emoji
-                )
-                action_taken = 'added'
-
-            # Broadcast only after the change is committed
-            tenant_schema = current_tenant_schema()
-            transaction.on_commit(lambda: notify_reaction_update.delay(
-                message.id,
-                request.user.id,
-                emoji,
-                action_taken,
-                tenant_schema=tenant_schema,
-            ))
+        action_taken = ReactionService.apply(message, request.user, emoji, 'toggle')
 
         # Return updated reactions
-        reactions_version = current_reaction_version()
         message.refresh_from_db()
+        reactions_version = current_reaction_version()
         response_serializer = MessageWithAttachmentsSerializer(message, context={'request': request})
         return Response({
             'status': action_taken,
@@ -1380,35 +1346,19 @@ class MessageViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        # Find and delete the reaction
-        deleted_count, _ = MessageReaction.objects.filter(
-            message=message,
-            user=request.user,
-            emoji=emoji
-        ).delete()
-
-        if deleted_count == 0:
+        action_taken = ReactionService.apply(message, request.user, emoji, 'remove')
+        if action_taken is None:
             return Response(
                 {'error': 'Reaction not found'},
                 status=status.HTTP_404_NOT_FOUND
             )
-
-        # Notify via WebSocket
-        from .tasks import notify_reaction_update
-        notify_reaction_update.delay(
-            message.id,
-            request.user.id,
-            emoji,
-            'removed',
-            tenant_schema=current_tenant_schema(),
-        )
 
         # Return updated reactions
         reactions_version = current_reaction_version()
         message.refresh_from_db()
         response_serializer = MessageWithAttachmentsSerializer(message, context={'request': request})
         return Response({
-            'status': 'removed',
+            'status': action_taken,
             'message': response_serializer.data,
             'reactions_version': reactions_version,
         })

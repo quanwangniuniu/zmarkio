@@ -21,7 +21,7 @@ from django.db.models import Count, Q, Prefetch, Max
 from django.core.cache import cache
 from django.utils import timezone
 from django_redis import get_redis_connection
-from .models import Chat, ChatOutboxEvent, ChatParticipant, ChatStar, LinkPreview, Message, MessageAttachment, MessageMention, MessageStatus, ChatType, ChannelVisibility, ThreadReadStatus
+from .models import Chat, ChatOutboxEvent, ChatParticipant, ChatStar, LinkPreview, Message, MessageAttachment, MessageMention, MessageStatus, ChatType, ChannelVisibility, ThreadReadStatus, MessageReaction
 from core.models import ProjectMember
 from core.tenant_context import current_tenant_schema
 from .realtime import broadcast_event_to_user_groups_sync
@@ -2430,3 +2430,50 @@ class MessageService:
             len(skipped_message_ids)
         )
         return result
+
+
+class ReactionService:
+    @staticmethod
+    def apply(message, user, emoji, mode):
+        # Serialize concurrent toggles on the same message: lock the message row
+        # so a second request waits until the first one commits, then sees its
+        # reaction instead of trying to insert a duplicate (which would 500).
+        from .tasks import notify_reaction_update
+        with transaction.atomic():
+            Message.objects.select_for_update().get(pk=message.pk)
+
+            # Check if reaction already exists
+            existing = MessageReaction.objects.filter(
+                message=message,
+                user=user,
+                emoji=emoji
+            ).first()
+
+            if existing:
+                # Toggle off - remove reaction
+                existing.delete()
+                action_taken = 'removed'
+            elif mode == 'toggle':
+                # Add new reaction
+                MessageReaction.objects.create(
+                    message=message,
+                    user=user,
+                    emoji=emoji,
+                )
+                action_taken = 'added'
+            elif mode == 'remove':
+                return None
+            else:
+                raise ValueError(f'Unknown mode: {mode}')
+
+
+            # Broadcast only after the change is committed
+            tenant_schema = current_tenant_schema()
+            transaction.on_commit(lambda: notify_reaction_update.delay(
+                message.id,
+                user.id,
+                emoji,
+                action_taken,
+                tenant_schema=tenant_schema,
+            ))
+        return action_taken
