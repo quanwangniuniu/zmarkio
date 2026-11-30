@@ -1,15 +1,16 @@
 using System.Net;
-using System.Reflection;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using DecisionService.Decisions;
+using DecisionService.Decisions.Relationships;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Xunit;
 
 namespace DecisionService.Tests;
@@ -146,53 +147,72 @@ public sealed class DecisionApiTests
         Assert.Equal(HttpStatusCode.BadRequest, patchResponse.StatusCode);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Parent_validation_errors_are_mapped_to_field_level_400(bool patch)
+    [Fact]
+    public async Task In_memory_connections_route_shares_the_decision_repository_instance()
     {
-        await using var factory = new DecisionApiFactory(authenticated: true, rejectParents: true);
+        await using var factory = new DecisionApiFactory(authenticated: true);
         using var client = factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
-        client.DefaultRequestHeaders.Add("x-project-id", "10");
-        var path = "/api/decisions/drafts";
-        if (patch)
-        {
-            var created = await client.PostAsJsonAsync(path, new { title = "Existing draft" });
-            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-            var draft = await created.Content.ReadFromJsonAsync<DecisionDetailDto>(JsonOptions);
-            path += $"/{draft!.Slug}";
-        }
-        var payload = new { parentDecisionIds = new[] { 123 }, topic = "pricing" };
-        var response = patch
-            ? await client.PatchAsJsonAsync(path, payload)
-            : await client.PostAsJsonAsync(path, payload);
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        var errors = await response.Content.ReadFromJsonAsync<Dictionary<string, string[]>>();
-        Assert.Equal("Decision 123 does not exist in this project.", Assert.Single(errors!["parentDecisionIds"]));
-        Assert.Single(errors);
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+        var repository = factory.Services.GetRequiredService<IDecisionRepository>();
+        Assert.Same(repository, factory.Services.GetRequiredService<IDecisionConnectionsOperations>());
+        var draft = await repository.CreateAsync(12, 1,
+            new CreateDecisionDraftRequest("Connection source", null, null, null, null, null,
+                false, null, null, null, null), CancellationToken.None);
+
+        using var response = await client.GetAsync($"/api/decisions/{draft.Slug}/connections");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var payload = await response.Content.ReadFromJsonAsync<DecisionConnectionsResponse>();
+        Assert.NotNull(payload);
+        Assert.Equal(draft.Id, payload.Self.Id);
+        Assert.Empty(payload.Connected);
+        Assert.Empty(payload.Edges);
     }
 
-    // Only exercises HTTP error mapping; actual parent validation is covered against PostgreSQL.
-    public class ParentValidationRepositoryProxy : DispatchProxy
+    [Fact]
+    public async Task In_memory_returns_explicit_errors_for_unsupported_relationship_writes()
     {
-        private readonly InMemoryDecisionRepository inner = new();
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+        var repository = factory.Services.GetRequiredService<IDecisionRepository>();
+        var draft = await repository.CreateAsync(12, 42,
+            new CreateDecisionDraftRequest("Original", null, null, null, null, null,
+                false, null, null, null, []), CancellationToken.None);
 
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-        {
-            var parents = args?.OfType<CreateDecisionDraftRequest>().FirstOrDefault()?.ParentDecisionIds
-                ?? args?.OfType<UpdateDecisionDraftRequest>().FirstOrDefault()?.ParentDecisionIds;
-            if (parents is { Count: > 0 })
-            {
-                return Task.FromException<DecisionDetailDto>(new DecisionValidationException(
-                    "parentDecisionIds", $"Decision {parents[0]} does not exist in this project."));
-            }
-            return targetMethod!.Invoke(inner, args);
-        }
+        using var put = await client.PutAsJsonAsync($"/api/decisions/{draft.Slug}/connections",
+            new DecisionConnectionsUpdateRequest([], null));
+        using var create = await client.PostAsJsonAsync("/api/decisions/drafts",
+            new CreateDecisionDraftRequest("Unsupported", null, null, null, null, null,
+                false, null, null, null, [draft.Id]));
+        using var patch = await client.PatchAsJsonAsync($"/api/decisions/drafts/{draft.Slug}",
+            new { title = "Changed", parentDecisionIds = new[] { draft.Id + 1 } });
+
+        Assert.Equal(HttpStatusCode.NotImplemented, put.StatusCode);
+        Assert.Contains("not supported", (await put.Content.ReadFromJsonAsync<Dictionary<string, string>>())!["detail"]);
+        Assert.Equal(HttpStatusCode.BadRequest, create.StatusCode);
+        Assert.Contains("parentDecisionIds", (await create.Content.ReadFromJsonAsync<Dictionary<string, string[]>>())!.Keys);
+        Assert.Equal(HttpStatusCode.BadRequest, patch.StatusCode);
+        Assert.Contains("parentDecisionIds", (await patch.Content.ReadFromJsonAsync<Dictionary<string, string[]>>())!.Keys);
+        Assert.Equal("Original", (await repository.GetAsync(draft.Slug, CancellationToken.None))!.Title);
+        Assert.Single((await repository.ListAsync(12, null, 10, 0, CancellationToken.None)).Items);
+
+        using var clear = await client.PatchAsJsonAsync($"/api/decisions/drafts/{draft.Slug}",
+            new { title = "Updated", parentDecisionIds = Array.Empty<int>() });
+        Assert.Equal(HttpStatusCode.OK, clear.StatusCode);
+        Assert.Equal("Updated", (await repository.GetAsync(draft.Slug, CancellationToken.None))!.Title);
     }
 
-    private sealed class DecisionApiFactory(bool authenticated, bool rejectParents = false) : WebApplicationFactory<Program>
+    private sealed class DecisionApiFactory(bool authenticated) : WebApplicationFactory<Program>
     {
+        protected override IHost CreateHost(IHostBuilder builder)
+        {
+            builder.ConfigureHostConfiguration(config => config.AddInMemoryCollection(
+                new Dictionary<string, string?> { ["DECISION_SERVICE_STORAGE"] = "in-memory" }));
+            return base.CreateHost(builder);
+        }
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.ConfigureAppConfiguration((context, config) =>
@@ -208,10 +228,7 @@ public sealed class DecisionApiTests
             {
                 services.RemoveAll<IDecisionRepository>();
                 services.RemoveAll<IDecisionAccessService>();
-                if (rejectParents)
-                    services.AddSingleton(DispatchProxy.Create<IDecisionRepository, ParentValidationRepositoryProxy>());
-                else
-                    services.AddSingleton<IDecisionRepository, InMemoryDecisionRepository>();
+                services.AddSingleton<IDecisionRepository, InMemoryDecisionRepository>();
                 services.AddSingleton<IDecisionAccessService>(new TestDecisionAccessService(authenticated));
             });
         }
