@@ -8,7 +8,7 @@ from core.services.tenant import slug_to_schema_name
 from access_control.models import RolePermission, UserRole, AdminOverrideAudit
 from access_control import services as access_control_services
 from access_control.services import get_user_permission_bundle
-from authentication import mfa
+from authentication.services import is_mfa_exempt_path, mfa_required_payload, request_has_mfa
 from core.admin_utils import is_org_admin
 from typing import Optional, Callable, Any
 from functools import wraps
@@ -49,9 +49,9 @@ class AuthorizationMiddleware:
 
         # Org admins need a token that passed MFA this session. Checked before the
         # superuser bypass so a superuser who is also an org admin needs MFA too.
-        mfa_pending = not mfa.request_has_mfa(request) and not mfa.is_mfa_exempt_path(request.path)
+        mfa_pending = not request_has_mfa(request) and not is_mfa_exempt_path(request.path)
         if mfa_pending and is_org_admin(user, active_schema=getattr(request, 'tenant_schema', None)):
-            return JsonResponse(mfa.mfa_required_payload(user), status=403)
+            return JsonResponse(mfa_required_payload(user), status=403)
 
         # Superusers bypass module-level authorization. The @require_* decorators
         # in this module already short-circuit for superusers ("Org admin

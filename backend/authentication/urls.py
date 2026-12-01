@@ -22,8 +22,10 @@ from .views import (
     SessionListView,
     SessionRevokeView,
     SessionTokenRefreshView,
+    MfaEnrollConfirmView,
+    MfaEnrollStartView,
+    MfaVerifyView,
 )
-from .mfa_views import MfaEnrollConfirmView, MfaEnrollStartView, MfaVerifyView
 
 urlpatterns = [
     path('register/', RegisterView.as_view(), name='register'),

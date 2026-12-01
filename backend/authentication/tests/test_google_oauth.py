@@ -11,7 +11,7 @@ import time
 from urllib.parse import parse_qs, urlencode, urlparse
 
 from django.core import signing
-from authentication import mfa
+from authentication import services
 from authentication.views import GOOGLE_OAUTH_STATE_SALT, build_google_oauth_state
 from core.admin_utils import assign_org_admin
 from core.models import Organization
@@ -232,10 +232,10 @@ class GoogleOAuthCallbackViewTest(TestCase):
         self.assertEqual(response.status_code, 302)
         # No token in the redirect URL; the mfa_token travels in an HttpOnly cookie.
         self.assertEqual(parse_qs(urlparse(response.url).query), {'mfa': ['required'], 'setup': ['1']})
-        cookie = response.cookies[mfa.MFA_TOKEN_COOKIE]
+        cookie = response.cookies[services.MFA_TOKEN_COOKIE]
         self.assertTrue(cookie['httponly'])
-        self.assertEqual(cookie['path'], mfa.MFA_TOKEN_COOKIE_PATH)
-        self.assertEqual(mfa.read_mfa_token(cookie.value), user)
+        self.assertEqual(cookie['path'], services.MFA_TOKEN_COOKIE_PATH)
+        self.assertEqual(services.read_mfa_token(cookie.value), user)
         self.assertEqual(self.client.post('/auth/mfa/enroll/start/').status_code, 200)
     
     @patch('authentication.views.OAuth2Session')

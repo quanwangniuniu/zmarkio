@@ -11,7 +11,7 @@ from freezegun import freeze_time
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken
 
-from authentication import mfa
+from authentication import services
 from authentication.login_security import LoginSecurityService
 from authentication.models import MfaDevice, RecoveryCode
 from core.admin_utils import assign_org_admin, is_org_admin
@@ -65,11 +65,11 @@ def org_admin(organization):
 @pytest.fixture
 def enrolled_admin(org_admin):
     """An org admin who has finished MFA setup. Returns (user, secret, recovery_codes)."""
-    secret = mfa.generate_secret()
+    secret = services.generate_secret()
     device = MfaDevice(user=org_admin, confirmed_at=timezone.now())
     device.set_secret(secret)
     device.save()
-    return org_admin, secret, mfa.generate_recovery_codes(org_admin)
+    return org_admin, secret, services.generate_recovery_codes(org_admin)
 
 
 def jwt_client(user):
@@ -104,26 +104,26 @@ def test_only_org_admins_require_mfa(org_admin, member, organization):
 @freeze_time(NOW)
 @pytest.mark.parametrize("offset", [-30, 0, 30])
 def test_totp_accepts_current_and_adjacent_30s_steps(offset):
-    secret = mfa.generate_secret()
+    secret = services.generate_secret()
 
-    assert mfa.verify_totp(secret, pyotp.TOTP(secret).at(NOW_TS + offset)) is True
+    assert services.verify_totp(secret, pyotp.TOTP(secret).at(NOW_TS + offset)) is True
 
 
 @freeze_time(NOW)
 def test_totp_rejects_codes_outside_the_window_from_another_secret_or_malformed():
-    secret = mfa.generate_secret()
+    secret = services.generate_secret()
     rejected = [
         pyotp.TOTP(secret).at(NOW_TS - 60),
         pyotp.TOTP(secret).at(NOW_TS + 60),
-        pyotp.TOTP(mfa.generate_secret()).at(NOW_TS),
+        pyotp.TOTP(services.generate_secret()).at(NOW_TS),
         "", None, "12345", "abcdef",
     ]
 
-    assert [mfa.verify_totp(secret, code) for code in rejected] == [False] * len(rejected)
+    assert [services.verify_totp(secret, code) for code in rejected] == [False] * len(rejected)
 
 
 def test_secret_is_stored_encrypted(org_admin):
-    secret = mfa.generate_secret()
+    secret = services.generate_secret()
     device = MfaDevice(user=org_admin)
     device.set_secret(secret)
     device.save()
@@ -134,29 +134,29 @@ def test_secret_is_stored_encrypted(org_admin):
 
 
 def test_recovery_codes_are_stored_as_keyed_hashes(org_admin):
-    codes = mfa.generate_recovery_codes(org_admin)
+    codes = services.generate_recovery_codes(org_admin)
 
     stored = set(RecoveryCode.objects.filter(user=org_admin).values_list("code_hash", flat=True))
-    assert len(set(codes)) == len(stored) == mfa.RECOVERY_CODE_COUNT
+    assert len(set(codes)) == len(stored) == services.RECOVERY_CODE_COUNT
     for code in codes:
-        assert mfa.hash_recovery_code(code) in stored
+        assert services.hash_recovery_code(code) in stored
         # Keyed hash: neither the code nor a plain SHA-256 of it is stored.
         assert code not in stored
         assert hashlib.sha256(code.replace("-", "").encode()).hexdigest() not in stored
 
 
 def test_recovery_code_ignores_case_dashes_and_spaces(org_admin):
-    code = mfa.generate_recovery_codes(org_admin)[0]
+    code = services.generate_recovery_codes(org_admin)[0]
 
-    assert mfa.consume_recovery_code(org_admin, f" {code.replace('-', '').upper()} ") is True
+    assert services.consume_recovery_code(org_admin, f" {code.replace('-', '').upper()} ") is True
 
 
 def test_wrong_or_another_users_recovery_code_is_rejected(org_admin, member):
-    code = mfa.generate_recovery_codes(org_admin)[0]
+    code = services.generate_recovery_codes(org_admin)[0]
 
-    assert mfa.consume_recovery_code(org_admin, "00000-00000") is False
-    assert mfa.consume_recovery_code(org_admin, "") is False
-    assert mfa.consume_recovery_code(member, code) is False
+    assert services.consume_recovery_code(org_admin, "00000-00000") is False
+    assert services.consume_recovery_code(org_admin, "") is False
+    assert services.consume_recovery_code(member, code) is False
 
 
 # --- enrollment (signed in, e.g. from the profile page) ---------------------
@@ -178,7 +178,7 @@ def test_confirm_enrolls_and_returns_recovery_codes_only_once(org_admin):
     response = client.post(CONFIRM_URL, {"code": pyotp.TOTP(secret).now()}, format="json")
 
     assert response.status_code == 200
-    assert len(response.data["recovery_codes"]) == mfa.RECOVERY_CODE_COUNT
+    assert len(response.data["recovery_codes"]) == services.RECOVERY_CODE_COUNT
     assert AccessToken(response.data["token"]).payload["mfa_verified"] is True
     assert MfaDevice.objects.get(user=org_admin).is_confirmed is True
     again = client.post(CONFIRM_URL, {"code": pyotp.TOTP(secret).now()}, format="json")
@@ -231,7 +231,7 @@ def test_member_login_is_unchanged(member):
 def test_admin_login_returns_mfa_challenge_instead_of_tokens(org_admin, enrolled):
     if enrolled:
         device = MfaDevice(user=org_admin, confirmed_at=timezone.now())
-        device.set_secret(mfa.generate_secret())
+        device.set_secret(services.generate_secret())
         device.save()
 
     response = login(org_admin)
@@ -239,7 +239,7 @@ def test_admin_login_returns_mfa_challenge_instead_of_tokens(org_admin, enrolled
     assert response.status_code == 200
     assert response.data["mfa_required"] is True
     assert response.data["mfa_enrollment_required"] is (not enrolled)
-    assert mfa.read_mfa_token(response.data["mfa_token"]) == org_admin
+    assert services.read_mfa_token(response.data["mfa_token"]) == org_admin
     assert "token" not in response.data and "refresh" not in response.data
 
 
@@ -298,7 +298,7 @@ def test_invalid_mfa_token_is_rejected(enrolled_admin, case):
     mfa_token = login(user).data["mfa_token"]
     later = timezone.now()
     if case == "expired":
-        later += timedelta(seconds=mfa.MFA_TOKEN_MAX_AGE_SECONDS + 1)
+        later += timedelta(seconds=services.MFA_TOKEN_MAX_AGE_SECONDS + 1)
     elif case == "tampered":
         mfa_token = mfa_token[:-2] + "xx"
     else:
@@ -343,7 +343,7 @@ def test_unenrolled_admin_enrolls_from_the_login_step_and_is_signed_in(org_admin
     )
 
     assert confirmed.status_code == 200
-    assert len(confirmed.data["recovery_codes"]) == mfa.RECOVERY_CODE_COUNT
+    assert len(confirmed.data["recovery_codes"]) == services.RECOVERY_CODE_COUNT
     assert AccessToken(confirmed.data["token"]).payload["mfa_verified"] is True
     assert login(org_admin).data["mfa_enrollment_required"] is False
 

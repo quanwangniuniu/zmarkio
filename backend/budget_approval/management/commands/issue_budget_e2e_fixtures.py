@@ -12,7 +12,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from access_control.models import Role, RolePermission, UserRole
-from authentication import mfa
+from authentication import services
 from authentication.models import MfaDevice
 from budget_approval.models import BudgetPool
 from core.admin_utils import assign_org_admin
@@ -258,7 +258,7 @@ class Command(BaseCommand):
     def _ensure_mfa(self, user):
         """Org admins must pass MFA to sign in. Enroll them with a fresh
         secret each run so the E2E login can compute the TOTP code."""
-        secret = mfa.generate_secret()
+        secret = services.generate_secret()
         device, _ = MfaDevice.objects.get_or_create(user=user)
         device.set_secret(secret)
         device.confirmed_at = timezone.now()

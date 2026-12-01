@@ -4,7 +4,7 @@ from django.shortcuts import redirect
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, BasePermission, IsAuthenticated
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from django.contrib.auth import get_user_model
 from django.contrib.auth import authenticate
@@ -15,11 +15,30 @@ from django.contrib.auth.password_validation import (
 )
 from django.core.exceptions import ValidationError
 from rest_framework_simplejwt.tokens import RefreshToken
-from .serializers import UserProfileSerializer, OrganizationTokenRefreshSerializer, PasswordValidationSerializer
+from .serializers import (
+    MfaCodeSerializer,
+    MfaVerifySerializer,
+    OrganizationTokenRefreshSerializer,
+    PasswordValidationSerializer,
+    UserProfileSerializer,
+)
 from .login_security import LoginSecurityService
 from .password_rotation import get_password_rotation_status
-from . import mfa
-from .services import refresh_organization_access_token
+from .models import MfaDevice
+from .services import (
+    clear_mfa_cookie,
+    consume_recovery_code,
+    create_mfa_token,
+    generate_recovery_codes,
+    generate_secret,
+    get_confirmed_device,
+    mfa_token_from_request,
+    provisioning_uri,
+    read_mfa_token,
+    set_mfa_cookie,
+    verify_totp,
+    refresh_organization_access_token,
+)
 from .throttles import LoginIPThrottle, LoginUsernameThrottle
 from core.admin_utils import assign_org_admin, is_org_admin
 from core.models import Team, Organization, Role
@@ -291,8 +310,8 @@ def mfa_challenge_payload(user):
     return {
         'message': 'MFA verification required',
         'mfa_required': True,
-        'mfa_enrollment_required': mfa.get_confirmed_device(user) is None,
-        'mfa_token': mfa.create_mfa_token(user),
+        'mfa_enrollment_required': get_confirmed_device(user) is None,
+        'mfa_token': create_mfa_token(user),
     }
 
 
@@ -849,11 +868,11 @@ class GoogleOAuthCallbackView(APIView):
                     # Org admins still need MFA after Google sign-in. The
                     # mfa_token goes in an HttpOnly cookie, never in the redirect URL.
                     if is_org_admin(user):
-                        setup = '1' if mfa.get_confirmed_device(user) is None else '0'
+                        setup = '1' if get_confirmed_device(user) is None else '0'
                         response = redirect(
                             f"{settings.FRONTEND_URL}/auth/google/callback?mfa=required&setup={setup}"
                         )
-                        mfa.set_mfa_cookie(response, mfa.create_mfa_token(user))
+                        set_mfa_cookie(response, create_mfa_token(user))
                         return response
 
                     # User exists and has password - log them in
@@ -1424,3 +1443,143 @@ class SessionRevokeView(APIView):
             return Response({'error': 'Session not found.'}, status=status.HTTP_404_NOT_FOUND)
         SessionRegistry.delete_session(request.user.pk, jti)
         return Response({'message': 'Session revoked.'}, status=status.HTTP_200_OK)
+
+
+class CanEnrollMfa(BasePermission):
+    """Org admins may enroll with either a normal JWT (already signed in) or the
+    mfa_token from /auth/login/ or the Google sign-in cookie (MFA not yet set up)."""
+
+    def has_permission(self, request, view):
+        if request.user and request.user.is_authenticated:
+            user = request.user
+        else:
+            user = read_mfa_token(mfa_token_from_request(request))
+        if user is None or not is_org_admin(user):
+            return False
+        request.mfa_user = user
+        return True
+
+
+def _already_enrolled_response():
+    return Response(
+        {'error': 'MFA is already set up for this account.', 'errorCode': 'MFA_ALREADY_ENROLLED'},
+        status=status.HTTP_409_CONFLICT,
+    )
+
+
+class MfaEnrollStartView(APIView):
+
+    permission_classes = [CanEnrollMfa]
+
+    def post(self, request):
+        user = request.mfa_user
+        secret = generate_secret()
+        with transaction.atomic():
+            # Lock the row so a concurrent confirm cannot be turned back into pending.
+            device, _ = MfaDevice.objects.select_for_update().get_or_create(user=user)
+            if device.is_confirmed:
+                return _already_enrolled_response()
+            device.set_secret(secret)
+            device.confirmed_at = None
+            device.save()
+
+        return Response(
+            {
+                'secret': secret,
+                'otpauth_uri': provisioning_uri(user, secret),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class MfaEnrollConfirmView(APIView):
+    """Verify the first code from the authenticator app, then issue recovery codes once.
+
+    Enrolling also completes sign-in: the response includes MFA-verified tokens.
+    """
+
+    permission_classes = [CanEnrollMfa]
+
+    def post(self, request):
+        serializer = MfaCodeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = request.mfa_user
+
+        with transaction.atomic():
+            device = MfaDevice.objects.select_for_update().filter(user=user).first()
+            if device is None:
+                return Response(
+                    {'error': 'Start MFA setup first.', 'errorCode': 'MFA_ENROLLMENT_NOT_STARTED'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if device.is_confirmed:
+                return _already_enrolled_response()
+            if not verify_totp(device.get_secret(), serializer.validated_data['code']):
+                return Response(
+                    {'error': 'Invalid verification code.', 'errorCode': 'MFA_INVALID_CODE'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            device.confirmed_at = timezone.now()
+            device.save(update_fields=['confirmed_at', 'updated_at'])
+            recovery_codes = generate_recovery_codes(user)
+
+        LoginSecurityService.clear_successful_login(
+            LoginSecurityService.build_identifiers(request, user.email)
+        )
+        response_data = build_login_response_data(request, user, mfa_verified=True)
+        response_data['recovery_codes'] = recovery_codes
+        response = Response(response_data, status=status.HTTP_200_OK)
+        clear_mfa_cookie(response)
+        return response
+
+
+class MfaVerifyView(APIView):
+    """Second login step for enrolled org admins: TOTP code or recovery code -> tokens."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = MfaVerifySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        user = read_mfa_token(mfa_token_from_request(request))
+        if user is None:
+            return Response(
+                {'error': 'Your sign-in has expired. Please log in again.', 'errorCode': 'MFA_TOKEN_INVALID'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        # Wrong codes count towards the same backoff/lockout as wrong passwords.
+        identifiers = LoginSecurityService.build_identifiers(request, user.email)
+        blocked = LoginSecurityService.check_request_allowed(identifiers)
+        if blocked:
+            return Response(blocked.payload, status=blocked.status_code)
+
+        device = get_confirmed_device(user)
+        if device is None:
+            return Response(
+                {'error': 'Set up MFA first.', 'errorCode': 'MFA_ENROLLMENT_REQUIRED'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if data.get('code'):
+            verified = verify_totp(device.get_secret(), data['code'])
+        else:
+            verified = consume_recovery_code(user, data['recovery_code'])
+
+        if not verified:
+            blocked = LoginSecurityService.record_failed_login(identifiers)
+            if blocked:
+                return Response(blocked.payload, status=blocked.status_code)
+            return Response(
+                {'error': 'Invalid verification code.', 'errorCode': 'MFA_INVALID_CODE'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        LoginSecurityService.clear_successful_login(identifiers)
+        response = Response(build_login_response_data(request, user, mfa_verified=True), status=status.HTTP_200_OK)
+        clear_mfa_cookie(response)
+        return response

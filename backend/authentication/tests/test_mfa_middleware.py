@@ -9,7 +9,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from access_control.models import UserRole
-from authentication import mfa
+from authentication import services
 from authentication.models import MfaDevice
 from core.admin_utils import assign_org_admin, is_org_admin
 from core.models import CustomUser, Organization, OrganizationMembership, Role
@@ -52,7 +52,7 @@ def org_admin(organization):
 
 
 def enroll(user):
-    secret = mfa.generate_secret()
+    secret = services.generate_secret()
     device = MfaDevice(user=user, confirmed_at=timezone.now())
     device.set_secret(secret)
     device.save()
