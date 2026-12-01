@@ -40,7 +40,29 @@ public sealed record DecisionSummaryDto(
     bool CreatedByAgent,
     Guid? AgentSessionId
 );
+public sealed record DecisionFilters(
+    DecisionStatus? Status = null,
+    DecisionRiskLevel? RiskLevel = null,
+    DateTimeOffset? CommittedFrom = null,
+    DateTimeOffset? CommittedTo = null
+);
 
+public sealed record DecisionExportRow(
+    int ProjectSeq,
+    string? Title,
+    DecisionStatus Status,
+    DecisionRiskLevel? RiskLevel,
+    int? Confidence,
+    string Topic,
+    string? SelectedOptionText,
+    int? AuthorId,
+    int? CommittedById,
+    DateTimeOffset? CommittedAt,
+    int? ApprovedById,
+    DateTimeOffset? ApprovedAt,
+    long ReviewCount,
+    string? LatestReviewQuality
+);
 public sealed record DecisionDetailDto(
     int Id,
     string Slug,

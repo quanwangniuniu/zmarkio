@@ -77,8 +77,8 @@ public sealed class TenantIsolationTests : IAsyncLifetime
     {
         await Repository(AcmeUser).CreateAsync(SharedProject, AcmeUser, Draft("Acme plan"), CancellationToken.None);
 
-        var acme = (await Repository(AcmeUser).ListAsync(SharedProject, null, 50, 0, CancellationToken.None)).Items.Select(item => item.Title).ToList();
-        var globex = (await Repository(GlobexUser).ListAsync(SharedProject, null, 50, 0, CancellationToken.None)).Items.Select(item => item.Title).ToList();
+        var acme = (await Repository(AcmeUser).ListAsync(SharedProject, new DecisionFilters(), 50, 0, CancellationToken.None)).Items.Select(item => item.Title).ToList();
+        var globex = (await Repository(GlobexUser).ListAsync(SharedProject, new DecisionFilters(), 50, 0, CancellationToken.None)).Items.Select(item => item.Title).ToList();
 
         Assert.Equal(["Acme plan"], acme);
         Assert.Equal(["Globex secret"], globex);
@@ -90,7 +90,7 @@ public sealed class TenantIsolationTests : IAsyncLifetime
         var repository = Repository(AcmeUser);
         var own = await repository.CreateAsync(SharedProject, AcmeUser, Draft("Acme plan"), CancellationToken.None);
 
-        Assert.DoesNotContain((await repository.ListAsync(null, null, 50, 0, CancellationToken.None)).Items, item => item.Title == "Globex secret");
+        Assert.DoesNotContain((await repository.ListAsync(null, new DecisionFilters(), 50, 0, CancellationToken.None)).Items, item => item.Title == "Globex secret");
         Assert.Null(await repository.GetAsync(GlobexSlug, CancellationToken.None));
         Assert.Null(await repository.UpdateDraftAsync(GlobexSlug, AcmeUser, new UpdateDecisionDraftRequest(
             "hijacked", null, null, null, null, null, null, null, null, null, null), CancellationToken.None));

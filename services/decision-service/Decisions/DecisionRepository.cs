@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-
+using System.Runtime.CompilerServices;
 namespace DecisionService.Decisions;
 
 public enum DecisionTransitionAction
@@ -13,7 +13,11 @@ public enum DecisionTransitionAction
 public interface IDecisionRepository
 {
 
-    Task<DecisionListResponse> ListAsync(int? projectId, DecisionStatus? status, int pageSize, int pageToken, CancellationToken ct);
+    Task<DecisionListResponse> ListAsync(int? projectId, DecisionFilters filters, int pageSize, int pageToken, CancellationToken ct);
+    IAsyncEnumerable<DecisionExportRow> ExportAsync(
+    int projectId,
+    DecisionFilters filters,
+    CancellationToken ct);
     Task<DecisionDetailDto?> GetAsync(string lookup, CancellationToken ct);
     Task<DecisionDetailDto> CreateAsync(int? projectId, int? actorId, CreateDecisionDraftRequest request, CancellationToken ct);
     Task<DecisionDetailDto?> UpdateDraftAsync(string lookup, int? actorId, UpdateDecisionDraftRequest request, CancellationToken ct);
@@ -60,13 +64,9 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository
     private int _nextOptionId = 1;
     private int _nextSignalId = 1;
 
-    public Task<DecisionListResponse> ListAsync(int? projectId, DecisionStatus? status, int pageSize, int pageToken, CancellationToken ct)
+    public Task<DecisionListResponse> ListAsync(int? projectId, DecisionFilters filters, int pageSize, int pageToken, CancellationToken ct)
     {
-        var query = _decisions.Values
-            .Where(decision => !projectId.HasValue || decision.ProjectId == projectId)
-            .Where(decision => !status.HasValue || decision.Status == status)
-            .OrderByDescending(decision => decision.LastEditedAt)
-            .ToList();
+        var query = QueryDecisions(projectId, filters).ToList();
 
         var items = query.Skip(pageToken).Take(pageSize + 1).ToList();
         var hasMore = items.Count > pageSize;
@@ -76,6 +76,46 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository
             page,
             hasMore ? (pageToken + pageSize).ToString() : null
         ));
+    }
+    private IEnumerable<DecisionRecord> QueryDecisions(int? projectId, DecisionFilters filters)
+    {
+        return _decisions.Values
+            .Where(decision => projectId is null || decision.ProjectId == projectId)
+            .Where(decision => filters.Status is null || decision.Status == filters.Status)
+            .Where(decision => filters.RiskLevel is null || decision.RiskLevel == filters.RiskLevel)
+            .Where(decision => filters.CommittedFrom is null || decision.CommittedAt >= filters.CommittedFrom)
+            .Where(decision => filters.CommittedTo is null || decision.CommittedAt < filters.CommittedTo)
+            .OrderByDescending(decision => decision.LastEditedAt);
+    }
+    public async IAsyncEnumerable<DecisionExportRow> ExportAsync(
+    int projectId,
+    DecisionFilters filters,
+    [EnumeratorCancellation] CancellationToken ct)
+    {
+        await Task.CompletedTask;
+
+        foreach (var decision in QueryDecisions(projectId, filters))
+        {
+            ct.ThrowIfCancellationRequested();
+            var summary = ToSummary(decision);
+
+            yield return new DecisionExportRow(
+                ProjectSeq: summary.ProjectSeq,
+                Title: summary.Title,
+                Status: summary.Status,
+                RiskLevel: summary.RiskLevel,
+                Confidence: summary.ConfidenceScore,
+                Topic: summary.Topic,
+                SelectedOptionText: summary.SelectedOptionText,
+                AuthorId: summary.CreatedBy,
+                CommittedById: decision.CommittedBy,
+                CommittedAt: decision.CommittedAt,
+                ApprovedById: decision.ApprovedBy,
+                ApprovedAt: decision.ApprovedAt,
+                ReviewCount: 0,
+                LatestReviewQuality: null
+            );
+        }
     }
 
     public Task<DecisionDetailDto?> GetAsync(string lookup, CancellationToken ct)
