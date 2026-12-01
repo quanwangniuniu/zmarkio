@@ -7,6 +7,7 @@ import pyotp
 import pytest
 from django.core import signing
 from django.core.cache import cache
+from django.db import IntegrityError, transaction
 from django.http import HttpResponse
 from django.utils import timezone
 from freezegun import freeze_time
@@ -147,6 +148,13 @@ def test_recovery_codes_are_stored_as_keyed_hashes(org_admin):
         assert hashlib.sha256(code.replace("-", "").encode()).hexdigest() not in stored
 
 
+def test_a_user_cannot_store_the_same_recovery_code_twice(org_admin):
+    RecoveryCode.objects.create(user=org_admin, code_hash="a" * 64)
+
+    with pytest.raises(IntegrityError), transaction.atomic():
+        RecoveryCode.objects.create(user=org_admin, code_hash="a" * 64)
+
+
 def test_recovery_code_ignores_case_dashes_and_spaces(org_admin):
     code = services.generate_recovery_codes(org_admin)[0]
 
@@ -165,9 +173,11 @@ def test_wrong_or_another_users_recovery_code_is_rejected(org_admin, member):
 
 def test_start_returns_secret_and_stores_pending_device(org_admin):
     response = jwt_client(org_admin).post(START_URL, format="json")
+    repeated = jwt_client(org_admin).post(START_URL, format="json")
 
     assert response.status_code == 200
     assert response.data["otpauth_uri"].startswith("otpauth://totp/")
+    assert repeated.data["secret"] == response.data["secret"]
     device = MfaDevice.objects.get(user=org_admin)
     assert device.is_confirmed is False
     assert device.get_secret() == response.data["secret"]

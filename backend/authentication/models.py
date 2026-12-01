@@ -97,6 +97,9 @@ class RecoveryCode(models.Model):
         indexes = [
             models.Index(fields=['user', 'used_at']),
         ]
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'code_hash'], name='unique_mfa_recovery_code_per_user'),
+        ]
 
     def __str__(self):
         state = 'used' if self.used_at else 'unused'

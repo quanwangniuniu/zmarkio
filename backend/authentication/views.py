@@ -1482,15 +1482,17 @@ class MfaEnrollStartView(APIView):
 
     def post(self, request):
         user = request.mfa_user
-        secret = generate_secret()
         with transaction.atomic():
             # Lock the row so a concurrent confirm cannot be turned back into pending.
             device, _ = MfaDevice.objects.select_for_update().get_or_create(user=user)
             if device.is_confirmed:
                 return _already_enrolled_response()
-            device.set_secret(secret)
-            device.confirmed_at = None
-            device.save()
+            # Keep a pending secret, so a repeated start does not invalidate the app the
+            # user already scanned.
+            if not device.encrypted_secret:
+                device.set_secret(generate_secret())
+                device.save()
+            secret = device.get_secret()
 
         return Response(
             {

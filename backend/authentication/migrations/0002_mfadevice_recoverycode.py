@@ -40,6 +40,7 @@ class Migration(migrations.Migration):
             options={
                 'db_table': 'authentication_mfa_recovery_codes',
                 'indexes': [models.Index(fields=['user', 'used_at'], name='authenticat_user_id_a1decd_idx')],
+                'constraints': [models.UniqueConstraint(fields=('user', 'code_hash'), name='unique_mfa_recovery_code_per_user')],
             },
         ),
     ]
