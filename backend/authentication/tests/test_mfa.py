@@ -115,11 +115,14 @@ def test_totp_accepts_current_and_adjacent_30s_steps(offset):
 @freeze_time(NOW)
 def test_totp_rejects_codes_outside_the_window_from_another_secret_or_malformed():
     secret = services.generate_secret()
+    valid = pyotp.TOTP(secret).at(NOW_TS)
     rejected = [
         pyotp.TOTP(secret).at(NOW_TS - 60),
         pyotp.TOTP(secret).at(NOW_TS + 60),
         pyotp.TOTP(services.generate_secret()).at(NOW_TS),
         "", None, "12345", "abcdef",
+        valid[:3] + " " + valid[3:],
+        valid.translate(str.maketrans("0123456789", "０１２３４５６７８９")),
     ]
 
     assert [services.verify_totp(secret, code) for code in rejected] == [False] * len(rejected)
@@ -155,10 +158,12 @@ def test_a_user_cannot_store_the_same_recovery_code_twice(org_admin):
         RecoveryCode.objects.create(user=org_admin, code_hash="a" * 64)
 
 
-def test_recovery_code_ignores_case_dashes_and_spaces(org_admin):
+def test_recovery_code_must_match_its_format_but_ignores_case(org_admin):
     code = services.generate_recovery_codes(org_admin)[0]
 
-    assert services.consume_recovery_code(org_admin, f" {code.replace('-', '').upper()} ") is True
+    assert services.consume_recovery_code(org_admin, code.replace("-", "")) is False
+    assert services.consume_recovery_code(org_admin, code.replace("-", " - ")) is False
+    assert services.consume_recovery_code(org_admin, code.upper()) is True
 
 
 def test_wrong_or_another_users_recovery_code_is_rejected(org_admin, member):

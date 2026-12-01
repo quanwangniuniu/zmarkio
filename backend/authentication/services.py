@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import secrets
 
 import pyotp
@@ -38,6 +39,9 @@ MFA_ISSUER_NAME = "MediaJira"
 # small clock drift between the server and the authenticator app.
 TOTP_VALID_WINDOW = 1
 RECOVERY_CODE_COUNT = 10
+# Codes must match exactly; recovery codes are case-insensitive.
+TOTP_CODE_RE = re.compile(r"[0-9]{6}")
+RECOVERY_CODE_RE = re.compile(r"[0-9a-f]{5}-[0-9a-f]{5}")
 MFA_TOKEN_SALT = "authentication.mfa.login"
 MFA_TOKEN_MAX_AGE_SECONDS = 5 * 60
 MFA_TOKEN_COOKIE = "mfa_token"
@@ -60,14 +64,14 @@ def provisioning_uri(user, secret: str) -> str:
 
 
 def verify_totp(secret: str, code) -> bool:
-    code = str(code or "").replace(" ", "")
-    if len(code) != 6 or not code.isdigit():
+    code = str(code)
+    if not TOTP_CODE_RE.fullmatch(code):
         return False
     return pyotp.TOTP(secret).verify(code, valid_window=TOTP_VALID_WINDOW)
 
 
 def _normalize_recovery_code(code) -> str:
-    return str(code or "").strip().lower().replace("-", "").replace(" ", "")
+    return str(code).lower().replace("-", "")
 
 
 def hash_recovery_code(code) -> str:
@@ -98,7 +102,7 @@ def generate_recovery_codes(user) -> list[str]:
 
 def consume_recovery_code(user, code) -> bool:
     """Mark a matching unused recovery code as used. Each code works once."""
-    if not _normalize_recovery_code(code):
+    if not RECOVERY_CODE_RE.fullmatch(str(code).lower()):
         return False
     # One conditional UPDATE, so concurrent requests cannot both use the same code.
     updated = RecoveryCode.objects.filter(
