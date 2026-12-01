@@ -150,6 +150,15 @@ def test_admin_signs_in_with_a_code_and_a_password_change_ends_every_session(enr
     assert (wrong.status_code, signed_in.status_code, replayed.status_code) == (400, 200, 401)
     session = bearer(signed_in.data["token"])
     assert session.get(ADMIN_API).status_code == 200
+    # The MFA mark survives a token refresh, and the organization token sent alongside does not affect it.
+    refreshed = post("/auth/token/refresh/", {"refresh": signed_in.data["refresh"]}).data["access"]
+    assert bearer(refreshed).get(ADMIN_API).status_code == 200
+    with_org_token = APIClient()
+    with_org_token.credentials(
+        HTTP_AUTHORIZATION=f"Bearer {signed_in.data['token']}",
+        HTTP_X_ORGANIZATION_TOKEN=signed_in.data["organization_access_token"],
+    )
+    assert with_org_token.get(ADMIN_API).status_code == 200
 
     changed = session.post(
         "/auth/change-password/",
