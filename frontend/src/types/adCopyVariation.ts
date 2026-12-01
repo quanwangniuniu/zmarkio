@@ -1,19 +1,48 @@
 export type AdCopyVariationSourceMode = 'existing' | 'custom' | 'external_url';
 export type AdCopyVariationStatus = 'draft' | 'reviewed';
 
-export interface AdCopyVariationCopy {
+export type AdCopyVariationCopy = Record<string, string>;
+
+interface StudioTextLimits {
+  max_chars?: number;
+  max_words?: number;
+  character_counting?: 'unicode-code-points' | 'double-width' | 'x-weighted';
+}
+
+export type StudioPlatformField = {
+  key: string;
+  label: string;
+  required: boolean;
+} & (
+  | { type: 'string'; limits: StudioTextLimits }
+  | { type: 'string[]'; min_items: number; max_items: number; item_limits: StudioTextLimits }
+);
+
+export interface StudioPlatformSpec {
+  id: string;
+  display_name: string;
+  supports_copy_writes: boolean;
+  fields: StudioPlatformField[];
+  cta:
+    | { kind: 'none' }
+    | { kind: 'freeText'; field: string }
+    | { kind: 'enum'; field: string; values: string[] };
+}
+
+interface LegacyMetaCopy {
   hook: string;
   headline: string;
   description: string;
   cta: string;
 }
 
-export interface AdCopyVariation extends AdCopyVariationCopy {
+export interface AdCopyVariation extends LegacyMetaCopy {
   id: number;
-  slug?: string;
+  slug: string;
+  platform: string;
+  fields: Record<string, string | string[]>;
   project: number | null;
   creative: number | null;
-  creative_slug?: string | null;
   source_mode: AdCopyVariationSourceMode;
   source_ref: string;
   instruction: string;
@@ -29,12 +58,23 @@ export interface AdCopyVariation extends AdCopyVariationCopy {
 
 export interface GenerateVariationRequest {
   project_id: number | string;
+  platform?: string | null;
   source_mode: AdCopyVariationSourceMode;
   count?: number;
   creative_id?: number;
   base_copy?: AdCopyVariationCopy;
   url?: string;
   instruction?: string;
+}
+
+export interface BatchFieldFailure {
+  index: number;
+  violations: {
+    field: string;
+    rule: string;
+    actual: number;
+    limit: number;
+  }[];
 }
 
 export interface BatchGenerateResponse {
@@ -44,10 +84,11 @@ export interface BatchGenerateResponse {
   count_failed: number;
   results: AdCopyVariation[];
   failed_indices: number[];
+  field_failures?: BatchFieldFailure[];
   error?: string;
 }
 
-export interface SaveVariationRequest extends AdCopyVariationCopy {
+export interface SaveVariationRequest extends LegacyMetaCopy {
   project?: number | string | null;
   source_mode: AdCopyVariationSourceMode;
   creative?: number | null;

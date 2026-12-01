@@ -71,7 +71,7 @@ beforeAll(async () => {
   });
   await prisma.$executeRaw`
     UPDATE ${tenantTable(fixture.schema, VARIATION_TABLE)}
-    SET platform = 'google_rsa' WHERE id = ${nonMeta.id}`;
+    SET platform = 'legacy_unregistered' WHERE id = ${nonMeta.id}`;
 });
 
 afterAll(async () => {
@@ -90,6 +90,7 @@ async function list(query: string) {
   expect(response.status).toBe(200);
   const body = await readJson(response);
   const results = body.results as { id: number; slug: string }[];
+  results.forEach((row) => expect(row.slug).toMatch(/\S/));
   return { body, ids: results.map((row) => BigInt(row.id)) };
 }
 
@@ -105,14 +106,14 @@ describe('list filters', () => {
   });
 
   it('filters by an explicitly stored platform without requiring registration', async () => {
-    const { body, ids } = await list(`${projectA()}&platform=google_rsa`);
+    const { body, ids } = await list(`${projectA()}&platform=legacy_unregistered`);
 
     expect(ids).toEqual([nonMeta.id]);
     expect(body.count).toBe(1);
   });
 
   it('returns no rows when the exact platform value has no match', async () => {
-    const { body, ids } = await list(`${projectA()}&platform=GOOGLE_RSA`);
+    const { body, ids } = await list(`${projectA()}&platform=LEGACY_UNREGISTERED`);
 
     expect(ids).toEqual([]);
     expect(body.count).toBe(0);
