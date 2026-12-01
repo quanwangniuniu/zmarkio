@@ -14,7 +14,7 @@ from rest_framework_simplejwt.tokens import AccessToken
 from authentication import mfa
 from authentication.login_security import LoginSecurityService
 from authentication.models import MfaDevice, RecoveryCode
-from core.admin_utils import assign_org_admin
+from core.admin_utils import assign_org_admin, is_org_admin
 from core.models import CustomUser, Organization
 from core.services.auth_tokens import build_user_refresh_token
 
@@ -96,9 +96,9 @@ def wrong_code(secret):
 def test_only_org_admins_require_mfa(org_admin, member, organization):
     superuser = make_user(organization, "root@mfa-org.com", is_superuser=True)
 
-    assert mfa.requires_mfa(org_admin) is True
-    assert mfa.requires_mfa(member) is False
-    assert mfa.requires_mfa(superuser) is False
+    assert is_org_admin(org_admin) is True
+    assert is_org_admin(member) is False
+    assert is_org_admin(superuser) is False
 
 
 @freeze_time(NOW)

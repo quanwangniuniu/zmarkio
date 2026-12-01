@@ -21,7 +21,7 @@ from .password_rotation import get_password_rotation_status
 from . import mfa
 from .services import refresh_organization_access_token
 from .throttles import LoginIPThrottle, LoginUsernameThrottle
-from core.admin_utils import assign_org_admin
+from core.admin_utils import assign_org_admin, is_org_admin
 from core.models import Team, Organization, Role
 from core.services.oauth_state import OAuthStateExpired, OAuthStateInvalid, create_oauth_state, validate_oauth_state
 from core.services.audit_events import safe_emit_audit_event
@@ -391,7 +391,7 @@ class LoginView(APIView):
         
         # Org admins must pass TOTP MFA before any token is issued.
         # Failure counters are only cleared once the MFA step succeeds.
-        if mfa.requires_mfa(user):
+        if is_org_admin(user):
             return Response(mfa_challenge_payload(user), status=status.HTTP_200_OK)
 
         response_data = build_login_response_data(request, user)
@@ -848,7 +848,7 @@ class GoogleOAuthCallbackView(APIView):
                     
                     # Org admins still need MFA after Google sign-in. The
                     # mfa_token goes in an HttpOnly cookie, never in the redirect URL.
-                    if mfa.requires_mfa(user):
+                    if is_org_admin(user):
                         setup = '1' if mfa.get_confirmed_device(user) is None else '0'
                         response = redirect(
                             f"{settings.FRONTEND_URL}/auth/google/callback?mfa=required&setup={setup}"

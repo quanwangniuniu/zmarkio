@@ -34,46 +34,6 @@ MFA_TOKEN_COOKIE_PATH = "/auth/mfa/"
 MFA_EXEMPT_PREFIXES = PasswordRotationMiddleware.EXEMPT_PREFIXES + ("/auth/mfa/",)
 
 
-def requires_mfa(user) -> bool:
-    """Anyone with an org-admin record, in any organization, must use MFA.
-
-    Used by login and enrollment. The middleware applies the same rule, with the
-    org-schema check run against the request's active schema.
-    """
-    from access_control.models import UserRole
-    from core.services.tenant import slug_to_schema_name
-    from core.tenant_context import tenant_schema_context
-
-    if has_admin_record(user):
-        return True
-    current_org = getattr(user, "current_organization", None) or getattr(user, "organization", None)
-    if not current_org:
-        return False
-    # Any level-2 role in the org schema, expired or not and whichever org it names,
-    # because the middleware's org-admin bypass does not filter on either.
-    with tenant_schema_context(slug_to_schema_name(current_org.slug)):
-        return UserRole.objects.filter(user=user, role__level=2).exists()
-
-
-def has_admin_record(user) -> bool:
-    """An 'admin' membership or a public-schema level-2 role, in ANY organization.
-
-    Some permission code (get_org_admin_org_ids) honours admin roles outside the
-    user's current org, and UserRole can be written to public (e.g. by
-    admin_views.assign_admin without org context).
-    """
-    from access_control.models import UserRole
-    from core.models import OrganizationMembership
-    from core.tenant_context import tenant_schema_context
-
-    if not getattr(user, "pk", None):
-        return False
-    if OrganizationMembership.objects.filter(user=user, role="admin", is_active=True).exists():
-        return True
-    with tenant_schema_context("public"):
-        return UserRole.objects.filter(user=user, role__level=2).exists()
-
-
 def get_confirmed_device(user) -> MfaDevice | None:
     return MfaDevice.objects.filter(user=user, confirmed_at__isnull=False).first()
 

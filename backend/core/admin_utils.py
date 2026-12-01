@@ -29,11 +29,15 @@ def assign_org_admin(user, org):
     UserRole.objects.get_or_create(user=user, role=admin_role)
 
 
-def is_org_admin(user):
+def is_org_admin(user, active_schema=None):
     """Return True if the user holds an Organization Admin role in their CURRENT org.
 
     Checks both OrganizationMembership (public schema) and UserRole (tenant schema)
     for the user's current_organization.
+
+    Pass active_schema when the caller's search_path is already set (e.g. a
+    request after TenantSchemaMiddleware); if it is the user's org schema, the
+    UserRole lookup runs there without switching search_path.
     """
     if not user or not getattr(user, 'is_authenticated', False):
         return False
@@ -65,6 +69,13 @@ def is_org_admin(user):
     from access_control.models import UserRole
 
     schema_name = slug_to_schema_name(current_org.slug)
+    admin_roles = UserRole.objects.filter(
+        user=user,
+        role__organization=current_org,
+        role__level=2,
+    )
+    if active_schema == schema_name:
+        return admin_roles.exists()
 
     # Save original search_path before switching
     with connection.cursor() as cursor:
@@ -76,11 +87,7 @@ def is_org_admin(user):
         cursor.execute(f'SET search_path TO {schema_name}, public')
 
     try:
-        return UserRole.objects.filter(
-            user=user,
-            role__organization=current_org,
-            role__level=2,
-        ).exists()
+        return admin_roles.exists()
     finally:
         # Restore original search_path
         with connection.cursor() as cursor:

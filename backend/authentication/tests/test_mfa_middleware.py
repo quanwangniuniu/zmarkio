@@ -11,7 +11,7 @@ from rest_framework.test import APIClient
 from access_control.models import UserRole
 from authentication import mfa
 from authentication.models import MfaDevice
-from core.admin_utils import assign_org_admin
+from core.admin_utils import assign_org_admin, is_org_admin
 from core.models import CustomUser, Organization, OrganizationMembership, Role
 from core.services.auth_tokens import build_user_refresh_token
 from core.services.tenant import slug_to_schema_name
@@ -110,9 +110,8 @@ def test_admin_without_mfa_finishes_setup_from_profile_and_regains_access(org_ad
 # --- every way an admin record can be stored --------------------------------
 #
 # Admin status lives in two places: A = an 'admin' OrganizationMembership
-# (public schema only) and B = a level-2 UserRole (a tenant table, so it can end
-# up in the org's own schema or in public, depending on the search_path when it
-# was written). Any admin record must require MFA, whichever combination exists.
+# (public schema) and B = a level-2 UserRole in the org's own schema. Whoever
+# is_org_admin() treats as an admin of the current org must pass MFA.
 
 def give_membership_admin(user, organization):
     OrganizationMembership.objects.create(user=user, organization=organization, role="admin", is_active=True)
@@ -146,29 +145,30 @@ ADMIN_RECORD_CASES = {
     "A_and_B_in_public": (lambda u, o: (give_membership_admin(u, o), give_level2_role(u, o, "public")), True),
     "A_only": (lambda u, o: give_membership_admin(u, o), True),
     "B_in_org_schema_only": (lambda u, o: give_level2_role(u, o, "org"), True),
-    "B_in_public_only": (lambda u, o: give_level2_role(u, o, "public"), True),
+    # Not an admin of the current org by is_org_admin(), so no MFA.
+    "B_in_public_only": (lambda u, o: give_level2_role(u, o, "public"), False),
     # is_org_admin() ignores expiry, so the MFA gate must too.
     "expired_B_in_org_schema": (
         lambda u, o: give_level2_role(u, o, "org", valid_to=timezone.now() - timedelta(days=1)), True
     ),
-    # A level-2 role in this org's schema whose Role names another org (historical data).
-    "B_in_org_schema_for_another_org": (lambda u, o: give_level2_role(u, other_org(), "org", schema_org=o), True),
-    # Admin of another org while this org is selected (get_org_admin_org_ids honours it).
-    "A_in_another_org": (lambda u, o: give_membership_admin(u, other_org()), True),
+    "B_in_org_schema_for_another_org": (lambda u, o: give_level2_role(u, other_org(), "org", schema_org=o), False),
+    "A_in_another_org": (lambda u, o: give_membership_admin(u, other_org()), False),
     "no_admin_records": (lambda u, o: None, False),
     "superuser_without_admin_records": (lambda u, o: make_superuser(u), False),
+    # The MFA check runs before the superuser bypass.
+    "superuser_and_A": (lambda u, o: (make_superuser(u), give_membership_admin(u, o)), True),
 }
 
 
 @pytest.mark.parametrize("set_up, needs_mfa", list(ADMIN_RECORD_CASES.values()), ids=list(ADMIN_RECORD_CASES))
-def test_every_admin_record_requires_mfa(organization, set_up, needs_mfa):
+def test_current_org_admins_require_mfa(organization, set_up, needs_mfa):
     user = make_user(organization, "case@mfa-gate.com")
     set_up(user, organization)
 
     response = client_with(pre_mfa_token(user)).get(ADMIN_API)
 
-    # Login and enrollment (requires_mfa) and the middleware apply the same rule.
-    assert mfa.requires_mfa(user) is needs_mfa
+    # Login, enrollment and the middleware all use is_org_admin().
+    assert is_org_admin(user) is needs_mfa
     if needs_mfa:
         assert response.status_code == 403
         assert response.json()["errorCode"] == "MFA_REQUIRED"

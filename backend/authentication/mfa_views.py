@@ -12,6 +12,7 @@ from authentication.login_security import LoginSecurityService
 from authentication.models import MfaDevice
 from authentication.serializers import MfaCodeSerializer, MfaVerifySerializer
 from authentication.views import build_login_response_data
+from core.admin_utils import is_org_admin
 
 
 class CanEnrollMfa(BasePermission):
@@ -23,7 +24,7 @@ class CanEnrollMfa(BasePermission):
             user = request.user
         else:
             user = mfa.read_mfa_token(mfa.mfa_token_from_request(request))
-        if user is None or not mfa.requires_mfa(user):
+        if user is None or not is_org_admin(user):
             return False
         request.mfa_user = user
         return True
