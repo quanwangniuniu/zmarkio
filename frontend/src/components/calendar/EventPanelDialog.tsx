@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import toast from "react-hot-toast";
+import { useDispatch, useSelector } from "react-redux";
 import {
   CalendarAPI,
   extractNavigationMetadata,
@@ -33,10 +34,13 @@ import {
   buildRecurrencePayload,
   DEFAULT_REPEAT_STATE,
   formatRepeatSummary,
+  repeatPresetOptions,
   repeatStateFromEvent,
   repeatStatesEqual,
   type RepeatFormState,
 } from "@/components/calendar/recurrenceUtils";
+import type { AppDispatch, RootState } from "@/store";
+import { loadSystemConfig, selectRecurrenceFrequencies } from "@/store/modules/orgCustomization";
 
 type EventPanelDialogProps = {
   open: boolean;
@@ -117,6 +121,16 @@ export function EventPanelDialog({
     resolveDefaultCalendarId(event?.calendar_id),
   );
   const [confirmCancelMeeting, setConfirmCancelMeeting] = React.useState(false);
+
+  // Team calendars follow their project's repeat frequency config; personal
+  // calendars have no project and keep every frequency.
+  const dispatch = useDispatch<AppDispatch>();
+  const projectId = mergedCalendars.find((cal) => cal.id === calendarId)?.project_id ?? undefined;
+  const frequencies = useSelector((state: RootState) => selectRecurrenceFrequencies(state, projectId));
+  React.useEffect(() => {
+    if (projectId !== undefined && !frequencies) dispatch(loadSystemConfig(projectId));
+  }, [dispatch, projectId, frequencies]);
+  const repeatOptions = repeatPresetOptions(frequencies, initialRepeatRef.current.preset);
   const formSeedRef = React.useRef<string | null>(null);
   const formSeedKey = [
     mode,
@@ -638,8 +652,11 @@ export function EventPanelDialog({
                       data-testid="calendar-repeat-preset"
                     >
                       <option value="none">Does not repeat</option>
-                      <option value="daily">Daily</option>
-                      <option value="weekly">Weekly</option>
+                      {repeatOptions.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
 

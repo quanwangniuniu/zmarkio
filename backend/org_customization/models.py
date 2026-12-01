@@ -71,6 +71,24 @@ class TaskFieldOptionConfig(models.Model):
         ]
 
 
+class CalendarRecurrenceFrequencyConfig(models.Model):
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE)
+    project = project_field()
+    key = models.CharField(max_length=10)
+    label = models.CharField(max_length=100, null=True, blank=True)
+    enabled = models.BooleanField(default=True)
+    order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = 'config"."calendar_recurrence_frequency'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['organization', 'project', 'key'],
+                name='uniq_config_calendar_recurrence_frequency_project_key',
+            ),
+        ]
+
+
 class OptionConfig(models.Model):
     organization = models.ForeignKey(Organization, on_delete=models.CASCADE)
     project = project_field()
