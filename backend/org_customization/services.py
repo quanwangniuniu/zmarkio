@@ -5,7 +5,6 @@ from django.core.cache import cache
 from django.db import transaction
 from rest_framework import serializers
 
-from calendars.models import CalendarSettings
 from campaign.models import Campaign, PerformanceCheckIn, PerformanceSnapshot
 from csm.models import Ticket
 from decision.models import Decision, Review, Signal
@@ -102,11 +101,6 @@ MODULE_OPTION_FIELDS = {
     'navigation': {
         group: OptionField(None, group, None, LIST_ATTRIBUTES, items, 'overview' if group == 'overview' else None)
         for group, items in NAVIGATION_GROUPS.items()
-    },
-    'calendar': {
-        'tab': OptionField(CalendarSettings, 'default_view', None, LIST_ATTRIBUTES),
-        'scope': OptionField(None, 'scope', None, ('enabled',), (('team', 'Team'), ('personal', 'Personal')), 'personal'),
-        'toolbar': OptionField(None, 'toolbar', None, ('enabled',), (('booking_links', 'Create Booking link'),)),
     },
     'tasks': {
         **{field: OptionField(None, field, None, LIST_ATTRIBUTES, items) for field, items in TASK_SURFACES.items()},

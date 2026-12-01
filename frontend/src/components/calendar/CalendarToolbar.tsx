@@ -4,9 +4,8 @@ import React from "react";
 import Link from "next/link";
 import type { CalendarViewType } from "@/lib/api/calendarApi";
 import { ChevronLeft, ChevronRight, Link2 } from "lucide-react";
+import { VIEW_LABELS } from "@/components/calendar/utils";
 import { useBuildUrl } from "@/lib/buildUrl";
-import { calendarViewLabel, isBookingLinksEnabled, visibleCalendarViews } from "@/lib/calendar/calendarConfig";
-import { useOptionConfigVersion } from "@/lib/orgCustomization/configLoader";
 
 type CalendarToolbarProps = {
   headerTitle: string;
@@ -22,6 +21,8 @@ type CalendarToolbarProps = {
   onShowAllEventsChange?: (checked: boolean) => void;
 };
 
+const VIEW_ORDER: CalendarViewType[] = ["day", "week", "month", "year", "agenda"];
+
 export function CalendarToolbar({
   headerTitle,
   currentView,
@@ -34,7 +35,6 @@ export function CalendarToolbar({
   onShowAllEventsChange,
 }: CalendarToolbarProps) {
   const buildUrl = useBuildUrl();
-  useOptionConfigVersion();
 
   return (
     <header
@@ -103,16 +103,14 @@ export function CalendarToolbar({
             </button>
           </div>
         )}
-        {isBookingLinksEnabled() && (
-          <Link
-            href={buildUrl("/calendar/booking-links")}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[#3CCED7] bg-[#3CCED7]/10 px-3 py-1.5 text-xs font-medium text-[#0E8A96] transition-colors hover:bg-[#3CCED7]/20 sm:text-sm"
-            data-testid="calendar-create-booking-link"
-          >
-            <Link2 className="h-3.5 w-3.5" />
-            Create Booking link
-          </Link>
-        )}
+        <Link
+          href={buildUrl("/calendar/booking-links")}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[#3CCED7] bg-[#3CCED7]/10 px-3 py-1.5 text-xs font-medium text-[#0E8A96] transition-colors hover:bg-[#3CCED7]/20 sm:text-sm"
+          data-testid="calendar-create-booking-link"
+        >
+          <Link2 className="h-3.5 w-3.5" />
+          Create Booking link
+        </Link>
         {onAskAgent && (
           <button
             type="button"
@@ -128,7 +126,7 @@ export function CalendarToolbar({
           data-testid="calendar-view-tabs"
           role="tablist"
         >
-          {visibleCalendarViews().map((view) => {
+          {VIEW_ORDER.map((view) => {
             const isActive = currentView === view;
             return (
               <button
@@ -145,7 +143,7 @@ export function CalendarToolbar({
                     : "text-gray-600 hover:text-gray-900"
                 }`}
               >
-                {calendarViewLabel(view)}
+                {VIEW_LABELS[view]}
               </button>
             );
           })}

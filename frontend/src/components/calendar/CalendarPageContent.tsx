@@ -29,8 +29,6 @@ import { EventDialogContainer } from "@/components/calendar/EventDialogContainer
 import type { CalendarDialogMode, EventPanelPosition } from "@/components/calendar/types";
 import { List, Loader2, RefreshCw } from "lucide-react";
 import { useProjectStore } from "@/lib/projectStore";
-import { resolveCalendarView } from "@/lib/calendar/calendarConfig";
-import { useOptionConfigVersion } from "@/lib/orgCustomization/configLoader";
 import {
   VIEW_LABELS,
   calendarAllEventsStorageKey,
@@ -73,9 +71,7 @@ export default function CalendarPageContent() {
   const buildUrl = useBuildUrl();
   const activeProject = useProjectStore((state) => state.activeProject);
   const projectId = activeProject?.id ?? null;
-  const [selectedView, setCurrentView] = useState<CalendarViewType>("week");
-  useOptionConfigVersion();
-  const currentView = resolveCalendarView(selectedView);
+  const [currentView, setCurrentView] = useState<CalendarViewType>("week");
   const [currentDate, setCurrentDate] = useState<Date>(new Date());
   const [visibleCalendarIds, setVisibleCalendarIds] = useState<string[] | undefined>(undefined);
   const [includeAllEvents, setIncludeAllEvents] = useState(false);
