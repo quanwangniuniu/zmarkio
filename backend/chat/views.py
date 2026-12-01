@@ -45,7 +45,6 @@ from .serializers import (
     AddReactionSerializer,
     ScheduledMessageSerializer,
     ScheduledMessageCreateSerializer,
-    current_reaction_version,
 )
 from .services import (
     ChatService,
@@ -1307,15 +1306,16 @@ class MessageViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         emoji = serializer.validated_data['emoji']
 
-        action_taken = ReactionService.apply(message, request.user, emoji, 'toggle')
+        action_taken, reactions, reactions_version = ReactionService.apply(message, request.user, emoji, 'toggle')
 
         # Return updated reactions
-        message.refresh_from_db()
-        reactions_version = current_reaction_version()
         response_serializer = MessageWithAttachmentsSerializer(message, context={'request': request})
+        message_data = response_serializer.data
+        message_data['reactions'] = reactions
+        message_data['reactions_version'] = reactions_version
         return Response({
             'status': action_taken,
-            'message': response_serializer.data,
+            'message': message_data,
             'reactions_version': reactions_version,
         })
 
@@ -1346,20 +1346,22 @@ class MessageViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        action_taken = ReactionService.apply(message, request.user, emoji, 'remove')
-        if action_taken is None:
+        result = ReactionService.apply(message, request.user, emoji, 'remove')
+        if result is None:
             return Response(
                 {'error': 'Reaction not found'},
                 status=status.HTTP_404_NOT_FOUND
             )
+        action_taken, reactions, reactions_version = result
 
         # Return updated reactions
-        reactions_version = current_reaction_version()
-        message.refresh_from_db()
         response_serializer = MessageWithAttachmentsSerializer(message, context={'request': request})
+        message_data = response_serializer.data
+        message_data['reactions'] = reactions
+        message_data['reactions_version'] = reactions_version
         return Response({
             'status': action_taken,
-            'message': response_serializer.data,
+            'message': message_data,
             'reactions_version': reactions_version,
         })
 

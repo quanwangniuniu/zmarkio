@@ -1,7 +1,7 @@
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from django.core.files import File
-from django.db import transaction, connection
+from django.db import transaction
 from django.utils import timezone
 from django.conf import settings
 import logging
@@ -186,15 +186,6 @@ def aggregate_reactions(reactions, current_user_id=None):
     return list(emoji_groups.values())
 
 
-def current_reaction_version():
-    """Version for a reactions snapshot: the DB clock in microseconds.
-    A later snapshot always gets a bigger number, so clients can drop older ones."""
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT clock_timestamp()")
-        read_at = cursor.fetchone()[0]
-    return int(read_at.timestamp() * 1_000_000)
-
-
 class ReactionSerializer(serializers.Serializer):
     """
     Serializer for aggregated emoji reactions on a message.
@@ -281,7 +272,7 @@ class MessageSerializer(MessageContentValidationMixin, serializers.ModelSerializ
             'id', 'seq', 'chat', 'sender', 'content', 'rich_body', 'status', 'statuses',
             'created_at', 'updated_at', 'is_edited', 'is_deleted', 'deleted_at', 'is_revoked', 'revoked_at',
             'has_attachments', 'attachment_count',
-            'is_forwarded', 'forwarded_from', 'reply_to', 'reactions', 'can_revoke',
+            'is_forwarded', 'forwarded_from', 'reply_to', 'reactions', 'reactions_version', 'can_revoke',
             'is_hidden_by_me', 'mentioned_user_ids',
             'missing_forwarded_attachments',
             'parent_message_id',
@@ -289,7 +280,7 @@ class MessageSerializer(MessageContentValidationMixin, serializers.ModelSerializ
             'has_unread_thread_replies',
             'link_preview',
         ]
-        read_only_fields = ['id', 'seq', 'sender', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'seq', 'sender', 'created_at', 'updated_at', 'reactions_version']
         list_serializer_class = MessageListSerializer
 
     DELETED_MESSAGE_PRESERVED_FIELDS = frozenset({

@@ -17,7 +17,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.files import File
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Q, Prefetch, Max
+from django.db.models import Count, Q, Prefetch, Max, F
 from django.core.cache import cache
 from django.utils import timezone
 from django_redis import get_redis_connection
@@ -25,6 +25,7 @@ from .models import Chat, ChatOutboxEvent, ChatParticipant, ChatStar, LinkPrevie
 from core.models import ProjectMember
 from core.tenant_context import current_tenant_schema
 from .realtime import broadcast_event_to_user_groups_sync
+
 
 User = get_user_model()
 
@@ -2439,8 +2440,9 @@ class ReactionService:
         # so a second request waits until the first one commits, then sees its
         # reaction instead of trying to insert a duplicate (which would 500).
         from .tasks import notify_reaction_update
+        from .serializers import aggregate_reactions
         with transaction.atomic():
-            Message.objects.select_for_update().get(pk=message.pk)
+            locked = Message.objects.select_for_update().get(pk=message.pk)
 
             # Check if reaction already exists
             existing = MessageReaction.objects.filter(
@@ -2466,6 +2468,14 @@ class ReactionService:
             else:
                 raise ValueError(f'Unknown mode: {mode}')
 
+            # Bump the version under the lock so it belongs to exactly this change
+            Message.objects.filter(pk=message.pk).update(reactions_version=F('reactions_version') + 1)
+            locked.refresh_from_db(fields=['reactions_version'])
+            reactions_version = locked.reactions_version
+
+            # Snapshot the reactions under the same lock so they match the version
+            rows = MessageReaction.objects.filter(message=message).select_related('user').order_by('created_at', 'id')
+            reactions = aggregate_reactions(rows)
 
             # Broadcast only after the change is committed
             tenant_schema = current_tenant_schema()
@@ -2474,6 +2484,8 @@ class ReactionService:
                 user.id,
                 emoji,
                 action_taken,
+                reactions=reactions,
+                reactions_version=reactions_version,
                 tenant_schema=tenant_schema,
             ))
-        return action_taken
+        return action_taken, reactions, reactions_version

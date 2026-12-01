@@ -15,8 +15,7 @@ from django.utils import timezone
 from channels.layers import get_channel_layer
 from asgiref.sync import async_to_sync
 from core.tenant_context import tenant_schema_context
-from .models import ChatOutboxEvent, LinkPreview, Message, MessageStatus, ChatParticipant, ScheduledMessage, MessageAttachment, MessageReaction
-from .serializers import aggregate_reactions, current_reaction_version
+from .models import ChatOutboxEvent, LinkPreview, Message, MessageStatus, ChatParticipant, ScheduledMessage, MessageAttachment
 from .metrics import (
     chat_broadcast_publish_failures_total,
     chat_link_preview_create_races_total,
@@ -926,6 +925,8 @@ def notify_reaction_update(
     user_id: int,
     emoji: str,
     action: str,
+    reactions: list,
+    reactions_version: int,
     tenant_schema: str = 'public',
 ):
     """
@@ -936,25 +937,18 @@ def notify_reaction_update(
         user_id: ID of the user who added/removed the reaction
         emoji: The emoji that was added/removed
         action: 'added' or 'removed'
+        reactions: Reaction snapshot taken under the row lock in ReactionService
+        reactions_version: Version paired with that snapshot; clients drop anything older
+        tenant_schema: Tenant schema the task runs in (read by @tenant_schema_task)
     """
     try:
         message = Message.objects.select_related('chat', 'sender').get(id=message_id)
         user = User.objects.get(id=user_id)
-        # Take the version BEFORE reading reactions, so the data is always at least
-        # as new as its version. Reversing the order can let a stale snapshot win.
-        reactions_version = current_reaction_version()
-        reactions = aggregate_reactions(MessageReaction.objects.filter(message_id=message_id).select_related('user'))
 
         # Build reaction update payload
         reaction_payload = {
             'message_id': message_id,
             'chat_id': message.chat.id,
-            'user': {
-                'id': user.id,
-                'username': user.username,
-            },
-            'emoji': emoji,
-            'action': action,
             'reactions': reactions,
             'reactions_version': reactions_version,
         }
