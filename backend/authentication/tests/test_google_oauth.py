@@ -7,6 +7,7 @@ from django.test import TestCase, Client, override_settings
 from django.contrib.auth import get_user_model
 from unittest.mock import patch, Mock
 import jwt
+import pyotp
 import time
 from urllib.parse import parse_qs, urlencode, urlparse
 
@@ -236,7 +237,12 @@ class GoogleOAuthCallbackViewTest(TestCase):
         self.assertTrue(cookie['httponly'])
         self.assertEqual(cookie['path'], services.MFA_TOKEN_COOKIE_PATH)
         self.assertEqual(services.read_mfa_token(cookie.value, 'enroll'), user)
-        self.assertEqual(self.client.post('/auth/mfa/enroll/start/').status_code, 200)
+        secret = self.client.post('/auth/mfa/enroll/start/').data['secret']
+        confirmed = self.client.post('/auth/mfa/enroll/confirm/', {'code': pyotp.TOTP(secret).now()})
+        cleared = confirmed.cookies[services.MFA_TOKEN_COOKIE]
+        self.assertEqual((confirmed.status_code, cleared.value), (200, ''))
+        for flag in ('path', 'httponly', 'secure', 'samesite'):
+            self.assertEqual(cleared[flag], cookie[flag])
     
     @patch('authentication.views.OAuth2Session')
     @patch('authentication.views.jwt.decode')

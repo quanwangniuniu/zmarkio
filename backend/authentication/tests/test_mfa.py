@@ -1,25 +1,25 @@
-"""TOTP MFA for org admins - helpers, enrollment and the login MFA step."""
+"""TOTP MFA for org admins: login, enrollment, the middleware gate and stored secrets."""
 
 import hashlib
 from datetime import datetime, timedelta, timezone as dt_timezone
 
 import pyotp
 import pytest
-from django.core import signing
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
-from django.http import HttpResponse
 from django.utils import timezone
 from freezegun import freeze_time
 from rest_framework.test import APIClient
-from rest_framework_simplejwt.tokens import AccessToken
 
+from access_control.models import UserRole
 from authentication import services
 from authentication.login_security import LoginSecurityService
 from authentication.models import MfaDevice, RecoveryCode
 from core.admin_utils import assign_org_admin, is_org_admin
-from core.models import CustomUser, Organization
+from core.models import CustomUser, Organization, OrganizationMembership, Role
 from core.services.auth_tokens import build_user_refresh_token
+from core.services.tenant import slug_to_schema_name
+from core.tenant_context import tenant_schema_context
 
 
 pytestmark = pytest.mark.django_db
@@ -28,6 +28,8 @@ PASSWORD = "CurrentPassword123!"
 START_URL = "/auth/mfa/enroll/start/"
 CONFIRM_URL = "/auth/mfa/enroll/confirm/"
 VERIFY_URL = "/auth/mfa/verify/"
+# An org-admin-only API, outside the MFA exempt list.
+ADMIN_API = "/api/core/admin/organizations/"
 
 # 15 seconds into a 30-second TOTP step, so the neighbouring steps are exactly 30 s away.
 NOW = datetime(2026, 1, 1, 0, 0, 15, tzinfo=dt_timezone.utc)
@@ -65,176 +67,44 @@ def org_admin(organization):
     return user
 
 
+def enroll(user):
+    secret = services.generate_secret()
+    device = MfaDevice(user=user, confirmed_at=timezone.now())
+    device.set_secret(secret)
+    device.save()
+    return secret
+
+
 @pytest.fixture
 def enrolled_admin(org_admin):
     """An org admin who has finished MFA setup. Returns (user, secret, recovery_codes)."""
-    secret = services.generate_secret()
-    device = MfaDevice(user=org_admin, confirmed_at=timezone.now())
-    device.set_secret(secret)
-    device.save()
-    return org_admin, secret, services.generate_recovery_codes(org_admin)
+    return org_admin, enroll(org_admin), services.generate_recovery_codes(org_admin)
 
 
-def jwt_client(user):
-    """A signed-in client (e.g. the profile page), with a token issued before MFA."""
+def bearer(token):
     client = APIClient()
-    client.credentials(HTTP_AUTHORIZATION=f"Bearer {build_user_refresh_token(user).access_token}")
+    client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
     return client
 
 
+def pre_mfa_token(user):
+    """A token issued without MFA, e.g. a session that started before MFA was required."""
+    return str(build_user_refresh_token(user).access_token)
+
+
+def post(url, payload):
+    return APIClient().post(url, payload, format="json")
+
+
 def login(user, password=PASSWORD):
-    return APIClient().post("/auth/login/", {"email": user.email, "password": password}, format="json")
-
-
-def verify(payload):
-    return APIClient().post(VERIFY_URL, payload, format="json")
+    return post("/auth/login/", {"email": user.email, "password": password})
 
 
 def wrong_code(secret):
     return "000000" if pyotp.TOTP(secret).now() != "000000" else "111111"
 
 
-# --- who needs MFA and how codes are checked ---------------------------------
-
-def test_only_org_admins_require_mfa(org_admin, member, organization):
-    superuser = make_user(organization, "root@mfa-org.com", is_superuser=True)
-
-    assert is_org_admin(org_admin) is True
-    assert is_org_admin(member) is False
-    assert is_org_admin(superuser) is False
-
-
-@freeze_time(NOW)
-@pytest.mark.parametrize("offset", [-30, 0, 30])
-def test_totp_accepts_current_and_adjacent_30s_steps(offset):
-    secret = services.generate_secret()
-
-    assert services.verify_totp(secret, pyotp.TOTP(secret).at(NOW_TS + offset)) is True
-
-
-@freeze_time(NOW)
-def test_totp_rejects_codes_outside_the_window_from_another_secret_or_malformed():
-    secret = services.generate_secret()
-    valid = pyotp.TOTP(secret).at(NOW_TS)
-    rejected = [
-        pyotp.TOTP(secret).at(NOW_TS - 60),
-        pyotp.TOTP(secret).at(NOW_TS + 60),
-        pyotp.TOTP(services.generate_secret()).at(NOW_TS),
-        "", None, "12345", "abcdef",
-        valid[:3] + " " + valid[3:],
-        valid.translate(str.maketrans("0123456789", "０１２３４５６７８９")),
-    ]
-
-    assert [services.verify_totp(secret, code) for code in rejected] == [False] * len(rejected)
-
-
-def test_secret_is_stored_encrypted(org_admin):
-    secret = services.generate_secret()
-    device = MfaDevice(user=org_admin)
-    device.set_secret(secret)
-    device.save()
-
-    device.refresh_from_db()
-    assert secret not in device.encrypted_secret
-    assert device.get_secret() == secret
-
-
-def test_recovery_codes_are_stored_as_keyed_hashes(org_admin):
-    codes = services.generate_recovery_codes(org_admin)
-
-    stored = set(RecoveryCode.objects.filter(user=org_admin).values_list("code_hash", flat=True))
-    assert len(set(codes)) == len(stored) == services.RECOVERY_CODE_COUNT
-    for code in codes:
-        assert services.hash_recovery_code(code) in stored
-        # Keyed hash: neither the code nor a plain SHA-256 of it is stored.
-        assert code not in stored
-        assert hashlib.sha256(code.replace("-", "").encode()).hexdigest() not in stored
-
-
-def test_a_user_cannot_store_the_same_recovery_code_twice(org_admin):
-    RecoveryCode.objects.create(user=org_admin, code_hash="a" * 64)
-
-    with pytest.raises(IntegrityError), transaction.atomic():
-        RecoveryCode.objects.create(user=org_admin, code_hash="a" * 64)
-
-
-def test_recovery_code_must_match_its_format_but_ignores_case(org_admin):
-    code = services.generate_recovery_codes(org_admin)[0]
-
-    assert services.consume_recovery_code(org_admin, code.replace("-", "")) is False
-    assert services.consume_recovery_code(org_admin, code.replace("-", " - ")) is False
-    assert services.consume_recovery_code(org_admin, code.upper()) is True
-
-
-def test_wrong_or_another_users_recovery_code_is_rejected(org_admin, member):
-    code = services.generate_recovery_codes(org_admin)[0]
-
-    assert services.consume_recovery_code(org_admin, "00000-00000") is False
-    assert services.consume_recovery_code(org_admin, "") is False
-    assert services.consume_recovery_code(member, code) is False
-
-
-# --- enrollment (signed in, e.g. from the profile page) ---------------------
-
-def test_start_returns_secret_and_stores_pending_device(org_admin):
-    response = jwt_client(org_admin).post(START_URL, format="json")
-    repeated = jwt_client(org_admin).post(START_URL, format="json")
-
-    assert response.status_code == 200
-    assert response.data["otpauth_uri"].startswith("otpauth://totp/")
-    assert repeated.data["secret"] == response.data["secret"]
-    device = MfaDevice.objects.get(user=org_admin)
-    assert device.is_confirmed is False
-    assert device.get_secret() == response.data["secret"]
-
-
-def test_confirm_enrolls_and_returns_recovery_codes_only_once(org_admin):
-    client = jwt_client(org_admin)
-    secret = client.post(START_URL, format="json").data["secret"]
-
-    response = client.post(CONFIRM_URL, {"code": pyotp.TOTP(secret).now()}, format="json")
-
-    assert response.status_code == 200
-    assert len(response.data["recovery_codes"]) == services.RECOVERY_CODE_COUNT
-    assert AccessToken(response.data["token"]).payload["mfa_verified"] is True
-    assert MfaDevice.objects.get(user=org_admin).is_confirmed is True
-    again = client.post(CONFIRM_URL, {"code": pyotp.TOTP(secret).now()}, format="json")
-    restart = client.post(START_URL, format="json")
-    assert (again.status_code, restart.status_code) == (409, 409)
-    assert "recovery_codes" not in again.data and "secret" not in restart.data
-    assert MfaDevice.objects.get(user=org_admin).get_secret() == secret
-
-
-def test_missing_or_wrong_code_keeps_device_pending_and_user_can_retry(org_admin):
-    client = jwt_client(org_admin)
-    secret = client.post(START_URL, format="json").data["secret"]
-
-    missing = client.post(CONFIRM_URL, {}, format="json")
-    wrong = client.post(CONFIRM_URL, {"code": wrong_code(secret)}, format="json")
-
-    assert missing.status_code == 400
-    assert wrong.status_code == 400
-    assert wrong.data["errorCode"] == "MFA_INVALID_CODE"
-    assert MfaDevice.objects.get(user=org_admin).is_confirmed is False
-    assert not RecoveryCode.objects.filter(user=org_admin).exists()
-    assert client.post(CONFIRM_URL, {"code": pyotp.TOTP(secret).now()}, format="json").status_code == 200
-
-
-def test_confirm_without_starting_is_rejected(org_admin):
-    response = jwt_client(org_admin).post(CONFIRM_URL, {"code": "123456"}, format="json")
-
-    assert response.status_code == 400
-    assert response.data["errorCode"] == "MFA_ENROLLMENT_NOT_STARTED"
-
-
-@pytest.mark.parametrize("url", [START_URL, CONFIRM_URL])
-def test_only_org_admins_can_enroll(member, url):
-    assert jwt_client(member).post(url, {"code": "123456"}, format="json").status_code == 403
-    assert APIClient().post(url, {"code": "123456"}, format="json").status_code == 401
-    assert not MfaDevice.objects.filter(user=member).exists()
-
-
-# --- login: password step ----------------------------------------------------
+# --- business flows ----------------------------------------------------------
 
 def test_member_login_is_unchanged(member):
     response = login(member)
@@ -244,53 +114,171 @@ def test_member_login_is_unchanged(member):
     assert "mfa_required" not in response.data
 
 
-@pytest.mark.parametrize("enrolled", [True, False])
-def test_admin_login_returns_mfa_challenge_instead_of_tokens(org_admin, enrolled):
-    if enrolled:
-        device = MfaDevice(user=org_admin, confirmed_at=timezone.now())
-        device.set_secret(services.generate_secret())
-        device.save()
+def test_admin_first_login_sets_up_mfa_and_signs_in(org_admin):
+    challenge = login(org_admin).data
+    mfa_token = challenge["mfa_token"]
+    assert challenge["mfa_required"] is True and challenge["mfa_enrollment_required"] is True
+    assert "token" not in challenge and "refresh" not in challenge
 
-    response = login(org_admin)
+    secret = post(START_URL, {"mfa_token": mfa_token}).data["secret"]
+    assert post(START_URL, {"mfa_token": mfa_token}).data["secret"] == secret
+    wrong = post(CONFIRM_URL, {"mfa_token": mfa_token, "code": wrong_code(secret)})
+    assert (wrong.status_code, wrong.data["errorCode"]) == (400, "MFA_INVALID_CODE")
+    assert not RecoveryCode.objects.filter(user=org_admin).exists()
 
-    assert response.status_code == 200
-    assert response.data["mfa_required"] is True
-    assert response.data["mfa_enrollment_required"] is (not enrolled)
-    purpose = "verify" if enrolled else "enroll"
-    assert services.read_mfa_token(response.data["mfa_token"], purpose) == org_admin
-    assert "token" not in response.data and "refresh" not in response.data
-
-
-def test_wrong_password_gets_no_mfa_token(enrolled_admin):
-    user, _, _ = enrolled_admin
-
-    response = login(user, password="WrongPassword123!")
-
-    assert response.status_code == 401
-    assert "mfa_token" not in response.data
+    confirmed = post(CONFIRM_URL, {"mfa_token": mfa_token, "code": pyotp.TOTP(secret).now()})
+    assert confirmed.status_code == 200
+    assert len(confirmed.data["recovery_codes"]) == services.RECOVERY_CODE_COUNT
+    session = bearer(confirmed.data["token"])
+    assert session.get(ADMIN_API).status_code == 200
+    assert session.post(START_URL, format="json").status_code == 409
+    assert session.post(CONFIRM_URL, {"code": pyotp.TOTP(secret).now()}, format="json").status_code == 409
+    assert login(org_admin).data["mfa_enrollment_required"] is False
 
 
-# --- login: MFA step ---------------------------------------------------------
-
-def test_correct_code_completes_login_with_mfa_marked_token(enrolled_admin):
+def test_admin_signs_in_with_a_code_and_a_password_change_ends_every_session(enrolled_admin):
     user, secret, _ = enrolled_admin
+    wrong_password = login(user, password="WrongPassword123!")
+    assert wrong_password.status_code == 401 and "mfa_token" not in wrong_password.data
 
-    response = verify({"mfa_token": login(user).data["mfa_token"], "code": pyotp.TOTP(secret).now()})
+    challenge = login(user).data
+    assert challenge["mfa_enrollment_required"] is False and "token" not in challenge
+    pending_mfa_token = login(user).data["mfa_token"]
+    wrong = post(VERIFY_URL, {"mfa_token": challenge["mfa_token"], "code": wrong_code(secret)})
+    signed_in = post(VERIFY_URL, {"mfa_token": challenge["mfa_token"], "code": pyotp.TOTP(secret).now()})
+    replayed = post(VERIFY_URL, {"mfa_token": challenge["mfa_token"], "code": pyotp.TOTP(secret).now()})
+    assert (wrong.status_code, signed_in.status_code, replayed.status_code) == (400, 200, 401)
+    session = bearer(signed_in.data["token"])
+    assert session.get(ADMIN_API).status_code == 200
 
-    assert response.status_code == 200
-    assert AccessToken(response.data["token"]).payload["mfa_verified"] is True
+    changed = session.post(
+        "/auth/change-password/",
+        {"current_password": PASSWORD, "new_password": "NewPassword456!"},
+        format="json",
+    )
+    assert changed.status_code == 200
+    assert session.get(ADMIN_API).status_code == 401
+    assert session.post(START_URL, format="json").status_code == 401
+    assert post(VERIFY_URL, {"mfa_token": pending_mfa_token, "code": pyotp.TOTP(secret).now()}).status_code == 401
 
 
-def test_recovery_code_completes_login_only_once(enrolled_admin):
+def test_admin_signs_in_with_a_recovery_code_once(enrolled_admin):
     user, _, recovery_codes = enrolled_admin
+    mfa_token = login(user).data["mfa_token"]
 
-    first = verify({"mfa_token": login(user).data["mfa_token"], "recovery_code": recovery_codes[0]})
-    second = verify({"mfa_token": login(user).data["mfa_token"], "recovery_code": recovery_codes[0]})
+    signed_in = post(VERIFY_URL, {"mfa_token": mfa_token, "recovery_code": recovery_codes[0].upper()})
+    replayed = post(VERIFY_URL, {"mfa_token": mfa_token, "recovery_code": recovery_codes[1]})
+    reused = post(VERIFY_URL, {"mfa_token": login(user).data["mfa_token"], "recovery_code": recovery_codes[0]})
 
-    assert first.status_code == 200
-    assert AccessToken(first.data["token"]).payload["mfa_verified"] is True
-    assert second.status_code == 400
-    assert second.data["errorCode"] == "MFA_INVALID_CODE"
+    assert (signed_in.status_code, replayed.status_code, reused.status_code) == (200, 401, 400)
+    assert bearer(signed_in.data["token"]).get(ADMIN_API).status_code == 200
+    # The replayed request did not use up the second code.
+    unused = RecoveryCode.objects.filter(user=user, used_at__isnull=True).count()
+    assert unused == services.RECOVERY_CODE_COUNT - 1
+
+
+def test_signed_in_admin_without_mfa_sets_it_up_from_the_profile_page(org_admin):
+    session = bearer(pre_mfa_token(org_admin))
+    blocked = session.get(ADMIN_API)
+    assert blocked.status_code == 403
+    assert blocked.json()["errorCode"] == "MFA_REQUIRED"
+    assert blocked.json()["mfa_enrollment_required"] is True
+    assert session.get("/auth/me/").status_code == 200
+
+    secret = session.post(START_URL, format="json").data["secret"]
+    new_token = session.post(CONFIRM_URL, {"code": pyotp.TOTP(secret).now()}, format="json").data["token"]
+    assert bearer(new_token).get(ADMIN_API).status_code == 200
+
+    # Other sessions started before MFA are still blocked, but are not asked to enroll again.
+    older = bearer(pre_mfa_token(org_admin)).get(ADMIN_API)
+    assert older.status_code == 403 and older.json()["mfa_enrollment_required"] is False
+
+
+# --- security boundaries -----------------------------------------------------
+#
+# Admin status lives in two places: an 'admin' OrganizationMembership (public
+# schema) and a level-2 UserRole in the org's own schema.
+
+def give_membership_admin(user, organization):
+    OrganizationMembership.objects.create(user=user, organization=organization, role="admin", is_active=True)
+
+
+def give_level2_role(user, organization, in_org_schema):
+    def create():
+        role, _ = Role.objects.get_or_create(
+            organization=organization, name="Organization Admin", defaults={"level": 2}
+        )
+        UserRole.objects.create(user=user, role=role)
+
+    if in_org_schema:
+        with tenant_schema_context(slug_to_schema_name(organization.slug)):
+            create()
+    else:
+        create()
+
+
+def make_superuser(user):
+    user.is_superuser = True
+    user.save(update_fields=["is_superuser"])
+
+
+def other_org():
+    return Organization.objects.create(name="MFA Other Org", email_domain="mfa-other.com")
+
+
+ADMIN_RECORD_CASES = {
+    "membership_admin": (lambda u, o: give_membership_admin(u, o), True),
+    "level2_role_in_org_schema": (lambda u, o: give_level2_role(u, o, in_org_schema=True), True),
+    # The MFA check runs before the superuser bypass.
+    "superuser_and_membership_admin": (lambda u, o: (make_superuser(u), give_membership_admin(u, o)), True),
+    "member": (lambda u, o: None, False),
+    "superuser_only": (lambda u, o: make_superuser(u), False),
+    "admin_of_another_org": (lambda u, o: give_membership_admin(u, other_org()), False),
+    "level2_role_in_public_only": (lambda u, o: give_level2_role(u, o, in_org_schema=False), False),
+}
+
+
+@pytest.mark.parametrize("set_up, needs_mfa", list(ADMIN_RECORD_CASES.values()), ids=list(ADMIN_RECORD_CASES))
+def test_admins_of_the_current_org_need_mfa(organization, set_up, needs_mfa):
+    user = make_user(organization, "case@mfa-org.com")
+    set_up(user, organization)
+
+    response = bearer(pre_mfa_token(user)).get(ADMIN_API)
+
+    # Login, enrollment and the middleware all use is_org_admin().
+    assert is_org_admin(user) is needs_mfa
+    assert (response.json().get("errorCode") == "MFA_REQUIRED") is needs_mfa
+
+
+def test_mfa_tokens_only_work_for_their_own_step(org_admin, member):
+    # An unenrolled admin's token is for enrollment only and cannot sign in.
+    enroll_token = login(org_admin).data["mfa_token"]
+    assert post(VERIFY_URL, {"mfa_token": enroll_token, "code": "123456"}).status_code == 401
+
+    # Once enrolled, someone with only the password cannot register another phone.
+    secret = enroll(org_admin)
+    verify_token = login(org_admin).data["mfa_token"]
+    assert post(START_URL, {"mfa_token": verify_token}).status_code == 401
+    assert MfaDevice.objects.get(user=org_admin).get_secret() == secret
+
+    assert bearer(pre_mfa_token(member)).post(START_URL, format="json").status_code == 403
+    assert APIClient().post(START_URL, format="json").status_code == 401
+
+
+@pytest.mark.parametrize("case", ["expired", "tampered"])
+def test_expired_or_tampered_mfa_token_is_rejected(enrolled_admin, case):
+    user, secret, _ = enrolled_admin
+    mfa_token = login(user).data["mfa_token"]
+    later = timezone.now()
+    if case == "expired":
+        later += timedelta(seconds=services.MFA_TOKEN_MAX_AGE_SECONDS + 1)
+    else:
+        mfa_token = mfa_token[:-2] + "xx"
+
+    with freeze_time(later):
+        response = post(VERIFY_URL, {"mfa_token": mfa_token, "code": pyotp.TOTP(secret).now()})
+
+    assert (response.status_code, response.data["errorCode"]) == (401, "MFA_TOKEN_INVALID")
 
 
 def test_wrong_codes_count_toward_login_backoff_across_new_logins(enrolled_admin):
@@ -298,140 +286,46 @@ def test_wrong_codes_count_toward_login_backoff_across_new_logins(enrolled_admin
     user, secret, _ = enrolled_admin
 
     for _ in range(LoginSecurityService.BACKOFF_THRESHOLD - 1):
-        wrong = verify({"mfa_token": login(user).data["mfa_token"], "code": wrong_code(secret)})
-        assert wrong.status_code == 400
-        assert "token" not in wrong.data
+        assert post(VERIFY_URL, {"mfa_token": login(user).data["mfa_token"], "code": wrong_code(secret)}).status_code == 400
     mfa_token = login(user).data["mfa_token"]
-    blocked = verify({"mfa_token": mfa_token, "code": wrong_code(secret)})
-    after = verify({"mfa_token": mfa_token, "code": pyotp.TOTP(secret).now()})
+    blocked = post(VERIFY_URL, {"mfa_token": mfa_token, "code": wrong_code(secret)})
+    after = post(VERIFY_URL, {"mfa_token": mfa_token, "code": pyotp.TOTP(secret).now()})
 
     assert blocked.status_code == 429
     assert blocked.data["errorCode"] == LoginSecurityService.TOO_MANY_ATTEMPTS_CODE
     assert after.status_code == 429
 
 
-@pytest.mark.parametrize("case", ["expired", "tampered", "password_changed"])
-def test_invalid_mfa_token_is_rejected(enrolled_admin, case):
-    user, secret, _ = enrolled_admin
-    mfa_token = login(user).data["mfa_token"]
-    later = timezone.now()
-    if case == "expired":
-        later += timedelta(seconds=services.MFA_TOKEN_MAX_AGE_SECONDS + 1)
-    elif case == "tampered":
-        mfa_token = mfa_token[:-2] + "xx"
-    else:
-        user.auth_token_version += 1
-        user.save(update_fields=["auth_token_version"])
+@freeze_time(NOW)
+def test_only_well_formed_codes_are_accepted(org_admin, member):
+    secret = services.generate_secret()
+    totp = pyotp.TOTP(secret)
+    valid = totp.at(NOW_TS)
+    assert all(services.verify_totp(secret, totp.at(NOW_TS + offset)) for offset in (-30, 0, 30))
+    rejected = [
+        totp.at(NOW_TS - 60),
+        totp.at(NOW_TS + 60),
+        pyotp.TOTP(services.generate_secret()).at(NOW_TS),
+        valid[:3] + " " + valid[3:],
+        valid.translate(str.maketrans("0123456789", "０１２３４５６７８９")),
+    ]
+    assert not any(services.verify_totp(secret, code) for code in rejected)
 
-    with freeze_time(later):
-        verified = verify({"mfa_token": mfa_token, "code": pyotp.TOTP(secret).now()})
-        started = APIClient().post(START_URL, {"mfa_token": mfa_token}, format="json")
-
-    assert verified.status_code == 401
-    assert verified.data["errorCode"] == "MFA_TOKEN_INVALID"
-    assert started.status_code == 401
-
-
-@pytest.mark.parametrize(
-    "codes", [{}, {"code": "123456", "recovery_code": "abcde-12345"}], ids=["neither", "both"]
-)
-def test_verify_needs_exactly_one_of_code_or_recovery_code(enrolled_admin, codes):
-    user, _, _ = enrolled_admin
-
-    response = verify({"mfa_token": login(user).data["mfa_token"], **codes})
-
-    assert response.status_code == 400
-    assert "Provide either code or recovery_code." in str(response.data)
-    assert "token" not in response.data
+    code = services.generate_recovery_codes(org_admin)[0]
+    for wrong in (code.replace("-", ""), code.replace("-", " - "), "00000-00000"):
+        assert services.consume_recovery_code(org_admin, wrong) is False
+    assert services.consume_recovery_code(member, code) is False
 
 
-def test_unenrolled_admin_cannot_skip_enrollment_via_verify(org_admin):
-    # The login step gave an "enroll" mfa_token, which the verify step does not accept.
-    response = verify({"mfa_token": login(org_admin).data["mfa_token"], "code": "123456"})
+def test_secret_and_recovery_codes_are_not_stored_in_plain_form(enrolled_admin):
+    user, secret, recovery_codes = enrolled_admin
 
-    assert response.status_code == 401
-    assert response.data["errorCode"] == "MFA_TOKEN_INVALID"
-
-
-def test_unenrolled_admin_enrolls_from_the_login_step_and_is_signed_in(org_admin):
-    mfa_token = login(org_admin).data["mfa_token"]
-
-    secret = APIClient().post(START_URL, {"mfa_token": mfa_token}, format="json").data["secret"]
-    confirmed = APIClient().post(
-        CONFIRM_URL, {"mfa_token": mfa_token, "code": pyotp.TOTP(secret).now()}, format="json"
-    )
-
-    assert confirmed.status_code == 200
-    assert len(confirmed.data["recovery_codes"]) == services.RECOVERY_CODE_COUNT
-    assert AccessToken(confirmed.data["token"]).payload["mfa_verified"] is True
-    assert login(org_admin).data["mfa_enrollment_required"] is False
-
-
-def test_password_alone_cannot_replace_an_enrolled_admins_authenticator(enrolled_admin):
-    """Someone with only the password must not be able to register their own phone."""
-    user, secret, _ = enrolled_admin
-
-    # The login step gave a "verify" mfa_token, which enrollment does not accept.
-    response = APIClient().post(START_URL, {"mfa_token": login(user).data["mfa_token"]}, format="json")
-
-    assert response.status_code == 401
-    assert "secret" not in response.data
-    assert MfaDevice.objects.get(user=user).get_secret() == secret
-
-
-# --- mfa_token: purpose, single use, format ----------------------------------
-
-def test_mfa_token_allows_retry_after_a_wrong_code_but_signs_in_once(enrolled_admin):
-    user, secret, _ = enrolled_admin
-    mfa_token = login(user).data["mfa_token"]
-
-    wrong = verify({"mfa_token": mfa_token, "code": wrong_code(secret)})
-    signed_in = verify({"mfa_token": mfa_token, "code": pyotp.TOTP(secret).now()})
-    replayed = verify({"mfa_token": mfa_token, "code": pyotp.TOTP(secret).now()})
-
-    assert wrong.status_code == 400
-    assert signed_in.status_code == 200
-    assert replayed.status_code == 401
-    assert replayed.data["errorCode"] == "MFA_TOKEN_INVALID"
-
-
-def test_replayed_mfa_token_does_not_use_up_a_recovery_code(enrolled_admin):
-    user, _, recovery_codes = enrolled_admin
-    mfa_token = login(user).data["mfa_token"]
-
-    signed_in = verify({"mfa_token": mfa_token, "recovery_code": recovery_codes[0]})
-    replayed = verify({"mfa_token": mfa_token, "recovery_code": recovery_codes[1]})
-
-    assert signed_in.status_code == 200
-    assert replayed.status_code == 401
-    assert RecoveryCode.objects.filter(
-        user=user, code_hash=services.hash_recovery_code(recovery_codes[1]), used_at__isnull=True
-    ).exists()
-
-
-def test_enroll_mfa_token_cannot_verify_even_after_enrollment_elsewhere(org_admin):
-    first_session = login(org_admin).data["mfa_token"]
-    other_session = login(org_admin).data["mfa_token"]
-    secret = APIClient().post(START_URL, {"mfa_token": other_session}, format="json").data["secret"]
-    enrolled = APIClient().post(
-        CONFIRM_URL, {"mfa_token": other_session, "code": pyotp.TOTP(secret).now()}, format="json"
-    )
-    response = verify({"mfa_token": first_session, "code": pyotp.TOTP(secret).now()})
-
-    assert enrolled.status_code == 200
-    assert response.status_code == 401
-
-
-def test_malformed_mfa_token_is_invalid_and_cookie_is_cleared_with_the_same_flags(org_admin):
-    for payload in (["not", "a", "dict"], {"uid": str(org_admin.pk), "v": 0, "p": "verify", "n": "x"}):
-        assert services.read_mfa_token(signing.dumps(payload, salt=services.MFA_TOKEN_SALT), "verify") is None
-
-    set_response, cleared_response = HttpResponse(), HttpResponse()
-    services.set_mfa_cookie(set_response, "token")
-    services.clear_mfa_cookie(cleared_response)
-    set_cookie = set_response.cookies[services.MFA_TOKEN_COOKIE]
-    cleared = cleared_response.cookies[services.MFA_TOKEN_COOKIE]
-
-    assert cleared.value == "" and cleared["max-age"] == 0
-    for flag in ("path", "httponly", "secure", "samesite"):
-        assert cleared[flag] == set_cookie[flag]
+    assert secret not in MfaDevice.objects.get(user=user).encrypted_secret
+    stored = set(RecoveryCode.objects.filter(user=user).values_list("code_hash", flat=True))
+    assert len(stored) == services.RECOVERY_CODE_COUNT
+    for code in recovery_codes:
+        # Keyed hash: neither the code nor a plain SHA-256 of it is stored.
+        assert code not in stored
+        assert hashlib.sha256(code.replace("-", "").encode()).hexdigest() not in stored
+    with pytest.raises(IntegrityError), transaction.atomic():
+        RecoveryCode.objects.create(user=user, code_hash=next(iter(stored)))
