@@ -235,7 +235,7 @@ class GoogleOAuthCallbackViewTest(TestCase):
         cookie = response.cookies[services.MFA_TOKEN_COOKIE]
         self.assertTrue(cookie['httponly'])
         self.assertEqual(cookie['path'], services.MFA_TOKEN_COOKIE_PATH)
-        self.assertEqual(services.read_mfa_token(cookie.value), user)
+        self.assertEqual(services.read_mfa_token(cookie.value, 'enroll'), user)
         self.assertEqual(self.client.post('/auth/mfa/enroll/start/').status_code, 200)
     
     @patch('authentication.views.OAuth2Session')

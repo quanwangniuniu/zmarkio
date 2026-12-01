@@ -5,7 +5,9 @@ from datetime import datetime, timedelta, timezone as dt_timezone
 
 import pyotp
 import pytest
+from django.core import signing
 from django.core.cache import cache
+from django.http import HttpResponse
 from django.utils import timezone
 from freezegun import freeze_time
 from rest_framework.test import APIClient
@@ -239,7 +241,8 @@ def test_admin_login_returns_mfa_challenge_instead_of_tokens(org_admin, enrolled
     assert response.status_code == 200
     assert response.data["mfa_required"] is True
     assert response.data["mfa_enrollment_required"] is (not enrolled)
-    assert services.read_mfa_token(response.data["mfa_token"]) == org_admin
+    purpose = "verify" if enrolled else "enroll"
+    assert services.read_mfa_token(response.data["mfa_token"], purpose) == org_admin
     assert "token" not in response.data and "refresh" not in response.data
 
 
@@ -328,10 +331,11 @@ def test_verify_needs_exactly_one_of_code_or_recovery_code(enrolled_admin, codes
 
 
 def test_unenrolled_admin_cannot_skip_enrollment_via_verify(org_admin):
+    # The login step gave an "enroll" mfa_token, which the verify step does not accept.
     response = verify({"mfa_token": login(org_admin).data["mfa_token"], "code": "123456"})
 
-    assert response.status_code == 400
-    assert response.data["errorCode"] == "MFA_ENROLLMENT_REQUIRED"
+    assert response.status_code == 401
+    assert response.data["errorCode"] == "MFA_TOKEN_INVALID"
 
 
 def test_unenrolled_admin_enrolls_from_the_login_step_and_is_signed_in(org_admin):
@@ -352,8 +356,67 @@ def test_password_alone_cannot_replace_an_enrolled_admins_authenticator(enrolled
     """Someone with only the password must not be able to register their own phone."""
     user, secret, _ = enrolled_admin
 
+    # The login step gave a "verify" mfa_token, which enrollment does not accept.
     response = APIClient().post(START_URL, {"mfa_token": login(user).data["mfa_token"]}, format="json")
 
-    assert response.status_code == 409
+    assert response.status_code == 401
     assert "secret" not in response.data
     assert MfaDevice.objects.get(user=user).get_secret() == secret
+
+
+# --- mfa_token: purpose, single use, format ----------------------------------
+
+def test_mfa_token_allows_retry_after_a_wrong_code_but_signs_in_once(enrolled_admin):
+    user, secret, _ = enrolled_admin
+    mfa_token = login(user).data["mfa_token"]
+
+    wrong = verify({"mfa_token": mfa_token, "code": wrong_code(secret)})
+    signed_in = verify({"mfa_token": mfa_token, "code": pyotp.TOTP(secret).now()})
+    replayed = verify({"mfa_token": mfa_token, "code": pyotp.TOTP(secret).now()})
+
+    assert wrong.status_code == 400
+    assert signed_in.status_code == 200
+    assert replayed.status_code == 401
+    assert replayed.data["errorCode"] == "MFA_TOKEN_INVALID"
+
+
+def test_replayed_mfa_token_does_not_use_up_a_recovery_code(enrolled_admin):
+    user, _, recovery_codes = enrolled_admin
+    mfa_token = login(user).data["mfa_token"]
+
+    signed_in = verify({"mfa_token": mfa_token, "recovery_code": recovery_codes[0]})
+    replayed = verify({"mfa_token": mfa_token, "recovery_code": recovery_codes[1]})
+
+    assert signed_in.status_code == 200
+    assert replayed.status_code == 401
+    assert RecoveryCode.objects.filter(
+        user=user, code_hash=services.hash_recovery_code(recovery_codes[1]), used_at__isnull=True
+    ).exists()
+
+
+def test_enroll_mfa_token_cannot_verify_even_after_enrollment_elsewhere(org_admin):
+    first_session = login(org_admin).data["mfa_token"]
+    other_session = login(org_admin).data["mfa_token"]
+    secret = APIClient().post(START_URL, {"mfa_token": other_session}, format="json").data["secret"]
+    enrolled = APIClient().post(
+        CONFIRM_URL, {"mfa_token": other_session, "code": pyotp.TOTP(secret).now()}, format="json"
+    )
+    response = verify({"mfa_token": first_session, "code": pyotp.TOTP(secret).now()})
+
+    assert enrolled.status_code == 200
+    assert response.status_code == 401
+
+
+def test_malformed_mfa_token_is_invalid_and_cookie_is_cleared_with_the_same_flags(org_admin):
+    for payload in (["not", "a", "dict"], {"uid": str(org_admin.pk), "v": 0, "p": "verify", "n": "x"}):
+        assert services.read_mfa_token(signing.dumps(payload, salt=services.MFA_TOKEN_SALT), "verify") is None
+
+    set_response, cleared_response = HttpResponse(), HttpResponse()
+    services.set_mfa_cookie(set_response, "token")
+    services.clear_mfa_cookie(cleared_response)
+    set_cookie = set_response.cookies[services.MFA_TOKEN_COOKIE]
+    cleared = cleared_response.cookies[services.MFA_TOKEN_COOKIE]
+
+    assert cleared.value == "" and cleared["max-age"] == 0
+    for flag in ("path", "httponly", "secure", "samesite"):
+        assert cleared[flag] == set_cookie[flag]

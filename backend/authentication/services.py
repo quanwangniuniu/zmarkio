@@ -6,6 +6,7 @@ import pyotp
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core import signing
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
@@ -108,22 +109,43 @@ def consume_recovery_code(user, code) -> bool:
     return updated == 1
 
 
-def create_mfa_token(user) -> str:
-    """Issued by LoginView after the password check; carries no API access."""
-    payload = {"uid": user.pk, "v": getattr(user, "auth_token_version", 0)}
+def create_mfa_token(user, purpose) -> str:
+    """Issued after the password check; carries no API access. purpose is "enroll" or "verify"."""
+    payload = {
+        "uid": user.pk,
+        "v": getattr(user, "auth_token_version", 0),
+        "p": purpose,
+        "n": secrets.token_urlsafe(8),
+    }
     return signing.dumps(payload, salt=MFA_TOKEN_SALT)
 
 
-def read_mfa_token(token):
+def _load_mfa_token(token):
     try:
         payload = signing.loads(token, salt=MFA_TOKEN_SALT, max_age=MFA_TOKEN_MAX_AGE_SECONDS)
     except signing.BadSignature:  # also covers SignatureExpired
         return None
-    user = get_user_model().objects.filter(pk=payload.get("uid"), is_active=True).first()
+    fields = {"uid": int, "v": int, "p": str, "n": str}
+    if not isinstance(payload, dict) or not all(isinstance(payload.get(k), t) for k, t in fields.items()):
+        return None
+    return payload
+
+
+def read_mfa_token(token, purpose):
+    payload = _load_mfa_token(token)
+    if payload is None or payload["p"] != purpose:
+        return None
+    user = get_user_model().objects.filter(pk=payload["uid"], is_active=True).first()
     # A password change bumps auth_token_version and invalidates outstanding passes.
-    if user is None or getattr(user, "auth_token_version", 0) != payload.get("v"):
+    if user is None or getattr(user, "auth_token_version", 0) != payload["v"]:
         return None
     return user
+
+
+def spend_mfa_token(token) -> bool:
+    """Each mfa_token completes one sign-in; returns False if it was already used."""
+    payload = _load_mfa_token(token)
+    return payload is not None and cache.add(f"mfa_token_spent:{payload['n']}", True, MFA_TOKEN_MAX_AGE_SECONDS)
 
 
 def mfa_token_from_request(request) -> str:
@@ -131,11 +153,11 @@ def mfa_token_from_request(request) -> str:
     return str(request.data.get("mfa_token") or request.COOKIES.get(MFA_TOKEN_COOKIE) or "")
 
 
-def set_mfa_cookie(response, token: str) -> None:
+def set_mfa_cookie(response, token: str, max_age: int = MFA_TOKEN_MAX_AGE_SECONDS) -> None:
     response.set_cookie(
         MFA_TOKEN_COOKIE,
         token,
-        max_age=MFA_TOKEN_MAX_AGE_SECONDS,
+        max_age=max_age,
         path=MFA_TOKEN_COOKIE_PATH,
         httponly=True,
         secure=settings.SESSION_COOKIE_SECURE,
@@ -144,7 +166,7 @@ def set_mfa_cookie(response, token: str) -> None:
 
 
 def clear_mfa_cookie(response) -> None:
-    response.delete_cookie(MFA_TOKEN_COOKIE, path=MFA_TOKEN_COOKIE_PATH, samesite="Lax")
+    set_mfa_cookie(response, "", max_age=0)
 
 
 def request_has_mfa(request) -> bool:

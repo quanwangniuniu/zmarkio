@@ -36,6 +36,7 @@ from .services import (
     provisioning_uri,
     read_mfa_token,
     set_mfa_cookie,
+    spend_mfa_token,
     verify_totp,
     refresh_organization_access_token,
 )
@@ -307,11 +308,12 @@ def build_login_response_data(request, user, mfa_verified=False):
 
 def mfa_challenge_payload(user):
     """Password accepted for an org admin: ask for MFA instead of issuing tokens."""
+    enrollment_required = get_confirmed_device(user) is None
     return {
         'message': 'MFA verification required',
         'mfa_required': True,
-        'mfa_enrollment_required': get_confirmed_device(user) is None,
-        'mfa_token': create_mfa_token(user),
+        'mfa_enrollment_required': enrollment_required,
+        'mfa_token': create_mfa_token(user, 'enroll' if enrollment_required else 'verify'),
     }
 
 
@@ -872,7 +874,7 @@ class GoogleOAuthCallbackView(APIView):
                         response = redirect(
                             f"{settings.FRONTEND_URL}/auth/google/callback?mfa=required&setup={setup}"
                         )
-                        set_mfa_cookie(response, create_mfa_token(user))
+                        set_mfa_cookie(response, create_mfa_token(user, 'enroll' if setup == '1' else 'verify'))
                         return response
 
                     # User exists and has password - log them in
@@ -1453,11 +1455,18 @@ class CanEnrollMfa(BasePermission):
         if request.user and request.user.is_authenticated:
             user = request.user
         else:
-            user = read_mfa_token(mfa_token_from_request(request))
+            user = read_mfa_token(mfa_token_from_request(request), 'enroll')
         if user is None or not is_org_admin(user):
             return False
         request.mfa_user = user
         return True
+
+
+def _mfa_token_invalid_response():
+    return Response(
+        {'error': 'Your sign-in has expired. Please log in again.', 'errorCode': 'MFA_TOKEN_INVALID'},
+        status=status.HTTP_401_UNAUTHORIZED,
+    )
 
 
 def _already_enrolled_response():
@@ -1545,12 +1554,10 @@ class MfaVerifyView(APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        user = read_mfa_token(mfa_token_from_request(request))
+        mfa_token = mfa_token_from_request(request)
+        user = read_mfa_token(mfa_token, 'verify')
         if user is None:
-            return Response(
-                {'error': 'Your sign-in has expired. Please log in again.', 'errorCode': 'MFA_TOKEN_INVALID'},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
+            return _mfa_token_invalid_response()
 
         # Wrong codes count towards the same backoff/lockout as wrong passwords.
         identifiers = LoginSecurityService.build_identifiers(request, user.email)
@@ -1565,10 +1572,16 @@ class MfaVerifyView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if data.get('code'):
-            verified = verify_totp(device.get_secret(), data['code'])
-        else:
-            verified = consume_recovery_code(user, data['recovery_code'])
+        with transaction.atomic():
+            if data.get('code'):
+                verified = verify_totp(device.get_secret(), data['code'])
+            else:
+                verified = consume_recovery_code(user, data['recovery_code'])
+            # Spend the mfa_token only after a correct code, so a typo can be retried.
+            # A replayed token is rejected and the recovery code it used is rolled back.
+            if verified and not spend_mfa_token(mfa_token):
+                transaction.set_rollback(True)
+                return _mfa_token_invalid_response()
 
         if not verified:
             blocked = LoginSecurityService.record_failed_login(identifiers)
