@@ -295,7 +295,8 @@ export default function SystemConfigPage() {
   const loadConfig = (next: SystemConfig) => {
     setConfig({ ...next.task, can_edit: next.can_edit });
     setOptionRows(buildOptionRows(next.task.task_field_options));
-    setFrequencies(next.calendar.recurrence_frequencies);
+    // A config cached before this section existed has no `calendar` yet; it fills in on the next load.
+    setFrequencies(next.calendar?.recurrence_frequencies ?? []);
     setModuleOptions({ csm: next.csm.options, decisions: next.decisions.options, campaigns: next.campaigns.options, navigation: next.navigation.options, tasks: next.tasks.options });
   };
 
