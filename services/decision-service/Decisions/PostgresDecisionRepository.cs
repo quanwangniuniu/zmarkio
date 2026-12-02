@@ -6,6 +6,8 @@ namespace DecisionService.Decisions;
 
 public sealed class PostgresDecisionRepository(TenantConnectionFactory connections) : IDecisionRepository
 {
+    private readonly PostgresDecisionSignalRepository signals = new(connections);
+
     public async Task<DecisionListResponse> ListAsync(int? projectId, DecisionStatus? status, int pageSize, int pageToken, CancellationToken ct)
     {
         await using var session = await connections.OpenAsync(ct);
@@ -187,7 +189,7 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
 
         var id = Convert.ToInt32(await command.ExecuteScalarAsync(ct));
         await ReplaceOptionsAsync(connection, transaction, id, now, request.Options, ct);
-        await ReplaceSignalsAsync(connection, transaction, id, actorId, now, request.Signals, ct);
+        await PostgresDecisionSignalRepository.ReplaceSignalsAsync(connection, transaction, id, actorId, now, request.Signals, ct);
         await ReplaceParentEdgesAsync(connection, transaction, id, projectId.Value, actorId, request.ParentDecisionIds, ct);
         if (originMeeting is not null)
         {
@@ -307,7 +309,7 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
             }
             if (request.Signals is not null)
             {
-                await ReplaceSignalsAsync(connection, transaction, existing.Id, actorId, now, request.Signals, ct);
+                await PostgresDecisionSignalRepository.ReplaceSignalsAsync(connection, transaction, existing.Id, actorId, now, request.Signals, ct);
             }
             if (request.ParentDecisionIds is not null && existing.ProjectId is not null)
             {
@@ -510,165 +512,17 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
         return deleted;
     }
 
-    public async Task<DecisionSignalListResponse> ListSignalsAsync(string lookup, CancellationToken ct)
-    {
-        await using var session = await connections.OpenAsync(ct);
-        var connection = session.Connection;
-        var decision = await GetAsync(connection, lookup, ct);
-        return new DecisionSignalListResponse(decision is null ? Array.Empty<DecisionSignalDto>() : await ListSignalsAsync(connection, decision.Id, ct));
-    }
+    public Task<DecisionSignalListResponse> ListSignalsAsync(string lookup, CancellationToken ct) =>
+        signals.ListSignalsAsync(lookup, ct);
 
-    public async Task<DecisionSignalDto?> CreateSignalAsync(string lookup, int? actorId, DecisionSignalInput input, CancellationToken ct)
-    {
-        await using var session = await connections.OpenAsync(ct);
-        var connection = session.Connection;
-        var decision = await GetAsync(connection, lookup, ct);
-        if (decision is null)
-        {
-            return null;
-        }
+    public Task<DecisionSignalDto?> CreateSignalAsync(string lookup, int? actorId, DecisionSignalInput input, CancellationToken ct) =>
+        signals.CreateSignalAsync(lookup, actorId, input, ct);
 
-        await EnsureSignalOptionsEnabledAsync(connection, session.Transaction, decision.Id, [input], ct);
-        var now = DateTimeOffset.UtcNow;
-        var displayText = input.DisplayTextOverride
-            ?? string.Join(" ", new[] { input.Metric, input.Movement, input.Period }.Where(value => !string.IsNullOrWhiteSpace(value)));
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            INSERT INTO decision_signals (
-                created_at,
-                updated_at,
-                is_deleted,
-                decision_id,
-                author_id,
-                metric,
-                movement,
-                period,
-                comparison,
-                scope_type,
-                scope_value,
-                delta_value,
-                delta_unit,
-                display_text,
-                display_text_override
-            )
-            VALUES (
-                @now,
-                @now,
-                false,
-                @decision_id,
-                @actor_id,
-                @metric,
-                @movement,
-                @period,
-                @comparison,
-                @scope_type,
-                @scope_value,
-                @delta_value,
-                @delta_unit,
-                @display_text,
-                @display_text_override
-            )
-            RETURNING id
-            """;
-        command.Parameters.AddWithValue("now", now);
-        command.Parameters.AddWithValue("decision_id", decision.Id);
-        AddNullableInteger(command, "actor_id", actorId);
-        AddNullableText(command, "metric", input.Metric);
-        AddNullableText(command, "movement", input.Movement);
-        AddNullableText(command, "period", input.Period);
-        command.Parameters.AddWithValue("comparison", input.Comparison ?? "NONE");
-        AddNullableText(command, "scope_type", input.ScopeType);
-        AddNullableText(command, "scope_value", input.ScopeValue);
-        AddNullableDecimal(command, "delta_value", input.DeltaValue);
-        AddNullableText(command, "delta_unit", input.DeltaUnit);
-        command.Parameters.AddWithValue("display_text", displayText);
-        AddNullableText(command, "display_text_override", input.DisplayTextOverride);
-        var signalId = Convert.ToInt32(await command.ExecuteScalarAsync(ct));
-        var created = (await ListSignalsAsync(connection, decision.Id, ct)).FirstOrDefault(signal => signal.Id == signalId);
-        await session.CommitAsync();
-        return created;
-    }
+    public Task<DecisionSignalDto?> UpdateSignalAsync(string lookup, int signalId, DecisionSignalPatch patch, CancellationToken ct) =>
+        signals.UpdateSignalAsync(lookup, signalId, patch, ct);
 
-    public async Task<DecisionSignalDto?> UpdateSignalAsync(string lookup, int signalId, DecisionSignalPatch patch, CancellationToken ct)
-    {
-        await using var session = await connections.OpenAsync(ct);
-        var connection = session.Connection;
-        var decision = await GetAsync(connection, lookup, ct);
-        if (decision is null)
-        {
-            return null;
-        }
-
-        var existing = (await ListSignalsAsync(connection, decision.Id, ct, signalId, session.Transaction)).SingleOrDefault();
-        if (existing is null)
-        {
-            return null;
-        }
-
-        await EnsureSignalOptionsEnabledAsync(connection, session.Transaction, decision.Id, [patch.Input], ct);
-        var updated = patch.Apply(existing);
-        using var command = connection.CreateCommand();
-        command.Transaction = session.Transaction;
-        command.CommandText = """
-            UPDATE decision_signals
-            SET
-                updated_at = @now,
-                metric = @metric,
-                movement = @movement,
-                period = @period,
-                comparison = @comparison,
-                scope_type = @scope_type,
-                scope_value = @scope_value,
-                delta_value = @delta_value,
-                delta_unit = @delta_unit,
-                display_text = @display_text,
-                display_text_override = @display_text_override
-            WHERE id = @signal_id AND decision_id = @decision_id AND is_deleted = false
-            """;
-        command.Parameters.AddWithValue("now", updated.UpdatedAt);
-        command.Parameters.AddWithValue("signal_id", signalId);
-        command.Parameters.AddWithValue("decision_id", decision.Id);
-        AddNullableText(command, "metric", updated.Metric);
-        AddNullableText(command, "movement", updated.Movement);
-        AddNullableText(command, "period", updated.Period);
-        AddNullableText(command, "comparison", updated.Comparison);
-        AddNullableText(command, "scope_type", updated.ScopeType);
-        AddNullableText(command, "scope_value", updated.ScopeValue);
-        AddNullableDecimal(command, "delta_value", updated.DeltaValue);
-        AddNullableText(command, "delta_unit", updated.DeltaUnit);
-        AddNullableText(command, "display_text", updated.DisplayText);
-        AddNullableText(command, "display_text_override", updated.DisplayTextOverride);
-        if (await command.ExecuteNonQueryAsync(ct) == 0)
-        {
-            return null;
-        }
-        var saved = (await ListSignalsAsync(connection, decision.Id, ct, signalId, session.Transaction)).Single();
-        await session.CommitAsync();
-        return saved;
-    }
-
-    public async Task<bool> DeleteSignalAsync(string lookup, int signalId, CancellationToken ct)
-    {
-        await using var session = await connections.OpenAsync(ct);
-        var connection = session.Connection;
-        var decision = await GetAsync(connection, lookup, ct);
-        if (decision is null)
-        {
-            return false;
-        }
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            UPDATE decision_signals
-            SET is_deleted = true, updated_at = @now
-            WHERE id = @signal_id AND decision_id = @decision_id AND is_deleted = false
-            """;
-        command.Parameters.AddWithValue("now", DateTimeOffset.UtcNow);
-        command.Parameters.AddWithValue("signal_id", signalId);
-        command.Parameters.AddWithValue("decision_id", decision.Id);
-        var deleted = await command.ExecuteNonQueryAsync(ct) > 0;
-        await session.CommitAsync();
-        return deleted;
-    }
+    public Task<bool> DeleteSignalAsync(string lookup, int signalId, CancellationToken ct) =>
+        signals.DeleteSignalAsync(lookup, signalId, ct);
 
     public async Task<DecisionConnectionsResponse?> GetConnectionsAsync(string lookup, CancellationToken ct)
     {
@@ -1098,7 +952,7 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
 
         return detail with
         {
-            Signals = await ListSignalsAsync(connection, detail.Id, ct),
+            Signals = await PostgresDecisionSignalRepository.ReadSignalsAsync(connection, detail.Id, ct),
             Options = await ListOptionsAsync(connection, detail.Id, ct),
             OriginMeeting = await GetOriginMeetingAsync(connection, detail.Id, ct),
         };
@@ -1447,64 +1301,6 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
         return Convert.ToInt32(await command.ExecuteScalarAsync(ct));
     }
 
-    private async Task<IReadOnlyList<DecisionSignalDto>> ListSignalsAsync(NpgsqlConnection connection, int decisionId, CancellationToken ct, int? signalId = null, NpgsqlTransaction? transaction = null)
-    {
-        using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = """
-            SELECT
-                id,
-                decision_id,
-                author_id,
-                created_at,
-                updated_at,
-                metric,
-                movement,
-                period,
-                comparison,
-                scope_type,
-                scope_value,
-                delta_value,
-                delta_unit,
-                display_text,
-                display_text_override
-            FROM decision_signals
-            WHERE decision_id = @decision_id AND is_deleted = false
-            AND (@signal_id IS NULL OR id = @signal_id)
-            ORDER BY created_at DESC, id DESC
-            """;
-        if (transaction is not null)
-        {
-            command.CommandText += " FOR UPDATE";
-        }
-        command.Parameters.AddWithValue("decision_id", decisionId);
-        AddNullableInteger(command, "signal_id", signalId);
-
-        var items = new List<DecisionSignalDto>();
-        await using var reader = await command.ExecuteReaderAsync(ct);
-        while (await reader.ReadAsync(ct))
-        {
-            items.Add(new DecisionSignalDto(
-                reader.GetInt32(reader.GetOrdinal("id")),
-                reader.GetInt32(reader.GetOrdinal("decision_id")),
-                GetNullableInt32(reader, "author_id"),
-                GetDateTimeOffset(reader, "created_at")!.Value,
-                GetDateTimeOffset(reader, "updated_at")!.Value,
-                GetNullableString(reader, "metric"),
-                GetNullableString(reader, "movement"),
-                GetNullableString(reader, "period"),
-                GetNullableString(reader, "comparison") ?? "NONE",
-                GetNullableString(reader, "scope_type"),
-                GetNullableString(reader, "scope_value"),
-                GetNullableDecimal(reader, "delta_value"),
-                GetNullableString(reader, "delta_unit"),
-                GetNullableString(reader, "display_text") ?? "",
-                GetNullableString(reader, "display_text_override")
-            ));
-        }
-        return items;
-    }
-
     private async Task<IReadOnlyList<DecisionOptionDto>> ListOptionsAsync(NpgsqlConnection connection, int decisionId, CancellationToken ct)
     {
         using var command = connection.CreateCommand();
@@ -1571,84 +1367,6 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
             command.Parameters.AddWithValue("text", option.Text);
             command.Parameters.AddWithValue("is_selected", option.IsSelected);
             command.Parameters.AddWithValue("order", option.Order);
-            await command.ExecuteNonQueryAsync(ct);
-        }
-    }
-
-    private async Task ReplaceSignalsAsync(
-        NpgsqlConnection connection,
-        NpgsqlTransaction transaction,
-        int decisionId,
-        int? actorId,
-        DateTimeOffset now,
-        IReadOnlyList<DecisionSignalInput>? signals,
-        CancellationToken ct
-    )
-    {
-        await EnsureSignalOptionsEnabledAsync(connection, transaction, decisionId, signals ?? [], ct);
-        using (var deleteCommand = connection.CreateCommand())
-        {
-            deleteCommand.Transaction = transaction;
-            deleteCommand.CommandText = "DELETE FROM decision_signals WHERE decision_id = @decision_id";
-            deleteCommand.Parameters.AddWithValue("decision_id", decisionId);
-            await deleteCommand.ExecuteNonQueryAsync(ct);
-        }
-
-        foreach (var signal in signals ?? Array.Empty<DecisionSignalInput>())
-        {
-            var displayText = signal.DisplayTextOverride
-                ?? string.Join(" ", new[] { signal.Metric, signal.Movement, signal.Period }.Where(value => !string.IsNullOrWhiteSpace(value)));
-            using var command = connection.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = """
-                INSERT INTO decision_signals (
-                    created_at,
-                    updated_at,
-                    is_deleted,
-                    decision_id,
-                    author_id,
-                    metric,
-                    movement,
-                    period,
-                    comparison,
-                    scope_type,
-                    scope_value,
-                    delta_value,
-                    delta_unit,
-                    display_text,
-                    display_text_override
-                )
-                VALUES (
-                    @now,
-                    @now,
-                    false,
-                    @decision_id,
-                    @actor_id,
-                    @metric,
-                    @movement,
-                    @period,
-                    @comparison,
-                    @scope_type,
-                    @scope_value,
-                    @delta_value,
-                    @delta_unit,
-                    @display_text,
-                    @display_text_override
-                )
-                """;
-            command.Parameters.AddWithValue("now", now);
-            command.Parameters.AddWithValue("decision_id", decisionId);
-            AddNullableInteger(command, "actor_id", actorId);
-            AddNullableText(command, "metric", signal.Metric);
-            AddNullableText(command, "movement", signal.Movement);
-            AddNullableText(command, "period", signal.Period);
-            command.Parameters.AddWithValue("comparison", signal.Comparison ?? "NONE");
-            AddNullableText(command, "scope_type", signal.ScopeType);
-            AddNullableText(command, "scope_value", signal.ScopeValue);
-            AddNullableDecimal(command, "delta_value", signal.DeltaValue);
-            AddNullableText(command, "delta_unit", signal.DeltaUnit);
-            command.Parameters.AddWithValue("display_text", displayText);
-            AddNullableText(command, "display_text_override", signal.DisplayTextOverride);
             await command.ExecuteNonQueryAsync(ct);
         }
     }
@@ -1756,65 +1474,6 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
         await command.ExecuteNonQueryAsync(ct);
     }
 
-    private static readonly (string Field, string Column, Func<DecisionSignalInput, string?> Value)[] SignalOptionFields =
-    [
-        ("signal_metric", "metric", signal => signal.Metric),
-        ("signal_movement", "movement", signal => signal.Movement),
-        ("signal_period", "period", signal => signal.Period),
-    ];
-
-    private static async Task EnsureSignalOptionsEnabledAsync(
-        NpgsqlConnection connection,
-        NpgsqlTransaction? transaction,
-        int decisionId,
-        IEnumerable<DecisionSignalInput> signals,
-        CancellationToken ct
-    )
-    {
-        var requested = signals
-            .SelectMany(signal => SignalOptionFields.Select(option => (option.Field, Value: option.Value(signal))))
-            .Where(item => !string.IsNullOrWhiteSpace(item.Value))
-            .Distinct()
-            .ToList();
-        if (requested.Count == 0)
-        {
-            return;
-        }
-
-        using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = """
-            SELECT o.field
-            FROM config."option" o
-            JOIN decisions d ON d.id = @decision_id AND d.project_id = o.project_id
-            JOIN core_project p ON p.id = d.project_id AND p.organization_id = o.organization_id
-            WHERE o.module = 'decisions'
-              AND o.enabled = false
-              AND (o.field, o.value) IN (SELECT * FROM unnest(@fields::text[], @values::text[]))
-              AND NOT EXISTS (
-                  SELECT 1
-                  FROM decision_signals s
-                  WHERE s.decision_id = d.id
-                    AND s.is_deleted = false
-                    AND CASE o.field
-                        WHEN 'signal_metric' THEN s.metric
-                        WHEN 'signal_movement' THEN s.movement
-                        ELSE s.period
-                    END = o.value
-              )
-            LIMIT 1
-            """;
-        command.Parameters.AddWithValue("decision_id", decisionId);
-        command.Parameters.AddWithValue("fields", requested.Select(item => item.Field).ToArray());
-        command.Parameters.AddWithValue("values", requested.Select(item => item.Value!).ToArray());
-        if (await command.ExecuteScalarAsync(ct) is string field)
-        {
-            throw new DecisionValidationException(
-                SignalOptionFields.First(option => option.Field == field).Column,
-                "This option is disabled for this project.");
-        }
-    }
-
     private static void AddNullableText(NpgsqlCommand command, string name, string? value)
     {
         command.Parameters.AddWithValue(name, NpgsqlDbType.Text, value is null ? DBNull.Value : value);
@@ -1828,11 +1487,6 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
     private static void AddNullableBoolean(NpgsqlCommand command, string name, bool? value)
     {
         command.Parameters.AddWithValue(name, NpgsqlDbType.Boolean, value.HasValue ? value.Value : DBNull.Value);
-    }
-
-    private static void AddNullableDecimal(NpgsqlCommand command, string name, decimal? value)
-    {
-        command.Parameters.AddWithValue(name, NpgsqlDbType.Numeric, value.HasValue ? value.Value : DBNull.Value);
     }
 
     private static void AddNullableTimestamp(NpgsqlCommand command, string name, DateTimeOffset? value)
@@ -1850,12 +1504,6 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
     {
         var ordinal = reader.GetOrdinal(column);
         return reader.IsDBNull(ordinal) ? null : reader.GetInt32(ordinal);
-    }
-
-    private static decimal? GetNullableDecimal(NpgsqlDataReader reader, string column)
-    {
-        var ordinal = reader.GetOrdinal(column);
-        return reader.IsDBNull(ordinal) ? null : reader.GetDecimal(ordinal);
     }
 
     private static Guid? GetNullableGuid(NpgsqlDataReader reader, string column)

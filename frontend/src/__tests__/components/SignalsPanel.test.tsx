@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StoreProvider } from '@/store/StoreProvider';
 import SignalsPanel from '@/components/decisions/SignalsPanel';
 import { DecisionAPI } from '@/lib/api/decisionApi';
 
@@ -30,7 +31,7 @@ const signal = {
 };
 
 async function openEditor() {
-  render(<SignalsPanel decisionId={2} projectId={3} />);
+  render(<StoreProvider><SignalsPanel decisionId={2} projectId={3} /></StoreProvider>);
   fireEvent.click(await screen.findByRole('button', { name: /^Edit$/ }));
 }
 

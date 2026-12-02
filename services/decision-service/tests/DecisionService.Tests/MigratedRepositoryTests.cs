@@ -270,6 +270,54 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
     }
 
     [Fact]
+    public async Task UpdateSignal_merges_against_the_row_committed_by_a_concurrent_writer()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = timeout.Token;
+        var created = await repository.CreateAsync(ProjectId, UserId, Draft("Concurrent signal edit"), ct);
+        var signalId = created.Signals[0].Id;
+
+        await using var writer = await database.DataSource.OpenConnectionAsync(ct);
+        await using var transaction = await writer.BeginTransactionAsync(ct);
+        await using var edit = new NpgsqlCommand(
+            "UPDATE decision_signals SET metric = 'CPA' WHERE id = @id", writer, transaction);
+        edit.Parameters.AddWithValue("id", signalId);
+        Assert.Equal(1, await edit.ExecuteNonQueryAsync(ct));
+
+        var patch = repository.UpdateSignalAsync(
+            created.Slug, signalId, SignalPatch(new { period = "LAST_14_DAYS" }), ct);
+        try
+        {
+            await using var observer = await database.DataSource.OpenConnectionAsync(ct);
+            await using var wait = new NpgsqlCommand("""
+                SELECT EXISTS (
+                    SELECT 1 FROM pg_stat_activity
+                    WHERE @writer = ANY(pg_blocking_pids(pid))
+                )
+                """, observer);
+            wait.Parameters.AddWithValue("writer", writer.ProcessID);
+            while (!patch.IsCompleted && await wait.ExecuteScalarAsync(ct) is not true)
+            {
+                await Task.Delay(20, ct);
+            }
+            Assert.False(patch.IsCompleted);
+            await transaction.CommitAsync(ct);
+
+            var updated = await patch;
+            Assert.NotNull(updated);
+            Assert.Equal("CPA", updated.Metric);
+            Assert.Equal("LAST_14_DAYS", updated.Period);
+            Assert.StartsWith("CPA ·", updated.DisplayText);
+        }
+        finally
+        {
+            await timeout.CancelAsync();
+            try { await patch; }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        }
+    }
+
+    [Fact]
     public async Task Signals_reject_disabled_options_but_keep_values_already_used()
     {
         var created = await repository.CreateAsync(ConfiguredProjectId, UserId, Draft("Configured"), CancellationToken.None);

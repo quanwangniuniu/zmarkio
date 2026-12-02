@@ -121,6 +121,53 @@ public sealed class DecisionApiTests
     }
 
     [Fact]
+    public async Task Signal_period_patch_preserves_all_other_fields_and_regenerates_description()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+
+        var draft = await client.PostAsJsonAsync("/api/decisions/drafts", new { title = "Period patch" });
+        draft.EnsureSuccessStatusCode();
+        var decision = (await draft.Content.ReadFromJsonAsync<DecisionDetailDto>(JsonOptions))!;
+        var signalsUrl = $"/api/decisions/{decision.Id}/signals";
+        var create = await client.PostAsJsonAsync(signalsUrl, new DecisionSignalInput(
+            "ROAS", "SHARP_DECREASE", "LAST_3_DAYS", "PREVIOUS_PERIOD",
+            "CHANNEL", "Search", 0m, "PERCENT", null));
+        create.EnsureSuccessStatusCode();
+        var signal = (await create.Content.ReadFromJsonAsync<DecisionSignalDto>(JsonOptions))!;
+        var signalUrl = $"{signalsUrl}/{signal.Id}";
+
+        // A number encoded as a string was accepted by JsonSerializerDefaults.Web.
+        foreach (var payload in new[]
+        {
+            """{"peroid":"LAST_7_DAYS"}""",
+            """{"period":"LAST_7_DAYS","Period":"LAST_14_DAYS"}""",
+            """{"period":7}""",
+            """{"scopeValue":false}""",
+            """{"deltaValue":"0"}""",
+            """{"deltaValue":1e100}""",
+            """{"displayTextOverride":{}}""",
+        })
+        {
+            using var content = new StringContent(payload, System.Text.Encoding.UTF8, "application/json");
+            using var invalid = await client.PatchAsync(signalUrl, content);
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        }
+
+        var partial = await client.PatchAsJsonAsync(signalUrl, new { period = "LAST_7_DAYS" });
+        partial.EnsureSuccessStatusCode();
+        var updated = (await partial.Content.ReadFromJsonAsync<DecisionSignalDto>(JsonOptions))!;
+        Assert.Equal(signal with
+        {
+            Period = "LAST_7_DAYS",
+            UpdatedAt = updated.UpdatedAt,
+            DisplayText = "ROAS · Sharp decrease · Last 7 days · vs previous period · CHANNEL: Search · 0 PERCENT",
+        }, updated);
+    }
+
+    [Fact]
     public async Task Draft_create_returns_origin_meeting_when_origin_meeting_id_is_supplied()
     {
         await using var factory = new DecisionApiFactory(authenticated: true);

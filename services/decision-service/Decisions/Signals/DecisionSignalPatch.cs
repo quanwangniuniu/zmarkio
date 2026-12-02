@@ -5,8 +5,6 @@ namespace DecisionService.Decisions;
 
 public sealed class DecisionSignalPatch
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-
     // These codes match the Signal choices in Django's decision model.
     private static readonly Dictionary<string, Dictionary<string, string>> Labels = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -56,18 +54,43 @@ public sealed class DecisionSignalPatch
             return false;
         }
 
-        DecisionSignalInput input;
-        try
+        var properties = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+        foreach (var property in body.EnumerateObject())
         {
-            input = body.Deserialize<DecisionSignalInput>(JsonOptions)!;
-        }
-        catch (JsonException)
-        {
-            return false;
+            var expectedKind = property.Name.ToLowerInvariant() switch
+            {
+                "deltavalue" => JsonValueKind.Number,
+                "metric" or "movement" or "period" or "comparison" or "scopetype"
+                    or "scopevalue" or "deltaunit" or "displaytextoverride" => JsonValueKind.String,
+                _ => JsonValueKind.Undefined,
+            };
+            if (expectedKind == JsonValueKind.Undefined)
+            {
+                error = $"Unknown signal field '{property.Name}'.";
+                return false;
+            }
+            if (!properties.TryAdd(property.Name, property.Value))
+            {
+                error = $"Duplicate signal field '{property.Name}'.";
+                return false;
+            }
+            if (property.Value.ValueKind != JsonValueKind.Null &&
+                (property.Value.ValueKind != expectedKind ||
+                 (expectedKind == JsonValueKind.Number && !property.Value.TryGetDecimal(out _))))
+            {
+                error = $"Invalid JSON type or value for '{property.Name}'.";
+                return false;
+            }
         }
 
-        var fields = body.EnumerateObject().Select(property => property.Name)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string? ReadText(string name) =>
+            properties.TryGetValue(name, out var value) ? value.GetString() : null;
+        var delta = properties.GetValueOrDefault("deltaValue");
+        var input = new DecisionSignalInput(
+            ReadText("metric"), ReadText("movement"), ReadText("period"), ReadText("comparison"),
+            ReadText("scopeType"), ReadText("scopeValue"),
+            delta.ValueKind == JsonValueKind.Number ? delta.GetDecimal() : null,
+            ReadText("deltaUnit"), ReadText("displayTextOverride"));
         foreach (var (field, value) in new (string, string?)[]
         {
             ("metric", input.Metric), ("movement", input.Movement),
@@ -81,7 +104,7 @@ public sealed class DecisionSignalPatch
             }
         }
 
-        patch = new DecisionSignalPatch(input, fields);
+        patch = new DecisionSignalPatch(input, properties.Keys.ToHashSet(properties.Comparer));
         error = null;
         return true;
     }

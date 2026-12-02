@@ -1,5 +1,6 @@
 'use client';
 
+import { useSignalRequests } from '@/store/modules/decisionSignals/useSignalRequests';
 import { useCallback, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
@@ -44,6 +45,7 @@ import type {
 const EDITABLE_STATUSES = new Set(['PREDRAFT', 'DRAFT']);
 
 function DecisionDetailContent() {
+  const signalRequests = useSignalRequests();
   const router = useRouter();
   const buildUrl = useBuildUrl();
   const params = useParams<{ decisionId: string }>();
@@ -263,9 +265,9 @@ function DecisionDetailContent() {
     if (!decisionId || !ownerEditable) return;
     try {
       if (signalEdit?.id) {
-        await DecisionAPI.updateSignal(decisionId, signalEdit.id, payload, projectId);
+        await signalRequests.updateSignal(decisionId, signalEdit.id, payload, projectId);
       } else {
-        await DecisionAPI.createSignal(decisionId, payload, projectId);
+        await signalRequests.createSignal(decisionId, payload, projectId);
       }
       toast.success(signalEdit?.id ? 'Signal updated' : 'Signal added');
       await detail.refreshSignals();
@@ -278,7 +280,7 @@ function DecisionDetailContent() {
     if (!decisionId || !ownerEditable || !pendingSignalDelete?.id) return;
     setSignalDeleting(true);
     try {
-      await DecisionAPI.deleteSignal(decisionId, pendingSignalDelete.id, projectId);
+      await signalRequests.deleteSignal(decisionId, pendingSignalDelete.id, projectId);
       toast.success('Signal deleted');
       await detail.refreshSignals();
       setPendingSignalDelete(null);

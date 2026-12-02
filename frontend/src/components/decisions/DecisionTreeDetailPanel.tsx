@@ -1,5 +1,6 @@
 'use client';
 
+import { useSignalRequests } from '@/store/modules/decisionSignals/useSignalRequests';
 import Link from 'next/link';
 import { useBuildUrl } from '@/lib/buildUrl';
 import { useEffect, useMemo, useState } from 'react';
@@ -77,6 +78,7 @@ export default function DecisionTreeDetailPanel({
   onOpenFullPage,
   onUpdated,
 }: Props) {
+  const signalRequests = useSignalRequests();
   const buildUrl = useBuildUrl();
   const decisionKey = decisionSlug ?? decisionId;
   const detail = useDecisionDetail(decisionKey, projectId);
@@ -246,10 +248,10 @@ export default function DecisionTreeDetailPanel({
   const handleSignalSubmit = async (payload: SignalFormPayload) => {
     if (!signalsEditable) return;
     if (signalEdit?.id) {
-      await DecisionAPI.updateSignal(decisionKey, signalEdit.id, payload, projectId);
+      await signalRequests.updateSignal(decisionKey, signalEdit.id, payload, projectId);
       toast.success('Signal updated');
     } else {
-      await DecisionAPI.createSignal(decisionKey, payload, projectId);
+      await signalRequests.createSignal(decisionKey, payload, projectId);
       toast.success('Signal added');
     }
     await detail.refreshSignals();
@@ -260,7 +262,7 @@ export default function DecisionTreeDetailPanel({
     if (!signalsEditable || !pendingSignalDelete?.id) return;
     setSignalDeleting(true);
     try {
-      await DecisionAPI.deleteSignal(decisionKey, pendingSignalDelete.id, projectId);
+      await signalRequests.deleteSignal(decisionKey, pendingSignalDelete.id, projectId);
       toast.success('Signal deleted');
       await detail.refreshSignals();
       setPendingSignalDelete(null);
