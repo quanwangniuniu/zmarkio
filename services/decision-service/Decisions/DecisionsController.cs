@@ -162,6 +162,7 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
 
         try
         {
+            DecisionFieldValidator.Validate(request);
             var decision = await repository.UpdateDraftAsync(lookup, access.UserId, request, cancellationToken);
             return decision is null ? BadRequest(new { detail = "Decision cannot be updated in its current state." }) : Ok(decision);
         }

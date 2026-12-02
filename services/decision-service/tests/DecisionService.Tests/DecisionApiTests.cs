@@ -460,6 +460,24 @@ public sealed class DecisionApiTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
+
+    [Fact]
+    public async Task Decision_patch_rejects_confidence_outside_1_to_5()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+        var slug = await CreateDraftSlugAsync(client);
+
+        var response = await client.PatchAsJsonAsync($"/api/decisions/{slug}", new { confidenceScore = 6 });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = await response.Content.ReadFromJsonAsync<Dictionary<string, string[]>>();
+        Assert.Equal("Confidence must be between 1 and 5.", Assert.Single(errors!["confidenceScore"]));
+        Assert.Single(errors);
+    }
+
     [Fact]
     public async Task Topic_label_upsert_rejects_topic_with_invalid_characters()
     {
