@@ -28,6 +28,8 @@ public sealed class DecisionApiTests
     private static readonly string CampaignOptionText = string.Concat(Enumerable.Repeat(
         "Pause the two lowest-ROAS Meta ad sets and move their remaining daily budget to the TikTok spark ads that beat target CPA last week. ", 9));
 
+    private const string CampaignTopic = "spring_campaign_budget_shift_from_meta_to_tiktok_after_cpa_rose_18_percent";
+
     [Fact]
     public async Task List_requires_authentication()
     {
@@ -314,6 +316,65 @@ public sealed class DecisionApiTests
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
 
+    [Fact]
+    public async Task Draft_create_rejects_topic_longer_than_64()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+
+        var response = await client.PostAsJsonAsync("/api/decisions/drafts", new { topic = CampaignTopic[..65] });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = await response.Content.ReadFromJsonAsync<Dictionary<string, string[]>>();
+        Assert.Equal("Topic must be 64 characters or fewer.", Assert.Single(errors!["topic"]));
+        Assert.Single(errors);
+    }
+
+    [Fact]
+    public async Task Draft_create_accepts_topic_of_64()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+
+        var response = await client.PostAsJsonAsync("/api/decisions/drafts", new { topic = CampaignTopic[..64] });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Draft_create_rejects_topic_with_invalid_characters()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+
+        var response = await client.PostAsJsonAsync("/api/decisions/drafts", new { topic = "budget shift" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = await response.Content.ReadFromJsonAsync<Dictionary<string, string[]>>();
+        Assert.Equal("Topic can only contain lowercase letters, numbers, hyphens and underscores.", Assert.Single(errors!["topic"]));
+        Assert.Single(errors);
+    }
+
+    [Fact]
+    public async Task Draft_create_accepts_topic_after_normalisation()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+
+        var response = await client.PostAsJsonAsync("/api/decisions/drafts", new { topic = "  Budget_Shift  " });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var decision = await response.Content.ReadFromJsonAsync<DecisionDetailDto>(JsonOptions);
+        Assert.Equal("budget_shift", decision!.Topic);
+    }
     [Fact]
     public async Task In_memory_connections_route_shares_the_decision_repository_instance()
     {

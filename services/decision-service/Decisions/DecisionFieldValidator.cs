@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace DecisionService.Decisions;
 
 internal static class DecisionFieldValidator
@@ -6,12 +8,15 @@ internal static class DecisionFieldValidator
     private const int MaxConfidence = 5;
     private const int MaxTitleLength = 255;
     private const int MaxOptionTextLength = 1000;
+    private const int MaxTopicLength = 64;
+    private static readonly Regex TopicPattern = new("^[a-z0-9_-]+$");
 
     public static void Validate(CreateDecisionDraftRequest request)
     {
         ValidateConfidence(request.ConfidenceScore);
         ValidateTitle(request.Title);
         ValidateOptions(request.Options);
+        ValidateTopic(request.Topic);
     }
 
     private static void ValidateConfidence(int? confidence)
@@ -55,6 +60,26 @@ internal static class DecisionFieldValidator
             {
                 throw new DecisionValidationException("options", "Option order must be unique.");
             }
+        }
+    }
+
+    public static void ValidateTopic(string? topic)
+    {
+        if (topic is null)
+        {
+            return;
+        }
+
+        var normalized = string.IsNullOrWhiteSpace(topic) ? "other" : topic.Trim().ToLowerInvariant();
+        if (normalized.Length > MaxTopicLength)
+        {
+            throw new DecisionValidationException("topic",
+                $"Topic must be {MaxTopicLength} characters or fewer.");
+        }
+        if (!TopicPattern.IsMatch(normalized))
+        {
+            throw new DecisionValidationException("topic",
+                "Topic can only contain lowercase letters, numbers, hyphens and underscores.");
         }
     }
 }
