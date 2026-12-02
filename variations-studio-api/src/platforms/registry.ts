@@ -18,7 +18,8 @@ export function assertPlatformSpec(spec: PlatformSpec): void {
   }
   if (spec.cta.kind !== 'none') {
     const field = fields.get(spec.cta.field);
-    if (field?.type !== 'string' || !field.required) fail('CTA must reference a required string field');
+    if (field?.type !== 'string') fail('CTA must reference a string field');
+    if (!spec.selectionOnly && !field.required) fail('CTA must reference a required string field');
     if (spec.cta.kind === 'enum' && !spec.cta.values.includes(spec.cta.fallback)) {
       fail('CTA fallback is not in the enum');
     }
