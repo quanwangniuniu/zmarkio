@@ -85,6 +85,7 @@ export default function DecisionDetailHeader({
             value={local}
             onChange={(e) => setLocal(e.target.value)}
             onBlur={handleBlur}
+            maxLength={255}
             placeholder="Untitled decision"
             aria-label="Decision title"
             className="w-full border-0 border-b-2 border-transparent bg-transparent py-1 text-xl font-semibold text-gray-900 placeholder:text-gray-300 outline-none transition focus:border-[#3CCED7] sm:text-[22px]"

@@ -297,6 +297,7 @@ export default function DecisionTreeDetailPanel({
                   type="text"
                   value={localTitle}
                   onChange={(e) => setLocalTitle(e.target.value)}
+                  maxLength={255}
                   placeholder="Untitled decision"
                   aria-label="Decision title"
                   className="mt-1 w-full rounded-md border border-gray-200 bg-white px-2 py-1 text-[15px] font-semibold leading-snug text-gray-900 placeholder:text-gray-300 outline-none transition focus:border-[#3CCED7] focus:ring-2 focus:ring-[#3CCED7]/30"
