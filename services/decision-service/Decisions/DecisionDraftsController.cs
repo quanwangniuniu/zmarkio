@@ -23,6 +23,7 @@ public sealed class DecisionDraftsController(IDecisionRepository repository, IDe
 
         try
         {
+            DecisionFieldValidator.Validate(request);
             var decision = await repository.CreateAsync(projectId, access.UserId, request, cancellationToken);
             return Created($"/api/decisions/drafts/{decision.Id}", decision);
         }

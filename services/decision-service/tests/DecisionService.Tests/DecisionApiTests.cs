@@ -45,7 +45,7 @@ public sealed class DecisionApiTests
             "Test decision",
             "Move decision API to .NET",
             DecisionRiskLevel.MEDIUM,
-            80,
+            4,
             "Keeps frontend behavior stable while moving ownership.",
             "general",
             false,
@@ -145,6 +145,39 @@ public sealed class DecisionApiTests
         });
 
         Assert.Equal(HttpStatusCode.BadRequest, patchResponse.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(6)]
+    public async Task Draft_create_rejects_confidence_outside_1_to_5(int confidence)
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+
+        var response = await client.PostAsJsonAsync("/api/decisions/drafts", new { confidenceScore = confidence });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = await response.Content.ReadFromJsonAsync<Dictionary<string, string[]>>();
+        Assert.Equal("Confidence must be between 1 and 5.", Assert.Single(errors!["confidenceScore"]));
+        Assert.Single(errors);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    public async Task Draft_create_accepts_confidence_at_boundaries(int confidence)
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+
+        var response = await client.PostAsJsonAsync("/api/decisions/drafts", new { confidenceScore = confidence });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
 
     [Fact]
