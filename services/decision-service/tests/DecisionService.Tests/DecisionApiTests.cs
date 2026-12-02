@@ -461,6 +461,50 @@ public sealed class DecisionApiTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
     [Fact]
+    public async Task Topic_label_upsert_rejects_topic_with_invalid_characters()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+
+        var response = await client.PostAsJsonAsync($"/api/decisions/topic-labels/{Uri.EscapeDataString("budget shift")}", new { title = "Budget Shift" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = await response.Content.ReadFromJsonAsync<Dictionary<string, string[]>>();
+        Assert.Equal("Topic can only contain lowercase letters, numbers, hyphens and underscores.", Assert.Single(errors!["topic"]));
+        Assert.Single(errors);
+    }
+
+    [Fact]
+    public async Task Topic_label_upsert_accepts_valid_topic()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+
+        var response = await client.PostAsJsonAsync("/api/decisions/topic-labels/budget_shift", new { title = "Budget Shift" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Topic_label_delete_rejects_topic_with_invalid_characters()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+
+        var response = await client.DeleteAsync($"/api/decisions/topic-labels/{Uri.EscapeDataString("budget shift")}");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = await response.Content.ReadFromJsonAsync<Dictionary<string, string[]>>();
+        Assert.Equal("Topic can only contain lowercase letters, numbers, hyphens and underscores.", Assert.Single(errors!["topic"]));
+        Assert.Single(errors);
+    }
+    [Fact]
     public async Task In_memory_connections_route_shares_the_decision_repository_instance()
     {
         await using var factory = new DecisionApiFactory(authenticated: true);
