@@ -174,3 +174,18 @@ export async function deleteUnselectedBatchDrafts(
     SELECT COUNT(*)::bigint AS count FROM deleted`;
   return Number(rows[0]?.count ?? 0);
 }
+
+export async function lockNextBatchPosition(
+  schema: string,
+  projectId: bigint,
+  batchId: string,
+  db: SqlClient
+): Promise<number> {
+  await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${batchId}))`;
+  const rows = await db.$queryRaw<{ next: number }[]>`
+    SELECT (COALESCE(MAX(batch_position), -1) + 1)::int AS next
+    FROM ${table(schema)}
+    WHERE project_id = ${projectId}
+      AND batch_id = ${batchId}::uuid`;
+  return rows[0].next;
+}

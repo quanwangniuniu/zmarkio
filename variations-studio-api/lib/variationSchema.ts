@@ -7,4 +7,4 @@ export const LEGACY_COPY_PLATFORM_ID = 'meta';
 export const LEGACY_COPY_KEYS = ['hook', 'headline', 'description', 'cta'] as const;
 
 // Studio requires this recorded version, even when newer versions are present.
-export const REQUIRED_STUDIO_MIGRATION = '003';
+export const REQUIRED_STUDIO_MIGRATION = '004';
