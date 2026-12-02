@@ -22,6 +22,9 @@ public sealed class DecisionApiTests
         Converters = { new JsonStringEnumConverter() },
     };
 
+    private static readonly string CampaignTitle = string.Concat(Enumerable.Repeat(
+        "Move spring campaign budget from Meta to TikTok after CPA rose 18% week over week; ", 4));
+
     [Fact]
     public async Task List_requires_authentication()
     {
@@ -176,6 +179,35 @@ public sealed class DecisionApiTests
         client.DefaultRequestHeaders.Add("x-project-id", "12");
 
         var response = await client.PostAsJsonAsync("/api/decisions/drafts", new { confidenceScore = confidence });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Draft_create_rejects_title_longer_than_255()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+
+        var response = await client.PostAsJsonAsync("/api/decisions/drafts", new { title = CampaignTitle[..256] });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = await response.Content.ReadFromJsonAsync<Dictionary<string, string[]>>();
+        Assert.Equal("Title must be 255 characters or fewer.", Assert.Single(errors!["title"]));
+        Assert.Single(errors);
+    }
+
+    [Fact]
+    public async Task Draft_create_accepts_title_of_255()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+
+        var response = await client.PostAsJsonAsync("/api/decisions/drafts", new { title = CampaignTitle[..255] });
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
