@@ -1,6 +1,8 @@
 'use client';
 
-import { useSignalRequests } from '@/store/modules/decisionSignals/useSignalRequests';
+import { useDispatch } from 'react-redux';
+import type { AppDispatch } from '@/store';
+import { listSignals } from '@/store/modules/decisionSignals/requests';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { DecisionAPI, type DecisionDraftPayload } from '@/lib/api/decisionApi';
@@ -36,7 +38,7 @@ export function extractError(err: any, fallback: string): string {
 }
 
 export function useDecisionDetail(decisionId: number | string | null, projectId: number | string | null) {
-  const signalRequests = useSignalRequests();
+  const dispatch = useDispatch<AppDispatch>();
   const [state, setState] = useState<DecisionDetailState>({
     kind: 'unknown',
     draft: null,
@@ -64,7 +66,7 @@ export function useDecisionDetail(decisionId: number | string | null, projectId:
         draft = await DecisionAPI.getDraft(decisionId, projectId);
         kind = 'draft';
       }
-      const signalsRes = await signalRequests.listSignals(decisionId, projectId).catch(
+      const signalsRes = await dispatch(listSignals([decisionId, projectId])).unwrap().catch(
         () => ({ items: [] as DecisionSignal[] })
       );
       if (cancelledRef.current) return;
@@ -82,7 +84,7 @@ export function useDecisionDetail(decisionId: number | string | null, projectId:
       setState((s) => ({ ...s, loading: false, error: msg }));
       toast.error(msg);
     }
-  }, [decisionId, projectId, signalRequests]);
+  }, [decisionId, projectId, dispatch]);
 
   useEffect(() => {
     cancelledRef.current = false;
@@ -139,12 +141,12 @@ export function useDecisionDetail(decisionId: number | string | null, projectId:
   const refreshSignals = useCallback(async () => {
     if (!decisionId) return;
     try {
-      const res = await signalRequests.listSignals(decisionId, projectId);
+      const res = await dispatch(listSignals([decisionId, projectId])).unwrap();
       setState((s) => ({ ...s, signals: res.items ?? [] }));
     } catch (err) {
       toast.error(extractError(err, 'Failed to reload signals'));
     }
-  }, [decisionId, projectId, signalRequests]);
+  }, [decisionId, projectId, dispatch]);
 
   // status always comes from committed response (draft endpoint does not expose status)
   const getStatus = () => state.committed?.status ?? null;

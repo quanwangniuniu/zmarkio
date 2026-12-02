@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ComponentProps } from 'react';
 import { Loader2 } from 'lucide-react';
 import BrandDialog from '@/components/tasks/detail/BrandDialog';
 import InlineSelect from '@/components/tasks/detail/InlineSelect';
@@ -40,6 +40,25 @@ const DELTA_UNIT_OPTIONS: { value: string; label: string }[] = [
   { value: 'CURRENCY', label: 'Currency' },
   { value: 'ABSOLUTE', label: 'Absolute' },
 ];
+
+function SignalDialogSelect({ elevated, ...props }: ComponentProps<typeof InlineSelect> & { elevated: boolean }) {
+  if (!elevated) return <InlineSelect {...props} />;
+
+  // Keep the fullscreen map's dropdown inside the browser's native select popup.
+  return (
+    <select
+      aria-label={props.ariaLabel}
+      value={props.value}
+      onChange={event => props.onValueChange(event.target.value)}
+      className="h-9 w-full rounded-md border border-gray-200 bg-white px-2.5 text-sm text-gray-900 focus:border-[#3CCED7] focus:ring-2 focus:ring-[#3CCED7]/30"
+    >
+      <option value="" disabled>{props.placeholder ?? 'Select…'}</option>
+      {props.options.map(option => (
+        <option key={option.value} value={option.value}>{option.label}</option>
+      ))}
+    </select>
+  );
+}
 
 export interface SignalFormPayload {
   metric: SignalMetric;
@@ -175,7 +194,7 @@ export default function DecisionSignalDialog({
 
       <div className="grid grid-cols-2 gap-3">
         <Field label="Metric">
-          <InlineSelect
+          <SignalDialogSelect
             elevated={elevated}
             ariaLabel="Metric"
             value={metric}
@@ -184,7 +203,7 @@ export default function DecisionSignalDialog({
           />
         </Field>
         <Field label="Movement">
-          <InlineSelect
+          <SignalDialogSelect
             elevated={elevated}
             ariaLabel="Movement"
             value={movement}
@@ -193,7 +212,7 @@ export default function DecisionSignalDialog({
           />
         </Field>
         <Field label="Period">
-          <InlineSelect
+          <SignalDialogSelect
             elevated={elevated}
             ariaLabel="Period"
             value={period}
@@ -202,7 +221,7 @@ export default function DecisionSignalDialog({
           />
         </Field>
         <Field label="Comparison">
-          <InlineSelect
+          <SignalDialogSelect
             elevated={elevated}
             ariaLabel="Comparison"
             value={comparison}
@@ -211,7 +230,7 @@ export default function DecisionSignalDialog({
           />
         </Field>
         <Field label="Scope type">
-          <InlineSelect
+          <SignalDialogSelect
             elevated={elevated}
             ariaLabel="Scope type"
             value={scopeType}
@@ -239,7 +258,7 @@ export default function DecisionSignalDialog({
           />
         </Field>
         <Field label="Delta unit">
-          <InlineSelect
+          <SignalDialogSelect
             elevated={elevated}
             ariaLabel="Delta unit"
             value={deltaUnit}

@@ -5,37 +5,6 @@ namespace DecisionService.Decisions;
 
 public sealed class DecisionSignalPatch
 {
-    // These codes match the Signal choices in Django's decision model.
-    private static readonly Dictionary<string, Dictionary<string, string>> Labels = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["metric"] = new()
-        {
-            ["ROAS"] = "ROAS", ["CPA"] = "CPA", ["CONVERSION_RATE"] = "Conversion rate",
-            ["REVENUE"] = "Revenue", ["PURCHASES"] = "Purchases", ["CTR"] = "CTR",
-            ["CLICKS"] = "Clicks", ["IMPRESSIONS"] = "Impressions", ["CPC"] = "CPC",
-            ["CPM"] = "CPM", ["AD_SPEND"] = "Ad spend", ["AOV"] = "AOV",
-        },
-        ["movement"] = new()
-        {
-            ["SHARP_INCREASE"] = "Sharp increase", ["MODERATE_INCREASE"] = "Moderate increase",
-            ["SLIGHT_INCREASE"] = "Slight increase", ["NO_SIGNIFICANT_CHANGE"] = "No significant change",
-            ["SLIGHT_DECREASE"] = "Slight decrease", ["MODERATE_DECREASE"] = "Moderate decrease",
-            ["SHARP_DECREASE"] = "Sharp decrease", ["VOLATILE"] = "Volatile",
-            ["UNEXPECTED_SPIKE"] = "Unexpected spike", ["UNEXPECTED_DROP"] = "Unexpected drop",
-        },
-        ["period"] = new()
-        {
-            ["LAST_24_HOURS"] = "Last 24 hours", ["LAST_3_DAYS"] = "Last 3 days",
-            ["LAST_7_DAYS"] = "Last 7 days", ["LAST_14_DAYS"] = "Last 14 days",
-            ["LAST_30_DAYS"] = "Last 30 days",
-        },
-        ["comparison"] = new()
-        {
-            ["NONE"] = "", ["PREVIOUS_PERIOD"] = "vs previous period",
-            ["SAME_PERIOD_LAST_WEEK"] = "vs same period last week", ["SINCE_LAUNCH"] = "vs since launch",
-        },
-    };
-
     internal DecisionSignalInput Input { get; }
     private readonly HashSet<string> fields;
 
@@ -91,26 +60,27 @@ public sealed class DecisionSignalPatch
             ReadText("scopeType"), ReadText("scopeValue"),
             delta.ValueKind == JsonValueKind.Number ? delta.GetDecimal() : null,
             ReadText("deltaUnit"), ReadText("displayTextOverride"));
-        foreach (var (field, value) in new (string, string?)[]
-        {
-            ("metric", input.Metric), ("movement", input.Movement),
-            ("period", input.Period), ("comparison", input.Comparison),
-        })
-        {
-            if (value is not null && !Labels[field].ContainsKey(value))
-            {
-                error = $"Invalid {field} choice.";
-                return false;
-            }
-        }
-
         patch = new DecisionSignalPatch(input, properties.Keys.ToHashSet(properties.Comparer));
         error = null;
         return true;
     }
 
-    public DecisionSignalDto Apply(DecisionSignalDto existing)
+    private static readonly Dictionary<string, string> EmptyChoices = new();
+
+    public DecisionSignalDto Apply(DecisionSignalDto existing, Dictionary<string, Dictionary<string, string>> labels)
     {
+        foreach (var (field, code) in new (string, string?)[]
+        {
+            ("metric", Input.Metric), ("movement", Input.Movement),
+            ("period", Input.Period), ("comparison", Input.Comparison),
+        })
+        {
+            if (code is not null && !labels.GetValueOrDefault(field, EmptyChoices).ContainsKey(code))
+            {
+                throw new DecisionValidationException(field, $"Invalid {field} choice.");
+            }
+        }
+
         var updated = existing with
         {
             UpdatedAt = DateTimeOffset.UtcNow,
@@ -135,6 +105,10 @@ public sealed class DecisionSignalPatch
         var delta = updated.DeltaValue is { } value && !string.IsNullOrWhiteSpace(updated.DeltaUnit)
             ? $"{value.ToString("0.##", CultureInfo.InvariantCulture)} {updated.DeltaUnit}"
             : null;
+        string? Label(string field, string? value) =>
+            value is not null && labels.GetValueOrDefault(field, EmptyChoices).TryGetValue(value, out var label)
+                ? label : value;
+
         var parts = new[]
         {
             Label("metric", updated.Metric), Label("movement", updated.Movement), Label("period", updated.Period),
@@ -148,6 +122,4 @@ public sealed class DecisionSignalPatch
 
     private T Merge<T>(string field, T supplied, T existing) => fields.Contains(field) ? supplied : existing;
 
-    private static string? Label(string field, string? value) =>
-        value is not null && Labels[field].TryGetValue(value, out var label) ? label : value;
 }

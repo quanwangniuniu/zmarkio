@@ -1,6 +1,8 @@
 'use client';
 
-import { useSignalRequests } from '@/store/modules/decisionSignals/useSignalRequests';
+import { useDispatch } from 'react-redux';
+import type { AppDispatch } from '@/store';
+import { createSignal, updateSignal } from '@/store/modules/decisionSignals/requests';
 import { useCallback, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
@@ -45,7 +47,7 @@ import type {
 const EDITABLE_STATUSES = new Set(['PREDRAFT', 'DRAFT']);
 
 function DecisionDetailContent() {
-  const signalRequests = useSignalRequests();
+  const dispatch = useDispatch<AppDispatch>();
   const router = useRouter();
   const buildUrl = useBuildUrl();
   const params = useParams<{ decisionId: string }>();
@@ -265,9 +267,9 @@ function DecisionDetailContent() {
     if (!decisionId || !ownerEditable) return;
     try {
       if (signalEdit?.id) {
-        await signalRequests.updateSignal(decisionId, signalEdit.id, payload, projectId);
+        await dispatch(updateSignal([decisionId, signalEdit.id, payload, projectId])).unwrap();
       } else {
-        await signalRequests.createSignal(decisionId, payload, projectId);
+        await dispatch(createSignal([decisionId, payload, projectId])).unwrap();
       }
       toast.success(signalEdit?.id ? 'Signal updated' : 'Signal added');
       await detail.refreshSignals();
@@ -280,7 +282,7 @@ function DecisionDetailContent() {
     if (!decisionId || !ownerEditable || !pendingSignalDelete?.id) return;
     setSignalDeleting(true);
     try {
-      await signalRequests.deleteSignal(decisionId, pendingSignalDelete.id, projectId);
+      await DecisionAPI.deleteSignal(decisionId, pendingSignalDelete.id, projectId);
       toast.success('Signal deleted');
       await detail.refreshSignals();
       setPendingSignalDelete(null);

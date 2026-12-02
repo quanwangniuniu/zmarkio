@@ -138,7 +138,7 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
             .ApplyAsync(MigratedDatabase.MigrationsDirectory(), CancellationToken.None);
 
         Assert.Empty(appliedAgain);
-        Assert.Equal(2, await database.Count("SELECT count(*) FROM decision_schema_migrations"));
+        Assert.Equal(3, await database.Count("SELECT count(*) FROM decision_schema_migrations"));
     }
 
     [Fact]
@@ -273,6 +273,57 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
         Assert.NotNull(signal);
         Assert.Equal(UserId, signal.CreatedBy);
         Assert.Equal("ROAS DOWN LAST_7_DAYS", signal.DisplayText);
+    }
+
+    [Fact]
+    public async Task Seeded_signal_choices_match_in_memory_defaults()
+    {
+        using var seed = typeof(InMemoryDecisionRepository).Assembly.GetManifestResourceStream(
+            "DecisionService.Decisions.Signals.defaultSignalChoices.json")!;
+        var defaults = (await JsonSerializer.DeserializeAsync<Dictionary<string, Dictionary<string, string>>>(seed))!;
+        var expected = defaults.SelectMany(field => field.Value.Select(choice =>
+            (Field: field.Key, Code: choice.Key, Label: choice.Value)));
+
+        var actual = new List<(string Field, string Code, string Label)>();
+        await using var command = database.DataSource.CreateCommand(
+            "SELECT field, code, label FROM decision_signal_choices");
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            actual.Add((reader.GetString(0), reader.GetString(1), reader.GetString(2)));
+        }
+
+        Assert.Equal(expected.Order(), actual.Order());
+    }
+
+    [Fact]
+    public async Task Signal_patch_uses_database_choice_codes_and_labels()
+    {
+        var ct = CancellationToken.None;
+        var draft = await repository.CreateAsync(ProjectId, UserId, Draft("Database signal choices"), ct);
+        var signalId = draft.Signals[0].Id;
+        var patch = SignalPatch(new { metric = "QA_DATABASE_METRIC" });
+        var error = await Assert.ThrowsAsync<DecisionValidationException>(() =>
+            repository.UpdateSignalAsync(draft.Slug, signalId, patch, ct));
+        Assert.Equal("metric", error.Field);
+
+        await database.Execute("""
+            INSERT INTO decision_signal_choices (field, code, label)
+            VALUES ('metric', 'QA_DATABASE_METRIC', 'Database label')
+            """);
+        try
+        {
+            var updated = await repository.UpdateSignalAsync(draft.Slug, signalId, patch, ct);
+            Assert.NotNull(updated);
+            Assert.Equal("QA_DATABASE_METRIC", updated.Metric);
+            Assert.StartsWith("Database label ·", updated.DisplayText);
+        }
+        finally
+        {
+            await database.Execute("""
+                DELETE FROM decision_signal_choices WHERE field = 'metric' AND code = 'QA_DATABASE_METRIC'
+                """);
+        }
     }
 
     [Fact]

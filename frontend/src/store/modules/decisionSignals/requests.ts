@@ -32,5 +32,3 @@ export const createSignal = signalRequest('create', (...args: Parameters<typeof 
   DecisionAPI.createSignal(...args));
 export const updateSignal = signalRequest('update', (...args: Parameters<typeof DecisionAPI.updateSignal>) =>
   DecisionAPI.updateSignal(...args));
-export const deleteSignal = signalRequest('delete', (...args: Parameters<typeof DecisionAPI.deleteSignal>) =>
-  DecisionAPI.deleteSignal(...args));

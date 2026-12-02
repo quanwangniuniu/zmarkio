@@ -1,9 +1,11 @@
 'use client';
 
-import { useSignalRequests } from '@/store/modules/decisionSignals/useSignalRequests';
+import { useDispatch } from 'react-redux';
+import type { AppDispatch } from '@/store';
+import { createSignal, listSignals, updateSignal } from '@/store/modules/decisionSignals/requests';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { DecisionSignalPayload } from '@/lib/api/decisionApi';
+import { DecisionAPI, type DecisionSignalPayload } from '@/lib/api/decisionApi';
 import SignalBuilderModal, { buildSignalPreviewText } from '@/components/decisions/SignalBuilderModal';
 import type {
   DecisionSignal,
@@ -67,7 +69,7 @@ const scopeLabels: Record<SignalScopeType, string> = {
 };
 
 const SignalsPanel = ({ decisionId, projectId, mode = 'edit' }: SignalsPanelProps) => {
-  const signalRequests = useSignalRequests();
+  const dispatch = useDispatch<AppDispatch>();
   const [signals, setSignals] = useState<DecisionSignal[]>([]);
   const [loading, setLoading] = useState(false);
   const [savingId, setSavingId] = useState<number | null>(null);
@@ -124,7 +126,7 @@ const SignalsPanel = ({ decisionId, projectId, mode = 'edit' }: SignalsPanelProp
     if (!decisionId) return;
     setLoading(true);
     try {
-      const response = await signalRequests.listSignals(decisionId, projectId);
+      const response = await dispatch(listSignals([decisionId, projectId])).unwrap();
       setSignals(response.items || []);
     } catch (error) {
       console.error('Failed to load signals:', error);
@@ -132,7 +134,7 @@ const SignalsPanel = ({ decisionId, projectId, mode = 'edit' }: SignalsPanelProp
     } finally {
       setLoading(false);
     }
-  }, [decisionId, projectId, signalRequests]);
+  }, [decisionId, projectId, dispatch]);
 
   useEffect(() => {
     loadSignals();
@@ -188,19 +190,14 @@ const SignalsPanel = ({ decisionId, projectId, mode = 'edit' }: SignalsPanelProp
     try {
       if (editingId) {
         setSavingId(editingId);
-        const updated = await signalRequests.updateSignal(
-          decisionId,
-          editingId,
-          payload,
-          projectId
-        );
+        const updated = await dispatch(updateSignal([decisionId, editingId, payload, projectId])).unwrap();
         setSignals((prev) =>
           prev.map((signal) => (signal.id === updated.id ? updated : signal))
         );
         toast.success('Signal updated.');
       } else {
         setSavingId(-1);
-        const created = await signalRequests.createSignal(decisionId, payload, projectId);
+        const created = await dispatch(createSignal([decisionId, payload, projectId])).unwrap();
         setSignals((prev) => [created, ...prev]);
         toast.success('Signal added.');
       }
@@ -297,7 +294,7 @@ const SignalsPanel = ({ decisionId, projectId, mode = 'edit' }: SignalsPanelProp
   const handleDelete = async (signalId: number) => {
     try {
       setSavingId(signalId);
-      await signalRequests.deleteSignal(decisionId, signalId, projectId);
+      await DecisionAPI.deleteSignal(decisionId, signalId, projectId);
       setSignals((prev) => prev.filter((signal) => signal.id !== signalId));
     } catch (error) {
       setErrorMessage('Failed to delete signal.');

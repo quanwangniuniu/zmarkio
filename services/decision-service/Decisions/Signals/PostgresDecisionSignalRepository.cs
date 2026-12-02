@@ -1,5 +1,5 @@
+using System.Data;
 using Dapper;
-using Npgsql;
 
 namespace DecisionService.Decisions;
 
@@ -49,7 +49,12 @@ internal sealed class PostgresDecisionSignalRepository(TenantConnectionFactory c
         }
 
         await EnsureSignalOptionsEnabledAsync(connection, session.Transaction, decisionId.Value, [patch.Input], ct);
-        var updated = patch.Apply(existing);
+        var choices = await connection.QueryAsync<SignalChoiceRow>(new CommandDefinition(
+            "SELECT field, code, label FROM decision_signal_choices",
+            transaction: session.Transaction, cancellationToken: ct));
+        var labels = choices.GroupBy(choice => choice.Field).ToDictionary(
+            group => group.Key, group => group.ToDictionary(choice => choice.Code, choice => choice.Label));
+        var updated = patch.Apply(existing, labels);
         const string sql = """
             UPDATE decision_signals
             SET
@@ -116,7 +121,7 @@ internal sealed class PostgresDecisionSignalRepository(TenantConnectionFactory c
     }
 
     internal static async Task ReplaceSignalsAsync(
-        NpgsqlConnection connection, NpgsqlTransaction transaction, int decisionId, int? actorId,
+        IDbConnection connection, IDbTransaction transaction, int decisionId, int? actorId,
         DateTimeOffset now, IReadOnlyList<DecisionSignalInput>? signals, CancellationToken ct)
     {
         await EnsureSignalOptionsEnabledAsync(connection, transaction, decisionId, signals ?? [], ct);
@@ -131,7 +136,7 @@ internal sealed class PostgresDecisionSignalRepository(TenantConnectionFactory c
     }
 
     private static Task<int> InsertSignalAsync(
-        NpgsqlConnection connection, NpgsqlTransaction transaction, int decisionId,
+        IDbConnection connection, IDbTransaction transaction, int decisionId,
         int? actorId, DateTimeOffset now, DecisionSignalInput input, CancellationToken ct)
     {
         var displayText = input.DisplayTextOverride
@@ -203,8 +208,8 @@ internal sealed class PostgresDecisionSignalRepository(TenantConnectionFactory c
     }
 
     internal static async Task<IReadOnlyList<DecisionSignalDto>> ReadSignalsAsync(
-        NpgsqlConnection connection, int decisionId, CancellationToken ct, int? signalId = null,
-        NpgsqlTransaction? transaction = null, bool forUpdate = false)
+        IDbConnection connection, int decisionId, CancellationToken ct, int? signalId = null,
+        IDbTransaction? transaction = null, bool forUpdate = false)
     {
         const string sql = """
             SELECT id::integer AS Id, decision_id::integer AS DecisionId, author_id::integer AS AuthorId,
@@ -222,7 +227,9 @@ internal sealed class PostgresDecisionSignalRepository(TenantConnectionFactory c
         return rows.Select(row => row.ToDto()).ToList();
     }
 
-    // Npgsql reads PostgreSQL timestamptz as UTC DateTime by default.
+    // The PostgreSQL driver returns timestamptz as UTC DateTime.
+    private sealed record SignalChoiceRow(string Field, string Code, string Label);
+
     private sealed record SignalRow(
         int Id, int DecisionId, int? AuthorId, DateTime CreatedAt, DateTime UpdatedAt,
         string? Metric, string? Movement, string? Period, string Comparison, string? ScopeType,
@@ -242,9 +249,9 @@ internal sealed class PostgresDecisionSignalRepository(TenantConnectionFactory c
         ("signal_period", "period", signal => signal.Period),
     ];
 
-    internal static async Task EnsureSignalOptionsEnabledAsync(
-        NpgsqlConnection connection,
-        NpgsqlTransaction? transaction,
+    private static async Task EnsureSignalOptionsEnabledAsync(
+        IDbConnection connection,
+        IDbTransaction? transaction,
         int decisionId,
         IEnumerable<DecisionSignalInput> signals,
         CancellationToken ct

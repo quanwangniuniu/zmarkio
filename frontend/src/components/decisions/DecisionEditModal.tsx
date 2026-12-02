@@ -1,6 +1,8 @@
 "use client";
 
-import { useSignalRequests } from '@/store/modules/decisionSignals/useSignalRequests';
+import { useDispatch } from 'react-redux';
+import type { AppDispatch } from '@/store';
+import { listSignals } from '@/store/modules/decisionSignals/requests';
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { scrollToFirstError, validateDecisionDraft } from "@/components/decisions/decisionValidation";
 import Modal from "@/components/ui/Modal";
@@ -63,7 +65,7 @@ const DecisionEditModal = ({
   onClose,
   onSaved,
 }: DecisionEditModalProps) => {
-  const signalRequests = useSignalRequests();
+  const dispatch = useDispatch<AppDispatch>();
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [committing, setCommitting] = useState(false);
@@ -218,7 +220,7 @@ const DecisionEditModal = ({
     setFocusMode(false);
     try {
       // Pull signals first so we can validate them before opening the confirm modal.
-      const signalsResponse = await signalRequests.listSignals(decisionId, projectId);
+      const signalsResponse = await dispatch(listSignals([decisionId, projectId])).unwrap();
       const nextCommitSignals = signalsResponse.items || [];
       setCommitSignals(nextCommitSignals);
 
@@ -259,7 +261,7 @@ const DecisionEditModal = ({
     } finally {
       setSaving(false);
     }
-  }, [buildDraftPayload, decisionId, projectId, signalRequests, syncDraftState, validateLocal]);
+  }, [buildDraftPayload, decisionId, projectId, dispatch, syncDraftState, validateLocal]);
 
   const handleOpenCommitModal = async () => {
     if (!decisionId) return;
@@ -269,7 +271,7 @@ const DecisionEditModal = ({
     setCommitConfirmations({ alternatives: false, risk: false, review: false });
     setLoadingCommitDetails(true);
     try {
-      const response = await signalRequests.listSignals(decisionId, projectId);
+      const response = await dispatch(listSignals([decisionId, projectId])).unwrap();
       setCommitSignals(response.items || []);
     } catch (error) {
       console.warn("Failed to load signals for commit modal:", error);
