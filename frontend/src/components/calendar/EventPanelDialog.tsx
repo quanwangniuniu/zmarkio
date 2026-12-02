@@ -14,6 +14,7 @@ import {
 import toast from "react-hot-toast";
 import { useDispatch, useSelector } from "react-redux";
 import {
+  CalendarAPI,
   extractNavigationMetadata,
   extractUserDescription,
 } from "@/lib/api/calendarApi";
@@ -39,7 +40,12 @@ import {
   type RepeatFormState,
 } from "@/utils/calendar/recurrenceUtils";
 import type { AppDispatch, RootState } from "@/store";
-import { useCalendarRequests } from "@/store/modules/calendar/useCalendarRequests";
+import {
+  createEvent,
+  splitEventSeries,
+  updateEvent,
+  updateEventInstance,
+} from "@/store/modules/calendar/requests";
 import { loadSystemConfig, selectRecurrenceFrequencies } from "@/store/modules/orgCustomization";
 
 type EventPanelDialogProps = {
@@ -121,7 +127,6 @@ export function EventPanelDialog({
     resolveDefaultCalendarId(event?.calendar_id),
   );
   const [confirmCancelMeeting, setConfirmCancelMeeting] = React.useState(false);
-  const calendarRequests = useCalendarRequests();
 
   // Team calendars follow their project's repeat frequency config; personal
   // calendars have no project and keep every frequency.
@@ -198,7 +203,7 @@ export function EventPanelDialog({
     setBookingGuest(null);
     if (!bookingEventId) return;
     let cancelled = false;
-    calendarRequests.listEventAttendees(bookingEventId)
+    CalendarAPI.listEventAttendees(bookingEventId)
       .then((rows) => {
         if (cancelled) return;
         const guest = rows.find(
@@ -212,7 +217,7 @@ export function EventPanelDialog({
     return () => {
       cancelled = true;
     };
-  }, [bookingEventId, calendarRequests]);
+  }, [bookingEventId]);
 
   const canShowMoreOptions =
     mode === "create" || (mode === "edit" && !event?.is_recurring) ||
@@ -478,16 +483,20 @@ export function EventPanelDialog({
       const recurrencePayload = buildRecurrenceWritePayload();
       await onSave({
         action: async () => {
-          await calendarRequests.createEvent({
-            calendar_id: calendarId,
-            title: title.trim(),
-            description: description || "",
-            start_datetime: localStart.toISOString(),
-            end_datetime: localEnd.toISOString(),
-            timezone,
-            is_all_day: false,
-            ...recurrencePayload,
-          });
+          await dispatch(
+            createEvent([
+              {
+                calendar_id: calendarId,
+                title: title.trim(),
+                description: description || "",
+                start_datetime: localStart.toISOString(),
+                end_datetime: localEnd.toISOString(),
+                timezone,
+                is_all_day: false,
+                ...recurrencePayload,
+              },
+            ]),
+          ).unwrap();
         },
       });
     } else if (mode === "edit" && event) {
@@ -507,11 +516,9 @@ export function EventPanelDialog({
         const recurrencePayload = buildRecurrenceWritePayload();
         await onSave({
           action: async () => {
-            await calendarRequests.updateEvent(
-              event.id,
-              { ...fields, ...recurrencePayload },
-              event.etag,
-            );
+            await dispatch(
+              updateEvent([event.id, { ...fields, ...recurrencePayload }, event.etag]),
+            ).unwrap();
           },
         });
         return;
@@ -528,15 +535,13 @@ export function EventPanelDialog({
         await onSave({
           action: async () => {
             if (editScope === "all") {
-              await calendarRequests.updateEvent(event.id, payload, event.etag);
+              await dispatch(updateEvent([event.id, payload, event.etag])).unwrap();
             } else if (editScope === "future") {
-              await calendarRequests.splitEventSeries(event.id, originalStart, payload);
+              await dispatch(splitEventSeries([event.id, originalStart, payload])).unwrap();
             } else {
-              await calendarRequests.updateEventInstance(
-                event.id,
-                originalStart,
-                payload,
-              );
+              await dispatch(
+                updateEventInstance([event.id, originalStart, payload]),
+              ).unwrap();
             }
           },
         });
@@ -545,7 +550,7 @@ export function EventPanelDialog({
 
       await onSave({
         action: async () => {
-          await calendarRequests.updateEvent(event.id, payload, event.etag);
+          await dispatch(updateEvent([event.id, payload, event.etag])).unwrap();
         },
       });
     }

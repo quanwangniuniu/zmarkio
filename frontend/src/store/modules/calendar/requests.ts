@@ -41,7 +41,3 @@ export const splitEventSeries = calendarRequest(
   (...args: Parameters<typeof CalendarAPI.splitEventSeries>) =>
     CalendarAPI.splitEventSeries(...args).then((res) => res.data),
 );
-export const listEventAttendees = calendarRequest(
-  'listEventAttendees',
-  (...args: Parameters<typeof CalendarAPI.listEventAttendees>) => CalendarAPI.listEventAttendees(...args),
-);
