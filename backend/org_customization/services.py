@@ -8,9 +8,17 @@ from rest_framework import serializers
 from campaign.models import Campaign, PerformanceCheckIn, PerformanceSnapshot
 from csm.models import Ticket
 from decision.models import Decision, Review, Signal
+from meetings.models import MeetingTypeDefinition
 from task.models import Task
 
-from .models import OptionConfig, TaskFieldOptionConfig, TaskPriorityConfig, TaskStatusConfig, TaskTypeConfig
+from .models import (
+    MeetingTypeConfig,
+    OptionConfig,
+    TaskFieldOptionConfig,
+    TaskPriorityConfig,
+    TaskStatusConfig,
+    TaskTypeConfig,
+)
 
 OPTION_ATTRIBUTES = ('label', 'color', 'enabled', 'order')
 LIST_ATTRIBUTES = ('label', 'enabled', 'order')
@@ -269,10 +277,37 @@ def save_task_config(project, data):
     )
 
 
+def get_meeting_config(project):
+    rows = _rows_by_key(MeetingTypeConfig, project)
+    meeting_types = []
+    for index, (key, default_label) in enumerate(MeetingTypeDefinition.SYSTEM_TYPES):
+        row = rows.get(key)
+        meeting_types.append({
+            'key': key,
+            'default_label': default_label,
+            'label': row.label if row else None,
+            'enabled': row.enabled if row else True,
+            'order': row.order if row else index,
+        })
+    meeting_types.sort(key=lambda item: item['order'])
+    return {'meeting_types': meeting_types}
+
+
+def is_meeting_type_enabled(project, key):
+    return not _project_rows(MeetingTypeConfig, project).filter(key=key, enabled=False).exists()
+
+
+@transaction.atomic
+def save_meeting_config(project, data):
+    clear_config_cache(project)
+    _save_rows(MeetingTypeConfig, project, data.get('meeting_types', []), ['key'])
+
+
 def get_system_config(project, cached=False):
     if not cached:
         return {
             'task': get_task_config(project),
+            'meeting': get_meeting_config(project),
             **{module: get_option_config(project, module) for module in MODULE_OPTION_FIELDS},
         }
     key = _config_cache_key(project)
@@ -384,6 +419,8 @@ def save_option_config(project, module, items):
 def save_system_config(project, data):
     if 'task' in data:
         save_task_config(project, data['task'])
+    if 'meeting' in data:
+        save_meeting_config(project, data['meeting'])
     for module in MODULE_OPTION_FIELDS:
         if module in data:
             save_option_config(project, module, data[module]['options'])

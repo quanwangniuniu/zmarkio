@@ -44,6 +44,15 @@ class MeetingTypeDefinition(models.Model):
     Project-scoped meeting **type** vocabulary (structured filter dimension: ``slug``).
     """
 
+    # Built-in types offered on create; projects can rename, reorder or disable them.
+    SYSTEM_TYPES = [
+        ("planning", "Planning"),
+        ("client-meeting", "Client Meeting"),
+        ("stand-up", "Stand-up"),
+        ("review-retrospective", "Review & Retrospective"),
+        ("deployment-sync", "Deployment Sync"),
+    ]
+
     project = models.ForeignKey(
         "core.Project",
         on_delete=models.CASCADE,

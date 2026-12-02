@@ -98,6 +98,7 @@ export interface Meeting {
   project: number;
   title: string;
   meeting_type: string;
+  meeting_type_slug?: string;
   objective: string;
   scheduled_date: string | null;
   scheduled_time: string | null;

@@ -5,8 +5,11 @@ import { Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
-import { MeetingsAPI } from '@/lib/api/meetingsApi';
+import { useDispatch } from 'react-redux';
+import type { AppDispatch } from '@/store';
+import { createMeeting } from '@/store/modules/meetings/requests';
 import type { Meeting, MeetingCreateRequest } from '@/types/meeting';
+import { meetingTypeValue, type MeetingTypeChoice } from '@/utils/meetings/meetingTypeChoices';
 import MeetingTypeCombobox from './MeetingTypeCombobox';
 
 interface Props {
@@ -14,6 +17,8 @@ interface Props {
   onOpenChange: (open: boolean) => void;
   projectId: number | string;
   typeSuggestions: string[];
+  /** Built-in types, so a renamed one is still sent with its built-in value. */
+  typeChoices?: MeetingTypeChoice[];
   onCreated?: (meeting: Meeting) => void | Promise<void>;
 }
 
@@ -60,8 +65,10 @@ export default function CreateMeetingDialog({
   onOpenChange,
   projectId,
   typeSuggestions,
+  typeChoices = [],
   onCreated,
 }: Props) {
+  const dispatch = useDispatch<AppDispatch>();
   const [form, setForm] = useState<FormState>(initialForm);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,7 +96,7 @@ export default function CreateMeetingDialog({
     if (!isValid || submitting) return;
     const payload: MeetingCreateRequest = {
       title: form.title.trim(),
-      meeting_type: form.meeting_type.trim(),
+      meeting_type: meetingTypeValue(typeChoices, form.meeting_type.trim()),
       objective: form.objective.trim(),
     };
     const date = form.scheduled_date.trim();
@@ -102,7 +109,7 @@ export default function CreateMeetingDialog({
     setSubmitting(true);
     setError(null);
     try {
-      const meeting = await MeetingsAPI.createMeeting(projectId, payload);
+      const meeting = await dispatch(createMeeting([projectId, payload])).unwrap();
       toast.success('Meeting created');
       if (onCreated) await onCreated(meeting);
       onOpenChange(false);
