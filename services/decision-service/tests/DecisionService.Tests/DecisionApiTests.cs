@@ -25,6 +25,9 @@ public sealed class DecisionApiTests
     private static readonly string CampaignTitle = string.Concat(Enumerable.Repeat(
         "Move spring campaign budget from Meta to TikTok after CPA rose 18% week over week; ", 4));
 
+    private static readonly string CampaignOptionText = string.Concat(Enumerable.Repeat(
+        "Pause the two lowest-ROAS Meta ad sets and move their remaining daily budget to the TikTok spark ads that beat target CPA last week. ", 9));
+
     [Fact]
     public async Task List_requires_authentication()
     {
@@ -208,6 +211,62 @@ public sealed class DecisionApiTests
         client.DefaultRequestHeaders.Add("x-project-id", "12");
 
         var response = await client.PostAsJsonAsync("/api/decisions/drafts", new { title = CampaignTitle[..255] });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Draft_create_rejects_empty_option_text(string text)
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+
+        var response = await client.PostAsJsonAsync("/api/decisions/drafts", new
+        {
+            options = new[] { new { text, isSelected = false, order = 1 } },
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = await response.Content.ReadFromJsonAsync<Dictionary<string, string[]>>();
+        Assert.Equal("Option text cannot be empty.", Assert.Single(errors!["options"]));
+        Assert.Single(errors);
+    }
+
+    [Fact]
+    public async Task Draft_create_rejects_option_text_longer_than_1000()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+
+        var response = await client.PostAsJsonAsync("/api/decisions/drafts", new
+        {
+            options = new[] { new { text = CampaignOptionText[..1001], isSelected = false, order = 1 } },
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = await response.Content.ReadFromJsonAsync<Dictionary<string, string[]>>();
+        Assert.Equal("Option text must be 1000 characters or fewer.", Assert.Single(errors!["options"]));
+        Assert.Single(errors);
+    }
+
+    [Fact]
+    public async Task Draft_create_accepts_option_text_of_1000()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+
+        var response = await client.PostAsJsonAsync("/api/decisions/drafts", new
+        {
+            options = new[] { new { text = CampaignOptionText[..1000], isSelected = false, order = 1 } },
+        });
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
