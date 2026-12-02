@@ -4,8 +4,6 @@ import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import type { MeetingListQueryParams } from '@/types/meeting';
-import { isMeetingFilterVisible } from '@/lib/meetings/meetingsConfig';
-import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
 
 export interface AdvancedFilterState {
   date_from: string;
@@ -102,7 +100,6 @@ export default function AdvancedFilterDialog({
   value,
   onApply,
 }: Props) {
-  useOptionConfigVersion();
   const [draft, setDraft] = useState<AdvancedFilterState>(value);
 
   useEffect(() => {
@@ -147,67 +144,57 @@ export default function AdvancedFilterDialog({
 
           <div className="space-y-5 px-5 pb-5 pt-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {isMeetingFilterVisible('date_from') && (
-                <div>
-                  <label
-                    htmlFor="filter-date-from"
-                    className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-gray-500"
-                  >
-                    Scheduled from
-                  </label>
-                  <input
-                    id="filter-date-from"
-                    type="date"
-                    value={draft.date_from}
-                    onChange={(e) => setDraft({ ...draft, date_from: e.target.value })}
-                    className="w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 outline-none transition focus:border-[#3CCED7] focus:ring-2 focus:ring-[#3CCED7]/30"
-                  />
-                </div>
-              )}
-              {isMeetingFilterVisible('date_to') && (
-                <div>
-                  <label
-                    htmlFor="filter-date-to"
-                    className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-gray-500"
-                  >
-                    Scheduled to
-                  </label>
-                  <input
-                    id="filter-date-to"
-                    type="date"
-                    value={draft.date_to}
-                    onChange={(e) => setDraft({ ...draft, date_to: e.target.value })}
-                    className="w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 outline-none transition focus:border-[#3CCED7] focus:ring-2 focus:ring-[#3CCED7]/30"
-                  />
-                </div>
-              )}
+              <div>
+                <label
+                  htmlFor="filter-date-from"
+                  className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-gray-500"
+                >
+                  Scheduled from
+                </label>
+                <input
+                  id="filter-date-from"
+                  type="date"
+                  value={draft.date_from}
+                  onChange={(e) => setDraft({ ...draft, date_from: e.target.value })}
+                  className="w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 outline-none transition focus:border-[#3CCED7] focus:ring-2 focus:ring-[#3CCED7]/30"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="filter-date-to"
+                  className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-gray-500"
+                >
+                  Scheduled to
+                </label>
+                <input
+                  id="filter-date-to"
+                  type="date"
+                  value={draft.date_to}
+                  onChange={(e) => setDraft({ ...draft, date_to: e.target.value })}
+                  className="w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 outline-none transition focus:border-[#3CCED7] focus:ring-2 focus:ring-[#3CCED7]/30"
+                />
+              </div>
             </div>
             {draft.date_from && draft.date_to && draft.date_from > draft.date_to && (
               <p className="text-xs text-rose-600">End date must be on or after start date.</p>
             )}
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {isMeetingFilterVisible('has_generated_decisions') && (
-                <TriState
-                  label="Has generated decisions"
-                  value={draft.has_generated_decisions}
-                  onChange={(v) => setDraft({ ...draft, has_generated_decisions: v })}
-                />
-              )}
-              {isMeetingFilterVisible('has_generated_tasks') && (
-                <TriState
-                  label="Has generated tasks"
-                  value={draft.has_generated_tasks}
-                  onChange={(v) => setDraft({ ...draft, has_generated_tasks: v })}
-                />
-              )}
-              {isMeetingFilterVisible('is_archived') && (
-                <TriState
-                  label="Archived"
-                  value={draft.is_archived}
-                  onChange={(v) => setDraft({ ...draft, is_archived: v })}
-                />
-              )}
+              <TriState
+                label="Has generated decisions"
+                value={draft.has_generated_decisions}
+                onChange={(v) => setDraft({ ...draft, has_generated_decisions: v })}
+              />
+              <TriState
+                label="Has generated tasks"
+                value={draft.has_generated_tasks}
+                onChange={(v) => setDraft({ ...draft, has_generated_tasks: v })}
+              />
+              <TriState
+                label="Archived"
+                value={draft.is_archived}
+                onChange={(v) => setDraft({ ...draft, is_archived: v })}
+              />
             </div>
 
             <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">

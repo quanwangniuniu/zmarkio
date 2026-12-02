@@ -29,8 +29,6 @@ import AgendaSection from '@/components/meetings/detail/AgendaSection';
 import ActionItemsSection from '@/components/meetings/detail/ActionItemsSection';
 import ContextualKnowledgeSection from '@/components/meetings/detail/ContextualKnowledgeSection';
 import RelatedArtifactsSection from '@/components/meetings/detail/RelatedArtifactsSection';
-import { isKnowledgeNavEnabled } from '@/lib/meetings/meetingsConfig';
-import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
 
 interface Member {
   id: number;
@@ -75,7 +73,6 @@ export default function MeetingDetailPage() {
   const params = useParams<{ meetingId: string }>();
   const { projectId } = useActiveProjectForFlatRoute();
   const meetingId = String(params.meetingId);
-  useOptionConfigVersion();
 
   const [meeting, setMeeting] = useState<Meeting | null>(null);
   const [availableTransitions, setAvailableTransitions] = useState<string[]>([]);
@@ -289,17 +286,15 @@ export default function MeetingDetailPage() {
                   onTaskCreated={() => bumpRefresh()}
                 />
 
-                {isKnowledgeNavEnabled() && (
-                  <ContextualKnowledgeSection
-                    projectId={projectId}
-                    meetingId={meeting.id}
-                    meetingTitle={meeting.title}
-                    generatedDecisions={meeting.generated_decisions || []}
-                    generatedTasks={meeting.generated_tasks || []}
-                    readOnly={readOnly}
-                    onMutated={bumpRefresh}
-                  />
-                )}
+                <ContextualKnowledgeSection
+                  projectId={projectId}
+                  meetingId={meeting.id}
+                  meetingTitle={meeting.title}
+                  generatedDecisions={meeting.generated_decisions || []}
+                  generatedTasks={meeting.generated_tasks || []}
+                  readOnly={readOnly}
+                  onMutated={bumpRefresh}
+                />
 
                 <RelatedArtifactsSection
                   projectId={projectId}
