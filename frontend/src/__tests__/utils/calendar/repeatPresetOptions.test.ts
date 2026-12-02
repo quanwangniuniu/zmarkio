@@ -1,4 +1,4 @@
-import { repeatPresetOptions } from "@/components/calendar/recurrenceUtils";
+import { repeatPresetOptions } from "@/utils/calendar/recurrenceUtils";
 
 const frequency = (key: string, default_label: string, overrides = {}) => ({
   key, default_label, label: null, enabled: true, order: 0, ...overrides,
