@@ -95,6 +95,52 @@ public sealed class DecisionApiTests
         Assert.NotEqual("text/csv", response.Content.Headers.ContentType?.MediaType);
     }
     [Fact]
+    public async Task In_memory_export_includes_review_count_and_latest_quality()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+
+        var repository = factory.Services.GetRequiredService<IDecisionRepository>();
+        var draft = await repository.CreateAsync(
+            12, 42,
+            new CreateDecisionDraftRequest(
+                "Review export test", null, null, null, null, null,
+                false, null, null, null, []),
+            CancellationToken.None);
+
+        var committed = await repository.TransitionAsync(
+            draft.Slug, 42, DecisionTransitionAction.Commit, CancellationToken.None);
+        Assert.NotNull(committed);
+        Assert.Equal(DecisionStatus.COMMITTED, committed.Status);
+
+        using var firstReview = await client.PostAsJsonAsync(
+            $"/api/decisions/{draft.Slug}/reviews",
+            new DecisionReviewInput("Initial result", "First review", "ACCEPTABLE"));
+        Assert.Equal(HttpStatusCode.Created, firstReview.StatusCode);
+
+        using var secondReview = await client.PostAsJsonAsync(
+            $"/api/decisions/{draft.Slug}/reviews",
+            new DecisionReviewInput("Improved result", "Follow-up review", "EXCELLENT"));
+        Assert.Equal(HttpStatusCode.Created, secondReview.StatusCode);
+
+        using var export = await client.GetAsync("/api/decisions/export?project_id=12");
+        Assert.Equal(HttpStatusCode.OK, export.StatusCode);
+
+        var csv = await export.Content.ReadAsStringAsync();
+        using var input = new StringReader(csv.TrimStart('\uFEFF'));
+        using var parser = new Microsoft.VisualBasic.FileIO.TextFieldParser(input);
+        parser.SetDelimiters(",");
+        parser.HasFieldsEnclosedInQuotes = true;
+
+        var headers = parser.ReadFields()!;
+        var row = parser.ReadFields()!;
+
+        Assert.Equal("2", row[Array.IndexOf(headers, "review_count")]);
+        Assert.Equal("EXCELLENT", row[Array.IndexOf(headers, "latest_review_quality")]);
+    }
+    [Fact]
     public async Task List_requires_authentication()
     {
         await using var factory = new DecisionApiFactory(authenticated: false);

@@ -34,7 +34,10 @@ public sealed class MigratedDatabase : IAsyncLifetime
         await using (var command = DataSource.CreateCommand($"""
             CREATE TABLE core_customuser (
                 id bigint PRIMARY KEY, is_active boolean NOT NULL DEFAULT true,
-                is_superuser boolean NOT NULL DEFAULT false);
+                is_superuser boolean NOT NULL DEFAULT false,
+                first_name varchar(150) NOT NULL DEFAULT '',
+                last_name varchar(150) NOT NULL DEFAULT '',
+                username varchar(150) NOT NULL DEFAULT '' );
             CREATE TABLE core_project (
                 id bigint PRIMARY KEY, name varchar NOT NULL, description text, objectives jsonb, project_type jsonb,
                 organization_id bigint NOT NULL, is_deleted boolean NOT NULL DEFAULT false);
@@ -49,7 +52,9 @@ public sealed class MigratedDatabase : IAsyncLifetime
             CREATE TABLE meetings_meeting (
                 id bigint PRIMARY KEY, title varchar NOT NULL, slug varchar, project_id bigint, type_definition_id bigint,
                 scheduled_date date, is_deleted boolean NOT NULL DEFAULT false, is_archived boolean NOT NULL DEFAULT false);
-            INSERT INTO core_customuser (id, is_superuser) VALUES ({UserId}, false), ({SuperuserId}, true);
+            INSERT INTO core_customuser (id, is_superuser, first_name, last_name, username)VALUES
+            ({UserId}, false, 'Alex', 'Morgan', 'alex-morgan'),
+            ({SuperuserId}, true, '', '', 'qa-approver');
             INSERT INTO core_project (id, name, organization_id) VALUES ({ProjectId}, 'Launch', 1), ({OtherProjectId}, 'Retention', 1), ({ConfiguredProjectId}, 'Configured', 1);
             INSERT INTO core_projectmember (user_id, project_id)
             VALUES ({UserId}, {ProjectId}), ({UserId}, {OtherProjectId}), ({UserId}, {ConfiguredProjectId});
@@ -333,10 +338,15 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
 
         WITH decision AS (
             INSERT INTO decisions (
-                created_at, updated_at, project_id, project_seq, title, status
+                created_at, updated_at, project_id, project_seq, title, status,
+                author_id, committed_by_id, approved_by_id
             )
-            VALUES (now(), now(), {projectId}, 1, 'Review sample', 'REVIEWED')
-            RETURNING id
+        VALUES (
+            now(), now(), {projectId}, 1, 'Review sample', 'REVIEWED',
+            {UserId}, {UserId},
+            (SELECT id FROM public.core_customuser WHERE username = 'qa-approver')
+            )
+        RETURNING id
         )
         INSERT INTO decision_reviews (
             created_at, updated_at, decision_id, outcome_text, reflection_text,
@@ -360,6 +370,9 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
         }
 
         var exported = Assert.Single(rows);
+        Assert.Equal("Alex Morgan", exported.Author);
+        Assert.Equal("Alex Morgan", exported.CommittedBy);
+        Assert.Equal("qa-approver", exported.ApprovedBy);
         Assert.Equal(2L, exported.ReviewCount);
         Assert.Equal("EXCELLENT", exported.LatestReviewQuality);
     }

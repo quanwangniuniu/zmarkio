@@ -2,33 +2,13 @@ using System.Text.Json;
 using DecisionService.Decisions.Relationships;
 using Npgsql;
 using NpgsqlTypes;
-using System.Data;
-using System.Runtime.CompilerServices;
+using static DecisionService.Decisions.DecisionRowMapping;
 
 namespace DecisionService.Decisions;
 
 public sealed class PostgresDecisionRepository(
     TenantConnectionFactory connections, DecisionRelationshipService relationships) : IDecisionRepository
 {
-    private const string SelectedOptionJoinSql = """
-    LEFT JOIN LATERAL (
-        SELECT o.text
-        FROM decision_options o
-        WHERE o.decision_id = d.id AND o.is_selected = true AND o.is_deleted = false
-        ORDER BY o."order", o.created_at
-        LIMIT 1
-    ) selected_option ON true
-    """;
-
-    private const string DecisionFiltersAndOrderSql = """
-    WHERE d.is_deleted = false
-      AND (@project_id IS NULL OR d.project_id = @project_id)
-      AND (@status IS NULL OR d.status = @status)
-      AND (@risk_level IS NULL OR d.risk_level = @risk_level)
-      AND (@committed_from IS NULL OR d.committed_at >= @committed_from)
-      AND (@committed_to IS NULL OR d.committed_at < @committed_to)
-    ORDER BY d.updated_at DESC, d.id DESC
-    """;
     public async Task<DecisionListResponse> ListAsync(int? projectId, DecisionFilters filters, int pageSize, int pageToken, CancellationToken ct)
     {
         await using var session = await connections.OpenAsync(ct);
@@ -58,12 +38,12 @@ public sealed class PostgresDecisionRepository(
                 ) AS has_reviews
             FROM decisions d
             LEFT JOIN core_project p ON p.id = d.project_id
-            {SelectedOptionJoinSql}
-            {DecisionFiltersAndOrderSql}
+            {DecisionListAndExportSql.SelectedOptionJoinSql}
+            {DecisionListAndExportSql.DecisionFiltersAndOrderSql}
             OFFSET @offset
             LIMIT @limit
             """;
-        BindDecisionFilters(command, projectId, filters);
+        DecisionListAndExportSql.BindDecisionFilters(command, projectId, filters);
         command.Parameters.AddWithValue("offset", pageToken);
         command.Parameters.AddWithValue("limit", pageSize + 1);
 
@@ -100,80 +80,11 @@ public sealed class PostgresDecisionRepository(
             hasMore ? (pageToken + pageSize).ToString() : null
         );
     }
-    private static void BindDecisionFilters(
-        NpgsqlCommand command,
-        int? projectId,
-        DecisionFilters filters)
-    {
-        AddNullableInteger(command, "project_id", projectId);
-        AddNullableText(command, "status", filters.Status?.ToString());
-        AddNullableText(command, "risk_level", filters.RiskLevel?.ToString());
-        AddNullableTimestamp(command, "committed_from", filters.CommittedFrom?.ToUniversalTime());
-        AddNullableTimestamp(command, "committed_to", filters.CommittedTo?.ToUniversalTime());
-
-    }
-    public async IAsyncEnumerable<DecisionExportRow> ExportAsync(
+    public IAsyncEnumerable<DecisionExportRow> ExportAsync(
     int projectId,
     DecisionFilters filters,
-    [EnumeratorCancellation] CancellationToken ct)
-    {
-        await using var session = await connections.OpenAsync(ct);
-        using var command = session.Connection.CreateCommand();
-        command.Transaction = session.Transaction;
-        command.CommandText = $"""
-        SELECT
-            d.project_seq,
-            d.title,
-            d.status,
-            d.risk_level,
-            d.confidence,
-            d.topic,
-            selected_option.text AS selected_option_text,
-            d.author_id,
-            d.committed_by_id,
-            d.committed_at,
-            d.approved_by_id,
-            d.approved_at,
-            (
-                SELECT COUNT(*)
-                FROM decision_reviews r
-                WHERE r.decision_id = d.id AND r.is_deleted = false
-            ) AS review_count,
-            (
-                SELECT COALESCE(r.quality, 'ACCEPTABLE')
-                FROM decision_reviews r
-                WHERE r.decision_id = d.id AND r.is_deleted = false
-                ORDER BY r.reviewed_at DESC, r.id DESC
-                LIMIT 1
-            ) AS latest_review_quality
-        FROM decisions d
-        {SelectedOptionJoinSql}
-        {DecisionFiltersAndOrderSql}
-        """;
-
-        BindDecisionFilters(command, projectId, filters);
-
-        await using var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct);
-        while (await reader.ReadAsync(ct))
-        {
-            yield return new DecisionExportRow(
-                reader.GetInt32(reader.GetOrdinal("project_seq")),
-                GetNullableString(reader, "title"),
-                ParseStatus(reader.GetString(reader.GetOrdinal("status"))),
-                ParseRisk(GetNullableString(reader, "risk_level")),
-                GetNullableInt32(reader, "confidence"),
-                NormalizeTopic(GetNullableString(reader, "topic")),
-                GetNullableString(reader, "selected_option_text"),
-                GetNullableInt32(reader, "author_id"),
-                GetNullableInt32(reader, "committed_by_id"),
-                GetDateTimeOffset(reader, "committed_at"),
-                GetNullableInt32(reader, "approved_by_id"),
-                GetDateTimeOffset(reader, "approved_at"),
-                reader.GetInt64(reader.GetOrdinal("review_count")),
-                GetNullableString(reader, "latest_review_quality")
-            );
-        }
-    }
+    CancellationToken ct)
+    => PostgresDecisionExportRepository.ExportAsync(connections, projectId, filters, ct);
     public async Task<DecisionDetailDto?> GetAsync(string lookup, CancellationToken ct)
     {
         await using var session = await connections.OpenAsync(ct);
@@ -1694,19 +1605,6 @@ public sealed class PostgresDecisionRepository(
     {
         command.Parameters.AddWithValue(name, NpgsqlDbType.TimestampTz, value.HasValue ? value.Value : DBNull.Value);
     }
-
-    private static string? GetNullableString(NpgsqlDataReader reader, string column)
-    {
-        var ordinal = reader.GetOrdinal(column);
-        return reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
-    }
-
-    private static int? GetNullableInt32(NpgsqlDataReader reader, string column)
-    {
-        var ordinal = reader.GetOrdinal(column);
-        return reader.IsDBNull(ordinal) ? null : reader.GetInt32(ordinal);
-    }
-
     private static decimal? GetNullableDecimal(NpgsqlDataReader reader, string column)
     {
         var ordinal = reader.GetOrdinal(column);
@@ -1735,30 +1633,6 @@ public sealed class PostgresDecisionRepository(
             _ => null,
         };
     }
-
-    private static DateTimeOffset? GetDateTimeOffset(NpgsqlDataReader reader, string column)
-    {
-        var ordinal = reader.GetOrdinal(column);
-        return reader.IsDBNull(ordinal) ? null : reader.GetFieldValue<DateTimeOffset>(ordinal);
-    }
-
-    private static DecisionStatus ParseStatus(string value)
-    {
-        return Enum.TryParse<DecisionStatus>(value, ignoreCase: true, out var status)
-            ? status
-            : DecisionStatus.DRAFT;
-    }
-
-    private static DecisionRiskLevel? ParseRisk(string? value)
-    {
-        return Enum.TryParse<DecisionRiskLevel>(value, ignoreCase: true, out var risk) ? risk : null;
-    }
-
-    private static string NormalizeTopic(string? topic)
-    {
-        return string.IsNullOrWhiteSpace(topic) ? "other" : topic.Trim().ToLowerInvariant();
-    }
-
     private static string TopicLabel(string topic)
     {
         return topic == "other" ? "Other" : string.Join(" ", topic.Split('_', '-').Select(ToTitleCase));

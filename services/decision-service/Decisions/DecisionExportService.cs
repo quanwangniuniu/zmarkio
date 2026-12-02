@@ -50,10 +50,10 @@ public sealed class DecisionExportService(IDecisionRepository repository)
             row.Confidence?.ToString(culture),
             Escape(row.Topic),
             Escape(row.SelectedOptionText),
-            row.AuthorId?.ToString(culture),
-            row.CommittedById?.ToString(culture),
+            Escape(row.Author),
+            Escape(row.CommittedBy),
             row.CommittedAt?.ToString("O", culture),
-            row.ApprovedById?.ToString(culture),
+            Escape(row.ApprovedBy),
             row.ApprovedAt?.ToString("O", culture),
             row.ReviewCount.ToString(culture),
             Escape(row.LatestReviewQuality)

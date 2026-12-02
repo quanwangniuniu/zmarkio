@@ -55,10 +55,10 @@ public sealed record DecisionExportRow(
     int? Confidence,
     string Topic,
     string? SelectedOptionText,
-    int? AuthorId,
-    int? CommittedById,
+    string? Author,
+    string? CommittedBy,
     DateTimeOffset? CommittedAt,
-    int? ApprovedById,
+    string? ApprovedBy,
     DateTimeOffset? ApprovedAt,
     long ReviewCount,
     string? LatestReviewQuality
