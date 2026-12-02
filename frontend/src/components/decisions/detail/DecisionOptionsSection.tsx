@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Plus, Trash2 } from 'lucide-react';
 import type { DecisionOptionDraft } from '@/types/decision';
+import { useAutoResizeTextarea } from '@/hooks/useAutoResizeTextarea';
 
 interface Props {
   value: DecisionOptionDraft[];
@@ -125,13 +126,14 @@ export default function DecisionOptionsSection({
                 </span>
               )}
               {editable ? (
-                <textarea
+                <OptionTextarea
                   value={opt.text ?? ''}
                   onChange={(e) => updateText(i, e.target.value)}
                   onBlur={() => commitText(i)}
+                  maxLength={1000}
                   rows={1}
                   placeholder={`Option ${i + 1}`}
-                  className="min-h-[32px] w-full resize-none rounded-md border border-gray-200 bg-white px-2.5 py-1.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none transition focus:border-[#3CCED7] focus:ring-2 focus:ring-[#3CCED7]/30"
+                  className="min-h-[32px] max-h-40 w-full resize-none overflow-y-auto rounded-md border border-gray-200 bg-white px-2.5 py-1.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none transition focus:border-[#3CCED7] focus:ring-2 focus:ring-[#3CCED7]/30"
                 />
               ) : (
                 <span className="min-h-[32px] flex-1 break-words whitespace-pre-wrap py-1 text-sm text-gray-900">
@@ -166,4 +168,9 @@ export default function DecisionOptionsSection({
       )}
     </section>
   );
+}
+// A hook per row: hooks can't be called inside the options map.
+function OptionTextarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string }) {
+  const { textareaRef } = useAutoResizeTextarea(props.value);
+  return <textarea ref={textareaRef} {...props} />;
 }
