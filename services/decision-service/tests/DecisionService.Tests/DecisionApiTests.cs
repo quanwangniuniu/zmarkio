@@ -375,6 +375,91 @@ public sealed class DecisionApiTests
         var decision = await response.Content.ReadFromJsonAsync<DecisionDetailDto>(JsonOptions);
         Assert.Equal("budget_shift", decision!.Topic);
     }
+
+    [Fact]
+    public async Task Draft_patch_rejects_confidence_outside_1_to_5()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+        var slug = await CreateDraftSlugAsync(client);
+
+        var response = await client.PatchAsJsonAsync($"/api/decisions/drafts/{slug}", new { confidenceScore = 6 });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = await response.Content.ReadFromJsonAsync<Dictionary<string, string[]>>();
+        Assert.Equal("Confidence must be between 1 and 5.", Assert.Single(errors!["confidenceScore"]));
+        Assert.Single(errors);
+    }
+
+    [Fact]
+    public async Task Draft_patch_rejects_title_longer_than_255()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+        var slug = await CreateDraftSlugAsync(client);
+
+        var response = await client.PatchAsJsonAsync($"/api/decisions/drafts/{slug}", new { title = CampaignTitle[..256] });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = await response.Content.ReadFromJsonAsync<Dictionary<string, string[]>>();
+        Assert.Equal("Title must be 255 characters or fewer.", Assert.Single(errors!["title"]));
+        Assert.Single(errors);
+    }
+
+    [Fact]
+    public async Task Draft_patch_rejects_empty_option_text()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+        var slug = await CreateDraftSlugAsync(client);
+
+        var response = await client.PatchAsJsonAsync($"/api/decisions/drafts/{slug}", new
+        {
+            options = new[] { new { text = "   ", isSelected = false, order = 1 } },
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = await response.Content.ReadFromJsonAsync<Dictionary<string, string[]>>();
+        Assert.Equal("Option text cannot be empty.", Assert.Single(errors!["options"]));
+        Assert.Single(errors);
+    }
+
+    [Fact]
+    public async Task Draft_patch_rejects_topic_with_invalid_characters()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+        var slug = await CreateDraftSlugAsync(client);
+
+        var response = await client.PatchAsJsonAsync($"/api/decisions/drafts/{slug}", new { topic = "budget shift" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = await response.Content.ReadFromJsonAsync<Dictionary<string, string[]>>();
+        Assert.Equal("Topic can only contain lowercase letters, numbers, hyphens and underscores.", Assert.Single(errors!["topic"]));
+        Assert.Single(errors);
+    }
+
+    [Fact]
+    public async Task Draft_patch_skips_validation_for_omitted_fields()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+        var slug = await CreateDraftSlugAsync(client);
+
+        var response = await client.PatchAsJsonAsync($"/api/decisions/drafts/{slug}", new { reasoning = "CPA on Meta rose 18% week over week." });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
     [Fact]
     public async Task In_memory_connections_route_shares_the_decision_repository_instance()
     {
@@ -432,6 +517,12 @@ public sealed class DecisionApiTests
         Assert.Equal("Updated", (await repository.GetAsync(draft.Slug, CancellationToken.None))!.Title);
     }
 
+    private static async Task<string> CreateDraftSlugAsync(HttpClient client)
+    {
+        var created = await client.PostAsJsonAsync("/api/decisions/drafts", new { title = "Shift spring budget to TikTok" });
+        var decision = await created.Content.ReadFromJsonAsync<DecisionDetailDto>(JsonOptions);
+        return decision!.Slug;
+    }
     private sealed class DecisionApiFactory(bool authenticated) : WebApplicationFactory<Program>
     {
         protected override IHost CreateHost(IHostBuilder builder)

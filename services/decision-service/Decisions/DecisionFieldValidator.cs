@@ -19,6 +19,14 @@ internal static class DecisionFieldValidator
         ValidateTopic(request.Topic);
     }
 
+    public static void Validate(UpdateDecisionDraftRequest request)
+    {
+        ValidateConfidence(request.ConfidenceScore);
+        ValidateTitle(request.Title);
+        ValidateOptions(request.Options);
+        ValidateTopic(request.Topic);
+    }
+
     private static void ValidateConfidence(int? confidence)
     {
         if (confidence is < MinConfidence or > MaxConfidence)

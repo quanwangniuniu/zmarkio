@@ -72,6 +72,7 @@ public sealed class DecisionDraftsController(IDecisionRepository repository, IDe
 
         try
         {
+            DecisionFieldValidator.Validate(request);
             var decision = await repository.UpdateDraftAsync(lookup, access.UserId, request, cancellationToken);
             return decision is null ? BadRequest(new { detail = "Draft decision cannot be updated." }) : Ok(decision);
         }
