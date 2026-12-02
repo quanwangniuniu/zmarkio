@@ -272,6 +272,49 @@ public sealed class DecisionApiTests
     }
 
     [Fact]
+    public async Task Draft_create_rejects_duplicate_option_order()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+
+        var response = await client.PostAsJsonAsync("/api/decisions/drafts", new
+        {
+            options = new[]
+            {
+                new { text = "Shift 20% of Meta budget to TikTok", isSelected = false, order = 1 },
+                new { text = "Keep the current Meta and TikTok split", isSelected = false, order = 1 },
+            },
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = await response.Content.ReadFromJsonAsync<Dictionary<string, string[]>>();
+        Assert.Equal("Option order must be unique.", Assert.Single(errors!["options"]));
+        Assert.Single(errors);
+    }
+
+    [Fact]
+    public async Task Draft_create_accepts_distinct_option_orders()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+
+        var response = await client.PostAsJsonAsync("/api/decisions/drafts", new
+        {
+            options = new[]
+            {
+                new { text = "Shift 20% of Meta budget to TikTok", isSelected = false, order = 1 },
+                new { text = "Keep the current Meta and TikTok split", isSelected = false, order = 2 },
+            },
+        });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
+    [Fact]
     public async Task In_memory_connections_route_shares_the_decision_repository_instance()
     {
         await using var factory = new DecisionApiFactory(authenticated: true);

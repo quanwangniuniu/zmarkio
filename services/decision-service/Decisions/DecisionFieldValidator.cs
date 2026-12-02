@@ -39,6 +39,7 @@ internal static class DecisionFieldValidator
             return;
         }
 
+        var seenOrders = new HashSet<int>();
         foreach (var option in options)
         {
             if (string.IsNullOrWhiteSpace(option.Text))
@@ -49,6 +50,10 @@ internal static class DecisionFieldValidator
             {
                 throw new DecisionValidationException("options",
                     $"Option text must be {MaxOptionTextLength} characters or fewer.");
+            }
+            if (!seenOrders.Add(option.Order))
+            {
+                throw new DecisionValidationException("options", "Option order must be unique.");
             }
         }
     }
