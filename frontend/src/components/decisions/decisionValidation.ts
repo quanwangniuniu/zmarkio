@@ -61,3 +61,5 @@ export function validateDecisionDraft(
 export function isOptionTextBlank(text: string | null | undefined): boolean {
   return (text ?? '').trim().length === 0;
 }
+
+export const OPTION_EMPTY_MESSAGE = 'Enter text, or remove this option.';

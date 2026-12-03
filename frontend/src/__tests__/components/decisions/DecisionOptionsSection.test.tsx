@@ -128,3 +128,78 @@ describe('DecisionOptionsSection blank option text', () => {
     ]);
   });
 });
+
+describe('DecisionOptionsSection in-progress edits', () => {
+  it('keeps text being typed when an earlier save comes back', async () => {
+    let finishSave: () => void = () => {};
+    function SlowHarness() {
+      const [value, setValue] = useState(twoOptions());
+      return (
+        <DecisionOptionsSection
+          value={value}
+          editable
+          onSave={(next) =>
+            new Promise<void>((resolve) => {
+              finishSave = () => {
+                setValue(next.map(({ text, isSelected, order }) => ({ id: nextId++, text, isSelected, order })));
+                resolve();
+              };
+            })
+          }
+        />
+      );
+    }
+    render(<SlowHarness />);
+
+    fireEvent.change(fields()[0], { target: { value: 'A2' } });
+    fireEvent.blur(fields()[0]);
+    fireEvent.change(fields()[1], { target: { value: 'B typing' } });
+    await act(async () => {
+      finishSave();
+    });
+
+    expect(fields().map((f) => f.value)).toEqual(['A2', 'B typing']);
+  });
+
+  it('keeps a new blank row when another option is selected', async () => {
+    const onSave = jest.fn();
+    render(<Harness initial={twoOptions()} onSave={onSave} />);
+
+    fireEvent.click(screen.getByText('Add option'));
+    await act(async () => {
+      fireEvent.click(screen.getAllByLabelText('Mark as selected')[0]);
+    });
+
+    expect(fields()).toHaveLength(3);
+  });
+
+  it('shows an error on a blank row after it loses focus', async () => {
+    render(<Harness initial={twoOptions()} onSave={jest.fn()} />);
+
+    fireEvent.click(screen.getByText('Add option'));
+    await act(async () => {
+      fireEvent.blur(fields()[2]);
+    });
+
+    expect(screen.getByText('Enter text, or remove this option.')).toBeTruthy();
+    expect(fields()[2].getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('resets the list when the options change from outside', async () => {
+    function OutsideHarness() {
+      const [value, setValue] = useState(twoOptions());
+      return (
+        <>
+          <button onClick={() => setValue([{ id: 9, text: 'X', isSelected: true, order: 0 }])}>Reload</button>
+          <DecisionOptionsSection value={value} editable onSave={jest.fn()} />
+        </>
+      );
+    }
+    render(<OutsideHarness />);
+
+    fireEvent.click(screen.getByText('Add option'));
+    fireEvent.click(screen.getByText('Reload'));
+
+    expect(fields().map((f) => f.value)).toEqual(['X']);
+  });
+});
