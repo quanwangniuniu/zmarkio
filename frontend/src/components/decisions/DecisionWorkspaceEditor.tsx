@@ -6,12 +6,14 @@ interface DecisionWorkspaceEditorProps {
   contextSummary: string;
   reasoning: string;
   riskLevel: DecisionRiskLevel | '';
-  confidenceScore: number;
+  confidenceScore: number | null;
   options: DecisionOptionDraft[];
   errors: Record<string, string | undefined>;
   onChange: (field: string, value: any) => void;
   onOptionsChange: (nextOptions: DecisionOptionDraft[]) => void;
   focusMode?: boolean;
+  reasoningEditable?: boolean;
+  clearable?: boolean;
 }
 
 const riskOptions: DecisionRiskLevel[] = ['LOW', 'MEDIUM', 'HIGH'];
@@ -28,6 +30,8 @@ const DecisionWorkspaceEditor = ({
   onChange,
   onOptionsChange,
   focusMode = false,
+  reasoningEditable = true,
+  clearable = true,
 }: DecisionWorkspaceEditorProps) => {
   const handleOptionTextChange = (index: number, value: string) => {
     const next = options.map((option, idx) =>
@@ -171,6 +175,7 @@ const DecisionWorkspaceEditor = ({
         </div>
         <textarea
           value={reasoning}
+          disabled={!reasoningEditable}
           onChange={(event) => onChange('reasoning', event.target.value)}
           placeholder="Explain why the selected option is the right call."
           className="min-h-[140px] w-full rounded-lg border border-gray-200 bg-white px-4 py-3 text-sm text-gray-900 shadow-sm focus:border-[#3CCED7] focus:outline-none"
@@ -191,6 +196,13 @@ const DecisionWorkspaceEditor = ({
           <div className="grid gap-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-gray-900">Risk Level</h3>
+              {clearable && (
+                <button type="button" aria-label="Clear risk level" disabled={riskLevel === ''}
+                  onClick={() => onChange('riskLevel', '')}
+                  className="text-xs font-semibold text-gray-500 hover:text-gray-700 disabled:opacity-40">
+                  Clear
+                </button>
+              )}
               {errors.riskLevel ? (
                 <span className="text-xs font-medium text-red-500">
                   {errors.riskLevel}
@@ -250,6 +262,13 @@ const DecisionWorkspaceEditor = ({
           <div className="grid gap-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-gray-900">Confidence</h3>
+              {clearable && (
+                <button type="button" aria-label="Clear confidence" disabled={confidenceScore == null}
+                  onClick={() => onChange('confidenceScore', null)}
+                  className="text-xs font-semibold text-gray-500 hover:text-gray-700 disabled:opacity-40">
+                  Clear
+                </button>
+              )}
               {errors.confidenceScore ? (
                 <span className="text-xs font-medium text-red-500">
                   {errors.confidenceScore}
@@ -259,17 +278,17 @@ const DecisionWorkspaceEditor = ({
             <div className="flex items-center gap-3">
               <button
                 type="button"
-                onClick={() => onChange('confidenceScore', Math.max(1, confidenceScore - 1))}
+                onClick={() => onChange('confidenceScore', Math.max(1, (confidenceScore ?? 2) - 1))}
                 className="h-8 w-8 rounded-md border border-gray-200 text-lg font-semibold text-gray-600 hover:border-gray-300"
               >
                 -
               </button>
               <span className="min-w-[32px] text-center text-sm font-semibold text-gray-700">
-                {confidenceScore}
+                {confidenceScore ?? '—'}
               </span>
               <button
                 type="button"
-                onClick={() => onChange('confidenceScore', Math.min(5, confidenceScore + 1))}
+                onClick={() => onChange('confidenceScore', Math.min(5, (confidenceScore ?? 0) + 1))}
                 className="h-8 w-8 rounded-md border border-gray-200 text-lg font-semibold text-gray-600 hover:border-gray-300"
               >
                 +

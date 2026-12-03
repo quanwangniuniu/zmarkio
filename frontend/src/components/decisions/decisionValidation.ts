@@ -35,7 +35,7 @@ export interface DecisionDraftFields {
   contextSummary: string;
   reasoning: string;
   riskLevel: DecisionRiskLevel | null;
-  confidenceScore: number;
+  confidenceScore: number | null;
   options: DecisionOptionDraft[];
 }
 
@@ -53,7 +53,7 @@ export function validateDecisionDraft(
   const selectedCount = fields.options.filter((o) => o.isSelected).length;
   if (selectedCount !== 1) errors.selectedOption = 'Select exactly one option.';
   if (!fields.riskLevel) errors.riskLevel = 'Risk level is required.';
-  if (!(fields.confidenceScore >= 1 && fields.confidenceScore <= 5))
+  if (fields.confidenceScore == null || !(fields.confidenceScore >= 1 && fields.confidenceScore <= 5))
     errors.confidenceScore = 'Confidence must be between 1 and 5.';
   return errors;
 }

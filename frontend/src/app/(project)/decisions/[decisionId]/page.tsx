@@ -8,6 +8,7 @@ import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { useActiveProjectForFlatRoute } from '@/lib/useActiveProjectForFlatRoute';
 import { useBuildUrl } from '@/lib/buildUrl';
 import { DecisionAPI } from '@/lib/api/decisionApi';
+import { resolveDraftFields } from '@/lib/decisions/decisionDraftPatch';
 
 import DecisionDetailHeader from '@/components/decisions/detail/DecisionDetailHeader';
 import DecisionFSMActionBar from '@/components/decisions/detail/DecisionFSMActionBar';
@@ -77,11 +78,12 @@ function DecisionDetailContent() {
   const ownerId = detail.draft?.createdBy ?? committed?.createdBy ?? null;
   const ownerLocked = useDraftOwnerLock(status, ownerId, canApproveOrReview);
   const ownerEditable = editable && !ownerLocked;
-  const title = detail.draft?.title ?? detail.committed?.title ?? '';
-  const contextSummary = detail.draft?.contextSummary ?? committed?.contextSummary ?? '';
-  const reasoning = detail.draft?.reasoning ?? committed?.reasoning ?? '';
-  const riskLevel = (detail.draft?.riskLevel ?? committed?.riskLevel ?? null) as DecisionRiskLevel | null;
-  const confidenceScore = detail.draft?.confidenceScore ?? committed?.confidenceScore ?? null;
+  const draftFields = resolveDraftFields(detail.draft, committed);
+  const title = draftFields.title ?? '';
+  const contextSummary = draftFields.contextSummary ?? '';
+  const reasoning = draftFields.reasoning ?? '';
+  const riskLevel = (draftFields.riskLevel ?? null) as DecisionRiskLevel | null;
+  const confidenceScore = draftFields.confidenceScore ?? null;
   const options: DecisionOptionDraft[] = (detail.draft?.options as any) ?? (committed?.options as any) ?? [];
   const signals = detail.signals;
   const projectSeq = detail.draft?.projectSeq ?? committed?.projectSeq ?? null;
@@ -94,7 +96,7 @@ function DecisionDetailContent() {
     null;
   const commitRecord = (committed as any)?.commitRecord ?? null;
   const stateTransitions = ((committed as any)?.stateTransitions ?? []) as any[];
-  const plannedDecisionDate = (detail.draft as any)?.plannedDecisionDate ?? null;
+  const plannedDecisionDate = (detail.draft ? draftFields.plannedDecisionDate : undefined) ?? null;
 
   // ---- Load reviews once committed ----
   const loadReviews = useCallback(async () => {
@@ -130,11 +132,11 @@ function DecisionDetailContent() {
     toast.success('Saved');
   };
   const handleContextSave = async (next: string) => {
-    await detail.patchDraft({ contextSummary: next });
+    await detail.patchDraft({ contextSummary: next === '' ? null : next });
     clearFieldError('contextSummary');
   };
   const handleReasoningSave = async (next: string) => {
-    await detail.patchDraft({ reasoning: next });
+    await detail.patchDraft({ reasoning: next === '' ? null : next });
     clearFieldError('reasoning');
   };
   const handleRiskChange = async (next: DecisionRiskLevel | null) => {
@@ -146,7 +148,7 @@ function DecisionDetailContent() {
     clearFieldError('confidenceScore');
   };
   const handlePlannedDateChange = async (next: string | null) => {
-    await detail.patchDraft({ plannedDecisionDate: next } as any);
+    await detail.patchDraft({ plannedDecisionDate: next });
   };
   const handleOptionsSave = async (next: DecisionOptionDraft[]) => {
     await detail.patchDraft({ options: next });
