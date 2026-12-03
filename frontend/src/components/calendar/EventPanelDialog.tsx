@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import toast from "react-hot-toast";
+import { useDispatch, useSelector } from "react-redux";
 import {
   CalendarAPI,
   extractNavigationMetadata,
@@ -33,10 +34,19 @@ import {
   buildRecurrencePayload,
   DEFAULT_REPEAT_STATE,
   formatRepeatSummary,
+  repeatPresetOptions,
   repeatStateFromEvent,
   repeatStatesEqual,
   type RepeatFormState,
-} from "@/components/calendar/recurrenceUtils";
+} from "@/utils/calendar/recurrenceUtils";
+import type { AppDispatch, RootState } from "@/store";
+import {
+  createEvent,
+  splitEventSeries,
+  updateEvent,
+  updateEventInstance,
+} from "@/store/modules/calendar/requests";
+import { loadSystemConfig, selectRecurrenceFrequencies } from "@/store/modules/orgCustomization";
 
 type EventPanelDialogProps = {
   open: boolean;
@@ -117,6 +127,16 @@ export function EventPanelDialog({
     resolveDefaultCalendarId(event?.calendar_id),
   );
   const [confirmCancelMeeting, setConfirmCancelMeeting] = React.useState(false);
+
+  // Team calendars follow their project's repeat frequency config; personal
+  // calendars have no project and keep every frequency.
+  const dispatch = useDispatch<AppDispatch>();
+  const projectId = mergedCalendars.find((cal) => cal.id === calendarId)?.project_id ?? undefined;
+  const frequencies = useSelector((state: RootState) => selectRecurrenceFrequencies(state, projectId));
+  React.useEffect(() => {
+    if (projectId !== undefined && !frequencies) dispatch(loadSystemConfig(projectId));
+  }, [dispatch, projectId, frequencies]);
+  const repeatOptions = repeatPresetOptions(frequencies, initialRepeatRef.current.preset);
   const formSeedRef = React.useRef<string | null>(null);
   const formSeedKey = [
     mode,
@@ -463,16 +483,20 @@ export function EventPanelDialog({
       const recurrencePayload = buildRecurrenceWritePayload();
       await onSave({
         action: async () => {
-          await CalendarAPI.createEvent({
-            calendar_id: calendarId,
-            title: title.trim(),
-            description: description || "",
-            start_datetime: localStart.toISOString(),
-            end_datetime: localEnd.toISOString(),
-            timezone,
-            is_all_day: false,
-            ...recurrencePayload,
-          });
+          await dispatch(
+            createEvent([
+              {
+                calendar_id: calendarId,
+                title: title.trim(),
+                description: description || "",
+                start_datetime: localStart.toISOString(),
+                end_datetime: localEnd.toISOString(),
+                timezone,
+                is_all_day: false,
+                ...recurrencePayload,
+              },
+            ]),
+          ).unwrap();
         },
       });
     } else if (mode === "edit" && event) {
@@ -492,11 +516,9 @@ export function EventPanelDialog({
         const recurrencePayload = buildRecurrenceWritePayload();
         await onSave({
           action: async () => {
-            await CalendarAPI.updateEvent(
-              event.id,
-              { ...fields, ...recurrencePayload },
-              event.etag,
-            );
+            await dispatch(
+              updateEvent([event.id, { ...fields, ...recurrencePayload }, event.etag]),
+            ).unwrap();
           },
         });
         return;
@@ -513,15 +535,13 @@ export function EventPanelDialog({
         await onSave({
           action: async () => {
             if (editScope === "all") {
-              await CalendarAPI.updateEvent(event.id, payload, event.etag);
+              await dispatch(updateEvent([event.id, payload, event.etag])).unwrap();
             } else if (editScope === "future") {
-              await CalendarAPI.splitEventSeries(event.id, originalStart, payload);
+              await dispatch(splitEventSeries([event.id, originalStart, payload])).unwrap();
             } else {
-              await CalendarAPI.updateEventInstance(
-                event.id,
-                originalStart,
-                payload,
-              );
+              await dispatch(
+                updateEventInstance([event.id, originalStart, payload]),
+              ).unwrap();
             }
           },
         });
@@ -530,7 +550,7 @@ export function EventPanelDialog({
 
       await onSave({
         action: async () => {
-          await CalendarAPI.updateEvent(event.id, payload, event.etag);
+          await dispatch(updateEvent([event.id, payload, event.etag])).unwrap();
         },
       });
     }
@@ -638,8 +658,11 @@ export function EventPanelDialog({
                       data-testid="calendar-repeat-preset"
                     >
                       <option value="none">Does not repeat</option>
-                      <option value="daily">Daily</option>
-                      <option value="weekly">Weekly</option>
+                      {repeatOptions.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
 

@@ -1,5 +1,6 @@
 import { format } from "date-fns";
 import type { RecurrenceInput, RecurrenceRuleDTO } from "@/lib/api/calendarApi";
+import type { RecurrenceFrequencyConfig } from "@/types/orgCustomization";
 
 export type RepeatPreset = "none" | "daily" | "weekly";
 export type EndCondition = "never" | "until" | "count";
@@ -11,6 +12,32 @@ export type RepeatFormState = {
   untilDate: string;
   occurrenceCount: number;
 };
+
+// The form supports these presets; each maps to a backend frequency key.
+const REPEAT_PRESETS: { value: Exclude<RepeatPreset, "none">; key: string; label: string }[] = [
+  { value: "daily", key: "DAILY", label: "Daily" },
+  { value: "weekly", key: "WEEKLY", label: "Weekly" },
+];
+
+// Applies the project's repeat frequency config to the Repeat dropdown. The
+// event's saved preset stays listed even when disabled, so editing it still works.
+export function repeatPresetOptions(
+  frequencies: RecurrenceFrequencyConfig[] | undefined,
+  savedPreset: RepeatPreset,
+): { value: Exclude<RepeatPreset, "none">; label: string }[] {
+  return REPEAT_PRESETS.map((preset) => {
+    const config = frequencies?.find((item) => item.key === preset.key);
+    return {
+      value: preset.value,
+      label: config?.label || preset.label,
+      enabled: config?.enabled ?? true,
+      order: config?.order ?? 0,
+    };
+  })
+    .filter((option) => option.enabled || option.value === savedPreset)
+    .sort((a, b) => a.order - b.order)
+    .map(({ value, label }) => ({ value, label }));
+}
 
 export const DEFAULT_REPEAT_STATE: RepeatFormState = {
   preset: "none",

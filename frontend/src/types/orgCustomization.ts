@@ -49,6 +49,18 @@ export type TaskConfigUpdate = Partial<
   Pick<TaskConfig, 'task_types' | 'task_statuses' | 'task_priorities' | 'task_field_options'>
 >;
 
+export interface RecurrenceFrequencyConfig {
+  key: string;
+  default_label: string;
+  label: string | null;
+  enabled: boolean;
+  order: number;
+}
+
+export interface CalendarConfig {
+  recurrence_frequencies: RecurrenceFrequencyConfig[];
+}
+
 export interface OptionConfig {
   field: string;
   value: string;
@@ -68,6 +80,7 @@ export interface OptionModuleConfig {
 
 export interface SystemConfig {
   task: Omit<TaskConfig, 'can_edit'>;
+  calendar: CalendarConfig;
   csm: Omit<OptionModuleConfig, 'can_edit'>;
   decisions: Omit<OptionModuleConfig, 'can_edit'>;
   campaigns: Omit<OptionModuleConfig, 'can_edit'>;
@@ -78,6 +91,7 @@ export interface SystemConfig {
 
 export interface SystemConfigUpdate {
   task?: TaskConfigUpdate;
+  calendar?: Partial<CalendarConfig>;
   csm?: { options: OptionConfig[] };
   decisions?: { options: OptionConfig[] };
   campaigns?: { options: OptionConfig[] };
