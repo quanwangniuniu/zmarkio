@@ -325,7 +325,13 @@ public sealed class DecisionApiTests
             {
                 services.RemoveAll<IDecisionRepository>();
                 services.RemoveAll<IDecisionAccessService>();
-                services.AddSingleton<IDecisionRepository, InMemoryDecisionRepository>();
+                services.AddSingleton<IDecisionRepository>(new InMemoryDecisionRepository(new()
+                {
+                    ["metric"] = new() { ["ROAS"] = "ROAS" },
+                    ["movement"] = new() { ["SHARP_DECREASE"] = "Sharp decrease" },
+                    ["period"] = new() { ["LAST_3_DAYS"] = "Last 3 days", ["LAST_7_DAYS"] = "Last 7 days" },
+                    ["comparison"] = new() { ["PREVIOUS_PERIOD"] = "vs previous period" },
+                }));
                 services.AddSingleton<IDecisionAccessService>(new TestDecisionAccessService(authenticated));
             });
         }

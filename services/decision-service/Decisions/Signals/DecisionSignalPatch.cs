@@ -67,7 +67,7 @@ public sealed class DecisionSignalPatch
 
     private static readonly Dictionary<string, string> EmptyChoices = new();
 
-    public DecisionSignalDto Apply(DecisionSignalDto existing, Dictionary<string, Dictionary<string, string>> labels)
+    public DecisionSignalDto Apply(DecisionSignalDto existing, Dictionary<string, Dictionary<string, string>>? labels)
     {
         foreach (var (field, code) in new (string, string?)[]
         {
@@ -75,7 +75,7 @@ public sealed class DecisionSignalPatch
             ("period", Input.Period), ("comparison", Input.Comparison),
         })
         {
-            if (code is not null && !labels.GetValueOrDefault(field, EmptyChoices).ContainsKey(code))
+            if (code is not null && labels is not null && !labels.GetValueOrDefault(field, EmptyChoices).ContainsKey(code))
             {
                 throw new DecisionValidationException(field, $"Invalid {field} choice.");
             }
@@ -106,8 +106,9 @@ public sealed class DecisionSignalPatch
             ? $"{value.ToString("0.##", CultureInfo.InvariantCulture)} {updated.DeltaUnit}"
             : null;
         string? Label(string field, string? value) =>
-            value is not null && labels.GetValueOrDefault(field, EmptyChoices).TryGetValue(value, out var label)
-                ? label : value;
+            value is not null && labels is not null && labels.GetValueOrDefault(field, EmptyChoices).TryGetValue(value, out var label)
+                ? label
+                : field == "comparison" && value == "NONE" ? null : value;
 
         var parts = new[]
         {

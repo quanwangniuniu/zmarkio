@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState, type ComponentProps } from 'react';
-import { Loader2 } from 'lucide-react';
+import * as Dialog from '@radix-ui/react-dialog';
+import { Loader2, X } from 'lucide-react';
 import BrandDialog from '@/components/tasks/detail/BrandDialog';
 import InlineSelect from '@/components/tasks/detail/InlineSelect';
 import { SIGNAL_METRIC, SIGNAL_MOVEMENT, SIGNAL_PERIOD } from '@/lib/decisions/decisionConfig';
@@ -57,6 +58,30 @@ function SignalDialogSelect({ elevated, ...props }: ComponentProps<typeof Inline
         <option key={option.value} value={option.value}>{option.label}</option>
       ))}
     </select>
+  );
+}
+
+function SignalDialogFrame({ elevated, ...props }: ComponentProps<typeof BrandDialog> & { elevated: boolean }) {
+  if (!elevated) return <BrandDialog {...props} />;
+
+  return (
+    <Dialog.Root open={props.open} onOpenChange={props.onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[210] bg-black/30 backdrop-blur-[1px]" />
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-[220] max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1rem)] max-w-xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl bg-white p-4 shadow-2xl outline-none sm:p-5">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <Dialog.Title className="text-[15px] font-semibold text-gray-900">{props.title}</Dialog.Title>
+              <Dialog.Description className="mt-0.5 text-xs text-gray-500">{props.subtitle}</Dialog.Description>
+            </div>
+            <Dialog.Close type="button" aria-label="Close" className="rounded-full p-1.5 text-gray-500 hover:bg-gray-100">
+              <X className="h-3.5 w-3.5" />
+            </Dialog.Close>
+          </div>
+          <div className="mt-4">{props.children}</div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 
@@ -178,7 +203,7 @@ export default function DecisionSignalDialog({
   };
 
   return (
-    <BrandDialog
+    <SignalDialogFrame
       open={open}
       onOpenChange={onOpenChange}
       title={mode === 'create' ? 'Add signal' : 'Edit signal'}
@@ -299,7 +324,7 @@ export default function DecisionSignalDialog({
           {mode === 'create' ? 'Add signal' : 'Save changes'}
         </button>
       </div>
-    </BrandDialog>
+    </SignalDialogFrame>
   );
 }
 

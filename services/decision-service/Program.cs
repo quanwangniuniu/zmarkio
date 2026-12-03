@@ -67,6 +67,13 @@ else
 
 var app = builder.Build();
 
+if (string.Equals(storage, "postgres", StringComparison.OrdinalIgnoreCase))
+{
+    var migrations = new SchemaMigrator(app.Services.GetRequiredService<NpgsqlDataSource>());
+    var path = Path.Combine(AppContext.BaseDirectory, "migrations", "003_decision_signal_choices.sql");
+    await migrations.ApplySignalChoicesAsync(path, app.Lifetime.ApplicationStopping);
+}
+
 app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
 app.MapControllers();

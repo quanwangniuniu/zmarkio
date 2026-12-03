@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Collections.Concurrent;
 using DecisionService.Decisions.Relationships;
 
@@ -60,19 +59,12 @@ public sealed class DecisionConnectionsNotSupportedException()
 {
 }
 
-public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionConnectionsOperations
+public sealed class InMemoryDecisionRepository(Dictionary<string, Dictionary<string, string>>? signalChoices = null) : IDecisionRepository, IDecisionConnectionsOperations
 {
     private readonly ConcurrentDictionary<int, DecisionRecord> _decisions = new();
     private int _nextDecisionId = 1;
     private int _nextOptionId = 1;
     private int _nextSignalId = 1;
-
-    private static readonly Lazy<Dictionary<string, Dictionary<string, string>>> SignalChoices = new(() =>
-    {
-        using var stream = typeof(InMemoryDecisionRepository).Assembly.GetManifestResourceStream(
-            "DecisionService.Decisions.Signals.defaultSignalChoices.json")!;
-        return JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(stream)!;
-    });
 
     public Task<DecisionListResponse> ListAsync(int? projectId, DecisionStatus? status, int pageSize, int pageToken, CancellationToken ct)
     {
@@ -386,7 +378,7 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
                 return Task.FromResult<DecisionSignalDto?>(null);
             }
 
-            var updated = patch.Apply(signal, SignalChoices.Value);
+            var updated = patch.Apply(signal, signalChoices);
             var decision = existing with
             {
                 Signals = existing.Signals.Select(item => item.Id == signalId ? updated : item).ToList(),

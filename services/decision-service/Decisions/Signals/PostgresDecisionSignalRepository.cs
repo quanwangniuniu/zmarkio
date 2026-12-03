@@ -50,7 +50,7 @@ internal sealed class PostgresDecisionSignalRepository(TenantConnectionFactory c
 
         await EnsureSignalOptionsEnabledAsync(connection, session.Transaction, decisionId.Value, [patch.Input], ct);
         var choices = await connection.QueryAsync<SignalChoiceRow>(new CommandDefinition(
-            "SELECT field, code, label FROM decision_signal_choices",
+            "SELECT field, code, label FROM public.decision_signal_choices",
             transaction: session.Transaction, cancellationToken: ct));
         var labels = choices.GroupBy(choice => choice.Field).ToDictionary(
             group => group.Key, group => group.ToDictionary(choice => choice.Code, choice => choice.Label));
@@ -71,22 +71,22 @@ internal sealed class PostgresDecisionSignalRepository(TenantConnectionFactory c
                 display_text_override = @display_text_override
             WHERE id = @signal_id AND decision_id = @decision_id AND is_deleted = false
             """;
-        var affected = await connection.ExecuteAsync(new CommandDefinition(sql, new
-        {
-            now = updated.UpdatedAt,
-            signal_id = signalId,
-            decision_id = decisionId.Value,
-            updated.Metric,
-            updated.Movement,
-            updated.Period,
-            updated.Comparison,
-            scope_type = updated.ScopeType,
-            scope_value = updated.ScopeValue,
-            delta_value = updated.DeltaValue,
-            delta_unit = updated.DeltaUnit,
-            display_text = updated.DisplayText,
-            display_text_override = updated.DisplayTextOverride,
-        }, session.Transaction, cancellationToken: ct));
+        var parameters = new DynamicParameters();
+        parameters.Add("now", updated.UpdatedAt, DbType.DateTimeOffset);
+        parameters.Add("signal_id", signalId, DbType.Int32);
+        parameters.Add("decision_id", decisionId.Value, DbType.Int32);
+        parameters.Add("metric", updated.Metric, DbType.String);
+        parameters.Add("movement", updated.Movement, DbType.String);
+        parameters.Add("period", updated.Period, DbType.String);
+        parameters.Add("comparison", updated.Comparison, DbType.String);
+        parameters.Add("scope_type", updated.ScopeType, DbType.String);
+        parameters.Add("scope_value", updated.ScopeValue, DbType.String);
+        parameters.Add("delta_value", updated.DeltaValue, DbType.Decimal);
+        parameters.Add("delta_unit", updated.DeltaUnit, DbType.String);
+        parameters.Add("display_text", updated.DisplayText, DbType.String);
+        parameters.Add("display_text_override", updated.DisplayTextOverride, DbType.String);
+        var affected = await connection.ExecuteAsync(new CommandDefinition(
+            sql, parameters, session.Transaction, cancellationToken: ct));
         if (affected == 0)
         {
             return null;

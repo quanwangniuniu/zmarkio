@@ -7,16 +7,37 @@ namespace DecisionService.Decisions;
 
 public sealed partial class SchemaMigrator(NpgsqlDataSource dataSource)
 {
-    public async Task<IReadOnlyList<string>> ApplyAsync(string migrationsDirectory, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<string>> ApplyAsync(string migrationsDirectory, CancellationToken cancellationToken) =>
+        ApplyAsync(Directory.GetFiles(migrationsDirectory, "*.sql"), cancellationToken);
+
+    public Task<IReadOnlyList<string>> ApplySignalChoicesAsync(string migrationPath, CancellationToken cancellationToken) =>
+        ApplyAsync([migrationPath], cancellationToken, shared: true);
+
+    private async Task<IReadOnlyList<string>> ApplyAsync(
+        IEnumerable<string> paths, CancellationToken cancellationToken, bool shared = false)
     {
-        var migrations = await LoadAsync(migrationsDirectory, cancellationToken);
+        var migrations = await LoadAsync(paths, cancellationToken);
 
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
+        if (shared)
+        {
+            await using var scope = new NpgsqlCommand("SET LOCAL search_path TO public", connection, transaction);
+            await scope.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        // Serialize startup migrations when multiple service instances start together.
+        await using (var migrationLock = new NpgsqlCommand(
+            "SELECT pg_advisory_xact_lock(1954501781, hashtext(current_schema()::text))", connection, transaction))
+        {
+            await migrationLock.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        var ledgerTable = shared ? "decision_shared_schema_migrations" : "decision_schema_migrations";
         await using (var ledger = new NpgsqlCommand(
-            """
-            CREATE TABLE IF NOT EXISTS decision_schema_migrations (
+            $"""
+            CREATE TABLE IF NOT EXISTS {ledgerTable} (
                 version text PRIMARY KEY,
                 checksum text NOT NULL,
                 applied_at timestamptz NOT NULL DEFAULT now()
@@ -30,7 +51,7 @@ public sealed partial class SchemaMigrator(NpgsqlDataSource dataSource)
 
         var history = new Dictionary<string, string>(StringComparer.Ordinal);
         await using (var select = new NpgsqlCommand(
-            "SELECT version, checksum FROM decision_schema_migrations",
+            $"SELECT version, checksum FROM {ledgerTable}",
             connection,
             transaction))
         await using (var reader = await select.ExecuteReaderAsync(cancellationToken))
@@ -63,7 +84,7 @@ public sealed partial class SchemaMigrator(NpgsqlDataSource dataSource)
                 await run.ExecuteNonQueryAsync(cancellationToken);
             }
             await using (var record = new NpgsqlCommand(
-                "INSERT INTO decision_schema_migrations (version, checksum) VALUES (@version, @checksum)",
+                $"INSERT INTO {ledgerTable} (version, checksum) VALUES (@version, @checksum)",
                 connection,
                 transaction))
             {
@@ -78,12 +99,11 @@ public sealed partial class SchemaMigrator(NpgsqlDataSource dataSource)
         return applied;
     }
 
-    private static async Task<IReadOnlyList<Migration>> LoadAsync(string directory, CancellationToken cancellationToken)
+    private static async Task<IReadOnlyList<Migration>> LoadAsync(IEnumerable<string> paths, CancellationToken cancellationToken)
     {
         var migrations = new List<Migration>();
         var versions = new HashSet<string>(StringComparer.Ordinal);
-        var paths = Directory.GetFiles(directory, "*.sql").OrderBy(path => Path.GetFileName(path), StringComparer.Ordinal);
-        foreach (var path in paths)
+        foreach (var path in paths.OrderBy(path => Path.GetFileName(path), StringComparer.Ordinal))
         {
             var name = Path.GetFileName(path);
             var match = MigrationFileName().Match(name);
