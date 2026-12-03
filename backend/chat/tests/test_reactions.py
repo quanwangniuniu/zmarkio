@@ -6,10 +6,13 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 from rest_framework.test import APIClient
+from django.db import transaction
 
+from chat.services import ReactionService
 from core.models import Organization, Project, ProjectMember
 from chat.models import Chat, ChatParticipant, ChatType, Message, MessageReaction
-from chat.serializers import aggregate_reactions, current_reaction_version
+from chat.serializers import aggregate_reactions
+
 from chat.tasks import notify_reaction_update
 
 pytestmark = pytest.mark.django_db
@@ -49,33 +52,25 @@ def test_aggregate_reactions_groups_by_emoji_and_counts_users(setup):
     assert result['🎉']['reacted_by_me'] is False
 
 
-def test_reaction_version_increases_over_time():
-    first = current_reaction_version()
-    second = current_reaction_version()
-    assert isinstance(first, int)
-    assert second > first
-
-
 def test_notify_reaction_update_broadcasts_full_snapshot_with_version(setup):
     alice, bob, message = setup
-    MessageReaction.objects.create(message=message, user=alice, emoji='👍')
-    MessageReaction.objects.create(message=message, user=bob, emoji='👍')
+    # The service takes the snapshot under the lock and hands it to the task, so the task must pass it through unchanged.
+    reactions = [
+        {'emoji': '👍', 'count': 2, 'users': [{'id': alice.id}, {'id': bob.id}]},
+    ]
 
     with (
         patch('chat.tasks.OnlineStatusService.get_online_users', return_value=[alice.id, bob.id]),
         patch('chat.tasks.broadcast_event_to_user_groups_sync', return_value=([alice.id, bob.id], {})) as broadcast,
     ):
-        notify_reaction_update(message.id, bob.id, '👍', 'added')
+        notify_reaction_update(message.id, bob.id, '👍', 'added', reactions, 2)
 
     broadcast.assert_called_once()
     payload = broadcast.call_args.args[2]['reaction']
     assert payload['message_id'] == message.id
-    assert isinstance(payload['reactions_version'], int)
-    assert len(payload['reactions']) == 1
-    assert payload['reactions'][0]['emoji'] == '👍'
-    assert payload['reactions'][0]['count'] == 2
-    # The broadcast goes to everyone, so reacted_by_me must be worked out on each client.
-    assert payload['reactions'][0]['reacted_by_me'] is False
+    assert payload['chat_id'] == message.chat.id
+    assert payload['reactions'] == reactions
+    assert payload['reactions_version'] == 2
 
 
 def test_react_api_returns_snapshot_with_increasing_version(setup):
@@ -96,7 +91,7 @@ def test_react_api_returns_snapshot_with_increasing_version(setup):
     assert removed.data['reactions_version'] > added.data['reactions_version']
 
 
-def test_remove_reaction_api_returns_snapshot_with_version(setup):
+def test_remove_reaction_api_returns_snapshot_with_version(setup, django_capture_on_commit_callbacks):
     alice, _bob, message = setup
     MessageReaction.objects.create(message=message, user=alice, emoji='👍')
     client = APIClient()
@@ -104,10 +99,39 @@ def test_remove_reaction_api_returns_snapshot_with_version(setup):
     url = reverse('message-remove-reaction', kwargs={'pk': message.id, 'emoji': '👍'})
 
     with patch('chat.tasks.notify_reaction_update.delay') as notify:
-        response = client.delete(url)
+        with django_capture_on_commit_callbacks(execute=True):
+            response = client.delete(url)
 
     assert response.status_code == 200
     assert response.data['message']['reactions'] == []
     assert isinstance(response.data['reactions_version'], int)
     assert response.data['reactions_version'] > 0
     notify.assert_called_once()
+
+
+def test_reaction_version_goes_up_by_one_per_change(setup):
+    alice, bob, message = setup
+
+    with patch('chat.tasks.notify_reaction_update.delay'):
+        _, _, first = ReactionService.apply(message, alice, '👍', 'toggle')
+        _, _, second = ReactionService.apply(message, bob, '👍', 'toggle')
+        _, _, third = ReactionService.apply(message, alice, '👍', 'toggle')
+
+    assert (first, second, third) == (1, 2, 3)
+    message.refresh_from_db()
+    assert message.reactions_version == 3
+
+def test_no_broadcast_when_the_transaction_rolls_back(setup, django_capture_on_commit_callbacks):
+    alice, _bob, message = setup
+
+    with patch('chat.tasks.notify_reaction_update.delay') as notify:
+        with django_capture_on_commit_callbacks(execute=True):
+            with pytest.raises(RuntimeError):
+                with transaction.atomic():
+                    ReactionService.apply(message, alice, '👍', 'toggle')
+                    raise RuntimeError('boom')   
+                
+    notify.assert_not_called()                     
+    assert not MessageReaction.objects.filter(message=message).exists() 
+    message.refresh_from_db()
+    assert message.reactions_version == 0   
