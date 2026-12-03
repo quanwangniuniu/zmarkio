@@ -795,20 +795,33 @@ export const useChatStore = create<ChatState>()(
         });
       },
 
-      applyReactionSnapshot: (messageId, reactions, version, currentUserId) => {
+      applyReactionSnapshot: (messageId, reactions, version, currentUserId, chatId) => {
+        const isValid = reactions.every(r =>
+          typeof r.emoji === 'string' &&
+          typeof r.count === 'number' &&
+          (Array.isArray(r.users) &&
+          r.users.every(
+            u => typeof u.id === 'number'
+          ))
+        );
+        if (!isValid) return;
         set(state => {
           const currentId = currentUserId !== null ? Number(currentUserId) : null;
 
           const applyToMessage = (msg: Message): Message => {
             if (msg.id !== messageId) return msg;
+            // A snapshot without a version can't be ordered, so it might be stale; drop it.
+            if (version === undefined) {
+              return msg;
+            }
             // Snapshots can arrive out of order; never let an older one overwrite a newer one.
             if (
-              version !== undefined &&
               msg.reactions_version !== undefined &&
-              version < msg.reactions_version
+              version <= msg.reactions_version
             ) {
               return msg;
             }
+
             return {
               ...msg,
               // The broadcast is shared by everyone, so work out reacted_by_me locally.
@@ -816,15 +829,14 @@ export const useChatStore = create<ChatState>()(
                 ...r,
                 reacted_by_me: currentId !== null && r.users.some(u => Number(u.id) === currentId),
               })),
-              reactions_version: version ?? msg.reactions_version,
+              reactions_version: version,
             };
           };
 
           const newMessages = { ...state.messages };
-          Object.keys(newMessages).forEach(chatIdStr => {
-            const chatId = parseInt(chatIdStr);
+          if (chatId !== undefined && newMessages[chatId] !== undefined) {
             newMessages[chatId] = newMessages[chatId].map(applyToMessage);
-          });
+          }
 
           const newThreadReplies = { ...state.threadReplies };
           Object.keys(newThreadReplies).forEach(rootIdStr => {

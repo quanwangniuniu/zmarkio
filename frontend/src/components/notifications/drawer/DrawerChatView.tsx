@@ -7,7 +7,7 @@ import toast from 'react-hot-toast';
 import type { NotificationItem } from '@/types/notifications';
 import type { Message } from '@/types/chat';
 import { useDrawerChat } from '@/hooks/useDrawerChat';
-import { addReaction, setMessageReminder, revokeMessage, deleteMessage, hideMessage, forwardBatch } from '@/lib/api/chatApi';
+import { addReaction, setMessageReminder, revokeMessage, deleteMessage, hideMessage, forwardBatch, removeReaction } from '@/lib/api/chatApi';
 import { useChatStore } from '@/lib/chatStore';
 import { useChatData } from '@/hooks/useChatData';
 import { useProjectMembers } from '@/hooks/useProjectMembers';
@@ -207,7 +207,7 @@ export default function DrawerChatView({
       // Apply the server snapshot; its version stops it overwriting a newer broadcast
       if (result.message) {
         useChatStore.getState().applyReactionSnapshot(
-          messageId, result.message.reactions ?? [], result.reactions_version, currentUserId ?? null,
+          messageId, result.message.reactions ?? [], result.reactions_version, currentUserId ?? null, chatId,
         );
       }
     } catch (err: any) {
@@ -216,15 +216,27 @@ export default function DrawerChatView({
     }
   }, [chatId, currentUserId]);
 
-  // Handle clicking on existing reaction (toggle)
+  // Clicking an existing reaction removes it if it's mine, otherwise adds it
   const handleReactionClick = useCallback(async (
     messageId: number,
     emoji: string,
     isReactedByMe: boolean
   ) => {
-    // Same logic as handleEmojiReaction - toggle behavior is handled by backend
-    await handleEmojiReaction(messageId, emoji);
-  }, [handleEmojiReaction]);
+    if (isReactedByMe) {
+      try {
+        const result = await removeReaction(messageId, emoji);
+        if (result.message) {
+          useChatStore.getState().applyReactionSnapshot(
+            messageId, result.message.reactions ?? [], result.reactions_version, currentUserId ?? null, chatId,
+          );
+        }
+      } catch {
+        toast.error('Failed to remove reaction');
+      }
+    } else {
+      await handleEmojiReaction(messageId, emoji);
+    }
+  }, [handleEmojiReaction, chatId, currentUserId]);
 
   const handleQuoteReply = (message: Message) => {
     setQuoteMessage(message);

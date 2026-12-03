@@ -275,9 +275,7 @@ export default function ChatWindow({ chat, onBack, roleByUserId, routeChatSlug, 
     const r = event.reaction;
     if (!r) return;
     if (Array.isArray(r.reactions)) {
-      useChatStore.getState().applyReactionSnapshot(r.message_id, r.reactions, r.reactions_version, currentUserId);
-    } else {
-      useChatStore.getState().applyReactionUpdate(r.message_id, r.emoji, r.action, r.user, currentUserId);
+      useChatStore.getState().applyReactionSnapshot(r.message_id, r.reactions, r.reactions_version, currentUserId, r.chat_id);
     }
   }, [currentUserId]);
 
@@ -763,29 +761,25 @@ export default function ChatWindow({ chat, onBack, roleByUserId, routeChatSlug, 
 
   const handleReactionAdd = useCallback(async (messageId: number, emoji: string) => {
     if (!currentUserId) return;
-    const { applyReactionUpdate, applyReactionSnapshot } = useChatStore.getState();
-    const actor = { id: currentUserId, username: user?.username ?? '' };
-    applyReactionUpdate(messageId, emoji, 'added', actor, currentUserId);
+    const { applyReactionSnapshot } = useChatStore.getState();
     try {
       const response = await addReaction(messageId, emoji);
-      applyReactionSnapshot(messageId, response.message.reactions ?? [], response.reactions_version, currentUserId);
+      applyReactionSnapshot(messageId, response.message.reactions ?? [], response.reactions_version, currentUserId, response.message.chat);
     } catch {
-      applyReactionUpdate(messageId, emoji, 'removed', actor, currentUserId);
+      toast.error('Failed to add reaction');
     }
-  }, [currentUserId, user]);
+  }, [currentUserId]);
 
   const handleReactionRemove = useCallback(async (messageId: number, emoji: string) => {
     if (!currentUserId) return;
-    const { applyReactionUpdate, applyReactionSnapshot } = useChatStore.getState();
-    const actor = { id: currentUserId, username: user?.username ?? '' };
-    applyReactionUpdate(messageId, emoji, 'removed', actor, currentUserId);
+    const { applyReactionSnapshot } = useChatStore.getState();
     try {
       const response = await removeReaction(messageId, emoji);
-      applyReactionSnapshot(messageId, response.message.reactions ?? [], response.reactions_version, currentUserId);
+      applyReactionSnapshot(messageId, response.message.reactions ?? [], response.reactions_version, currentUserId, response.message.chat);
     } catch {
-      applyReactionUpdate(messageId, emoji, 'added', actor, currentUserId);
+      toast.error('Failed to remove reaction');
     }
-  }, [currentUserId, user]);
+  }, [currentUserId]);
 
   const handleQuoteReply = useCallback((message: Message) => {
     setReplyingTo(message);
