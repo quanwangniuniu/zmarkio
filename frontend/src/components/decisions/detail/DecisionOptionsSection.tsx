@@ -248,6 +248,6 @@ export default function DecisionOptionsSection({
 }
 // A hook per row: hooks can't be called inside the options map.
 function OptionTextarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string }) {
-  const { textareaRef } = useAutoResizeTextarea(props.value);
+  const { textareaRef } = useAutoResizeTextarea(props.value, { includeBorder: true });
   return <textarea ref={textareaRef} {...props} />;
 }
