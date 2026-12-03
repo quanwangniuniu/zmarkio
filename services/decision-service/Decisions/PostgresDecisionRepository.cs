@@ -8,12 +8,15 @@ namespace DecisionService.Decisions;
 public sealed class PostgresDecisionRepository(
     TenantConnectionFactory connections, DecisionRelationshipService relationships) : IDecisionRepository
 {
-    public async Task<DecisionListResponse> ListAsync(int? projectId, DecisionStatus? status, int pageSize, int pageToken, CancellationToken ct)
+    public Task<DecisionListResponse> ListAsync(
+        int? projectId, DecisionStatus? status, int pageSize, int pageToken, CancellationToken ct)
+        => ListAsync(projectId, new DecisionFilters(Status: status), pageSize, pageToken, ct);
+    public async Task<DecisionListResponse> ListAsync(int? projectId, DecisionFilters filters, int pageSize, int pageToken, CancellationToken ct)
     {
         await using var session = await connections.OpenAsync(ct);
         var connection = session.Connection;
         using var command = connection.CreateCommand();
-        command.CommandText = """
+        command.CommandText = $"""
             SELECT
                 d.id,
                 d.slug,
@@ -37,22 +40,12 @@ public sealed class PostgresDecisionRepository(
                 ) AS has_reviews
             FROM decisions d
             LEFT JOIN core_project p ON p.id = d.project_id
-            LEFT JOIN LATERAL (
-                SELECT o.text
-                FROM decision_options o
-                WHERE o.decision_id = d.id AND o.is_selected = true AND o.is_deleted = false
-                ORDER BY o."order", o.created_at
-                LIMIT 1
-            ) selected_option ON true
-            WHERE d.is_deleted = false
-              AND (@project_id IS NULL OR d.project_id = @project_id)
-              AND (@status IS NULL OR d.status = @status)
-            ORDER BY d.updated_at DESC, d.id DESC
+            {DecisionListAndExportSql.SelectedOptionJoinSql}
+            {DecisionListAndExportSql.DecisionFiltersAndOrderSql}
             OFFSET @offset
             LIMIT @limit
             """;
-        AddNullableInteger(command, "project_id", projectId);
-        AddNullableText(command, "status", status?.ToString());
+        DecisionListAndExportSql.BindDecisionFilters(command, projectId, filters);
         command.Parameters.AddWithValue("offset", pageToken);
         command.Parameters.AddWithValue("limit", pageSize + 1);
 
@@ -1611,13 +1604,13 @@ public sealed class PostgresDecisionRepository(
         command.Parameters.AddWithValue(name, NpgsqlDbType.TimestampTz, value.HasValue ? value.Value : DBNull.Value);
     }
 
-    private static string? GetNullableString(NpgsqlDataReader reader, string column)
+    internal static string? GetNullableString(NpgsqlDataReader reader, string column)
     {
         var ordinal = reader.GetOrdinal(column);
         return reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
     }
 
-    private static int? GetNullableInt32(NpgsqlDataReader reader, string column)
+    internal static int? GetNullableInt32(NpgsqlDataReader reader, string column)
     {
         var ordinal = reader.GetOrdinal(column);
         return reader.IsDBNull(ordinal) ? null : reader.GetInt32(ordinal);
@@ -1652,25 +1645,25 @@ public sealed class PostgresDecisionRepository(
         };
     }
 
-    private static DateTimeOffset? GetDateTimeOffset(NpgsqlDataReader reader, string column)
+    internal static DateTimeOffset? GetDateTimeOffset(NpgsqlDataReader reader, string column)
     {
         var ordinal = reader.GetOrdinal(column);
         return reader.IsDBNull(ordinal) ? null : reader.GetFieldValue<DateTimeOffset>(ordinal);
     }
 
-    private static DecisionStatus ParseStatus(string value)
+    internal static DecisionStatus ParseStatus(string value)
     {
         return Enum.TryParse<DecisionStatus>(value, ignoreCase: true, out var status)
             ? status
             : DecisionStatus.DRAFT;
     }
 
-    private static DecisionRiskLevel? ParseRisk(string? value)
+    internal static DecisionRiskLevel? ParseRisk(string? value)
     {
         return Enum.TryParse<DecisionRiskLevel>(value, ignoreCase: true, out var risk) ? risk : null;
     }
 
-    private static string NormalizeTopic(string? topic)
+    internal static string NormalizeTopic(string? topic)
     {
         return string.IsNullOrWhiteSpace(topic) ? "other" : topic.Trim().ToLowerInvariant();
     }

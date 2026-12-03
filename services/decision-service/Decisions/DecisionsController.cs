@@ -10,6 +10,10 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
     public async Task<ActionResult<DecisionListResponse>> List(
         [FromQuery] int? projectId,
         [FromQuery] DecisionStatus? status,
+        [FromQuery(Name = "risk_level")] DecisionRiskLevel? riskLevel = null,
+        [FromQuery(Name = "riskLevel")] DecisionRiskLevel? legacyRiskLevel = null,
+        [FromQuery(Name = "committed_from")] DateTimeOffset? committedFrom = null,
+        [FromQuery(Name = "committed_to")] DateTimeOffset? committedTo = null,
         [FromQuery] int pageSize = 20,
         [FromQuery] int pageToken = 0,
         CancellationToken cancellationToken = default
@@ -22,9 +26,67 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
         projectId = access.ProjectId ?? projectId;
+        if (committedFrom is { } from && committedTo is { } to && from > to)
+        {
+            return BadRequest(new { committed_to = "Must be on or after committed_from." });
+        }
         var boundedPageSize = Math.Clamp(pageSize, 1, 100);
         var boundedPageToken = Math.Max(pageToken, 0);
-        return Ok(await repository.ListAsync(projectId, status, boundedPageSize, boundedPageToken, cancellationToken));
+        var filters = new DecisionFilters(
+            Status: status,
+            RiskLevel: riskLevel ?? legacyRiskLevel,
+            CommittedFrom: committedFrom,
+            CommittedTo: committedTo
+    );
+        return Ok(await repository.ListAsync(
+            projectId, filters, boundedPageSize, boundedPageToken, cancellationToken));
+    }
+    [HttpGet("export")]
+    public async Task<IActionResult> Export(
+      [FromServices] DecisionExportService exportService,
+      [FromQuery] int? projectId,
+      [FromQuery] DecisionStatus? status,
+      [FromQuery(Name = "risk_level")] DecisionRiskLevel? riskLevel = null,
+      [FromQuery(Name = "committed_from")] DateTimeOffset? committedFrom = null,
+      [FromQuery(Name = "committed_to")] DateTimeOffset? committedTo = null,
+      CancellationToken cancellationToken = default)
+    {
+        projectId ??= ProjectId();
+        if (projectId is null)
+        {
+            return BadRequest(new { project_id = "Project context is required." });
+        }
+
+        var access = await accessService.AuthorizeAsync(
+            Request, projectId, DecisionAccessAction.View, cancellationToken);
+        if (access is not { Allowed: true })
+        {
+            return DecisionAccessResponses.UnauthorizedOrForbidden(access);
+        }
+
+        if (committedFrom is { } from && committedTo is { } to && from > to)
+        {
+            return BadRequest(new { committed_to = "Must be on or after committed_from." });
+        }
+
+        var authorizedProjectId = access.ProjectId ?? projectId.Value;
+        var filters = new DecisionFilters(
+            Status: status,
+            RiskLevel: riskLevel,
+            CommittedFrom: committedFrom,
+            CommittedTo: committedTo
+        );
+
+        Response.ContentType = "text/csv; charset=utf-8";
+        Response.Headers.ContentDisposition =
+            $"attachment; filename=decision-log-{authorizedProjectId}.csv";
+        Response.Headers.CacheControl = "no-store";
+        Response.Headers["X-Accel-Buffering"] = "no";
+
+        await exportService.WriteCsvAsync(
+            authorizedProjectId, filters, Response.BodyWriter, cancellationToken);
+
+        return new EmptyResult();
     }
 
     [HttpGet("graph")]

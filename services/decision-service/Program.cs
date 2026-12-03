@@ -30,6 +30,7 @@ builder.Services.AddOptions<DjangoJwtOptions>()
 
 builder.Services.AddSingleton<DjangoJwtValidator>();
 builder.Services.AddScoped<IDecisionAccessService, JwtDecisionAccessService>();
+builder.Services.AddScoped<DecisionExportService>();
 
 var storage = builder.Configuration["DECISION_SERVICE_STORAGE"] ?? "in-memory";
 if (string.Equals(storage, "postgres", StringComparison.OrdinalIgnoreCase))
@@ -56,10 +57,16 @@ if (string.Equals(storage, "postgres", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddScoped<IDecisionConnectionsOperations>(service =>
         service.GetRequiredService<DecisionRelationshipService>());
     builder.Services.AddScoped<IDecisionRepository, PostgresDecisionRepository>();
+    builder.Services.AddScoped<IDecisionExportRepository, PostgresDecisionExportRepository>();
 }
 else
 {
     builder.Services.AddSingleton<IDecisionRepository, InMemoryDecisionRepository>();
+    builder.Services.AddSingleton<IDecisionUserDisplayNameLookup, PostgresDecisionUserDisplayNameLookup>();
+    builder.Services.AddSingleton<IDecisionExportRepository>(service =>
+        new InMemoryDecisionExportRepository(
+            (InMemoryDecisionRepository)service.GetRequiredService<IDecisionRepository>(),
+            service.GetRequiredService<IDecisionUserDisplayNameLookup>()));
     builder.Services.AddSingleton<IDecisionConnectionsOperations>(service =>
         (IDecisionConnectionsOperations)service.GetRequiredService<IDecisionRepository>());
 }

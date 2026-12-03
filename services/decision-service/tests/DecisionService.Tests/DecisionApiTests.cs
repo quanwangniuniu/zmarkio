@@ -21,7 +21,132 @@ public sealed class DecisionApiTests
     {
         Converters = { new JsonStringEnumConverter() },
     };
+    [Fact]
+    public async Task Export_for_empty_project_returns_csv_header()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
 
+        using var response = await client.GetAsync("/api/decisions/export?project_id=12");
+
+        response.EnsureSuccessStatusCode();
+        Assert.Equal("text/csv", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("decision-log-12.csv", response.Content.Headers.ContentDisposition?.FileName);
+
+        var bytes = await response.Content.ReadAsByteArrayAsync();
+        var csv = System.Text.Encoding.UTF8.GetString(bytes);
+        Assert.StartsWith("\uFEFFproject_seq,title,status,", csv);
+        Assert.Single(csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries));
+    }
+    [Theory]
+    [InlineData("+", true)]
+    [InlineData("  =", true)]
+    [InlineData("\n=", true)]
+    [InlineData("\u001F=", true)]
+    [InlineData("  ", false)]
+    public async Task Export_preserves_quotes_commas_newlines_and_unicode(
+        string prefix, bool needsApostrophe)
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+
+        const string title = "Café budget, \"First draft\"";
+        var option = prefix + "Launch phase one\r\nContinue after approval";
+
+        using var created = await client.PostAsJsonAsync(
+            "/api/decisions/drafts?project_id=12",
+            new
+            {
+                title,
+                options = new[] { new { text = option, isSelected = true, order = 1 } }
+            });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+
+        using var response = await client.GetAsync("/api/decisions/export?project_id=12");
+        response.EnsureSuccessStatusCode();
+
+        var bytes = await response.Content.ReadAsByteArrayAsync();
+        var csv = System.Text.Encoding.UTF8.GetString(bytes);
+        Assert.StartsWith("\uFEFF", csv);
+        Assert.Contains("\"Café budget, \"\"First draft\"\"\"", csv);
+
+        using var input = new StringReader(csv[1..]);
+        using var parser = new Microsoft.VisualBasic.FileIO.TextFieldParser(input);
+        parser.SetDelimiters(",");
+        parser.HasFieldsEnclosedInQuotes = true;
+        parser.TrimWhiteSpace = false;
+
+        var headers = parser.ReadFields()!;
+        var row = parser.ReadFields()!;
+
+        Assert.Equal(14, headers.Length);
+        Assert.Equal(headers.Length, row.Length);
+        Assert.Equal(title, row[Array.IndexOf(headers, "title")]);
+        var expectedOption = needsApostrophe ? "'" + option : option;
+        Assert.Equal(expectedOption, row[Array.IndexOf(headers, "selected_option_text")]);
+        Assert.True(parser.EndOfData);
+    }
+    [Fact]
+    public async Task Export_returns_forbidden_without_project_view_permission()
+    {
+        await using var factory = new DecisionApiFactory(
+            authenticated: true, allowed: false);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+
+        using var response = await client.GetAsync("/api/decisions/export?project_id=12");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.NotEqual("text/csv", response.Content.Headers.ContentType?.MediaType);
+    }
+    [Fact]
+    public async Task In_memory_export_includes_review_count_and_latest_quality()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+
+        var repository = factory.Services.GetRequiredService<IDecisionRepository>();
+        var draft = await repository.CreateAsync(
+            12, 42,
+            new CreateDecisionDraftRequest(
+                "Review export test", null, null, null, null, null,
+                false, null, null, null, []),
+            CancellationToken.None);
+
+        var committed = await repository.TransitionAsync(
+            draft.Slug, 42, DecisionTransitionAction.Commit, CancellationToken.None);
+        Assert.NotNull(committed);
+        Assert.Equal(DecisionStatus.COMMITTED, committed.Status);
+
+        using var firstReview = await client.PostAsJsonAsync(
+            $"/api/decisions/{draft.Slug}/reviews",
+            new DecisionReviewInput("Initial result", "First review", "ACCEPTABLE"));
+        Assert.Equal(HttpStatusCode.Created, firstReview.StatusCode);
+
+        using var secondReview = await client.PostAsJsonAsync(
+            $"/api/decisions/{draft.Slug}/reviews",
+            new DecisionReviewInput("Improved result", "Follow-up review", "EXCELLENT"));
+        Assert.Equal(HttpStatusCode.Created, secondReview.StatusCode);
+
+        using var export = await client.GetAsync("/api/decisions/export?project_id=12");
+        Assert.Equal(HttpStatusCode.OK, export.StatusCode);
+
+        var csv = await export.Content.ReadAsStringAsync();
+        using var input = new StringReader(csv.TrimStart('\uFEFF'));
+        using var parser = new Microsoft.VisualBasic.FileIO.TextFieldParser(input);
+        parser.SetDelimiters(",");
+        parser.HasFieldsEnclosedInQuotes = true;
+
+        var headers = parser.ReadFields()!;
+        var row = parser.ReadFields()!;
+
+        Assert.Equal("2", row[Array.IndexOf(headers, "review_count")]);
+        Assert.Equal("EXCELLENT", row[Array.IndexOf(headers, "latest_review_quality")]);
+    }
     [Fact]
     public async Task List_requires_authentication()
     {
@@ -204,7 +329,7 @@ public sealed class DecisionApiTests
         Assert.Equal("Updated", (await repository.GetAsync(draft.Slug, CancellationToken.None))!.Title);
     }
 
-    private sealed class DecisionApiFactory(bool authenticated) : WebApplicationFactory<Program>
+    private sealed class DecisionApiFactory(bool authenticated, bool allowed = true) : WebApplicationFactory<Program>
     {
         protected override IHost CreateHost(IHostBuilder builder)
         {
@@ -229,12 +354,12 @@ public sealed class DecisionApiTests
                 services.RemoveAll<IDecisionRepository>();
                 services.RemoveAll<IDecisionAccessService>();
                 services.AddSingleton<IDecisionRepository, InMemoryDecisionRepository>();
-                services.AddSingleton<IDecisionAccessService>(new TestDecisionAccessService(authenticated));
+                services.AddSingleton<IDecisionAccessService>(new TestDecisionAccessService(authenticated, allowed));
             });
         }
     }
 
-    private sealed class TestDecisionAccessService(bool authenticated) : IDecisionAccessService
+    private sealed class TestDecisionAccessService(bool authenticated, bool allowed) : IDecisionAccessService
     {
         public Task<DecisionAccessContext?> AuthorizeAsync(
             HttpRequest request,
@@ -249,7 +374,7 @@ public sealed class DecisionApiTests
             }
 
             return Task.FromResult<DecisionAccessContext?>(new DecisionAccessContext(
-                true,
+                allowed,
                 42,
                 "tester@example.com",
                 false,
