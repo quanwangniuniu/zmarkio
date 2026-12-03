@@ -6,6 +6,57 @@ namespace DecisionService.Tests;
 public sealed class InMemoryDecisionApprovalTests
 {
     [Fact]
+    public async Task Export_resolves_author_committer_and_approver_names()
+    {
+        var repository = new InMemoryDecisionRepository();
+        var exportRepository = new InMemoryDecisionExportRepository(
+            repository, new TestDisplayNameLookup());
+        var ct = CancellationToken.None;
+        var draft = await repository.CreateAsync(
+            10, 1,
+            new CreateDecisionDraftRequest(
+                "Actor names", null, DecisionRiskLevel.HIGH, null, null, null,
+                false, null, null, null, null),
+            ct);
+
+        var committed = await repository.TransitionAsync(
+            draft.Slug, 2, DecisionTransitionAction.Commit, ct);
+        Assert.Equal(DecisionStatus.AWAITING_APPROVAL, committed?.Status);
+
+        var approved = await repository.TransitionAsync(
+            draft.Slug, 3, DecisionTransitionAction.Approve, ct);
+        Assert.Equal(DecisionStatus.COMMITTED, approved?.Status);
+
+        var rows = new List<DecisionExportRow>();
+        await foreach (var row in exportRepository.ExportAsync(10, new DecisionFilters(), ct))
+        {
+            rows.Add(row);
+        }
+
+        var exported = Assert.Single(rows);
+        Assert.Equal("Alex Morgan", exported.Author);
+        Assert.Equal("Sam Chen", exported.CommittedBy);
+        Assert.Equal("qa-approver", exported.ApprovedBy);
+    }
+
+    private sealed class TestDisplayNameLookup : IDecisionUserDisplayNameLookup
+    {
+        public Task<IReadOnlyDictionary<int, string>> GetNamesAsync(
+            int[] userIds,
+            CancellationToken ct)
+        {
+            var names = new Dictionary<int, string>
+            {
+                [1] = "Alex Morgan",
+                [2] = "Sam Chen",
+                [3] = "qa-approver"
+            };
+
+            return Task.FromResult<IReadOnlyDictionary<int, string>>(
+                userIds.Where(names.ContainsKey).ToDictionary(id => id, id => names[id]));
+        }
+    }
+    [Fact]
     public async Task Approval_preserves_submission_snapshot_and_records_audit()
     {
         var repository = new InMemoryDecisionRepository();

@@ -1,10 +1,10 @@
 using System.Collections.Concurrent;
-using System.Runtime.CompilerServices;
 using DecisionService.Decisions.Relationships;
 
 namespace DecisionService.Decisions;
 
-public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionConnectionsOperations
+public sealed partial class InMemoryDecisionRepository
+    : IDecisionRepository, IDecisionConnectionsOperations
 {
     private readonly ConcurrentDictionary<int, DecisionRecord> _decisions = new();
     private int _nextDecisionId = 1;
@@ -25,7 +25,7 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
             hasMore ? (pageToken + pageSize).ToString() : null
         ));
     }
-    private IEnumerable<DecisionRecord> QueryDecisions(int? projectId, DecisionFilters filters)
+    internal IEnumerable<DecisionRecord> QueryDecisions(int? projectId, DecisionFilters filters)
     {
         return _decisions.Values
             .Where(decision => projectId is null || decision.ProjectId == projectId)
@@ -33,39 +33,9 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
             .Where(decision => filters.RiskLevel is null || decision.RiskLevel == filters.RiskLevel)
             .Where(decision => filters.CommittedFrom is null || decision.CommittedAt >= filters.CommittedFrom)
             .Where(decision => filters.CommittedTo is null || decision.CommittedAt < filters.CommittedTo)
-            .OrderByDescending(decision => decision.LastEditedAt);
+            .OrderByDescending(decision => decision.LastEditedAt)
+            .ThenByDescending(decision => decision.Id);
     }
-    public async IAsyncEnumerable<DecisionExportRow> ExportAsync(
-    int projectId,
-    DecisionFilters filters,
-    [EnumeratorCancellation] CancellationToken ct)
-    {
-        await Task.CompletedTask;
-
-        foreach (var decision in QueryDecisions(projectId, filters))
-        {
-            ct.ThrowIfCancellationRequested();
-            var summary = ToSummary(decision);
-
-            yield return new DecisionExportRow(
-                ProjectSeq: summary.ProjectSeq,
-                Title: summary.Title,
-                Status: summary.Status,
-                RiskLevel: summary.RiskLevel,
-                Confidence: summary.ConfidenceScore,
-                Topic: summary.Topic,
-                SelectedOptionText: summary.SelectedOptionText,
-                Author: summary.CreatedBy?.ToString(),
-                CommittedBy: decision.CommittedBy?.ToString(),
-                CommittedAt: decision.CommittedAt,
-                ApprovedBy: decision.ApprovedBy?.ToString(),
-                ApprovedAt: decision.ApprovedAt,
-                ReviewCount: decision.Reviews.Count,
-                LatestReviewQuality: decision.Reviews.FirstOrDefault()?.DecisionQuality
-            );
-        }
-    }
-
     public Task<DecisionDetailDto?> GetAsync(string lookup, CancellationToken ct)
     {
         return Task.FromResult<DecisionDetailDto?>(Find(lookup) is { } decision ? ToDetail(decision) : null);
@@ -408,79 +378,6 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
         return Task.FromResult(
             _decisions.TryUpdate(existing.Id, updatedDecision, existing));
     }
-
-    public Task<DecisionConnectionsResponse?> GetConnectionsAsync(string lookup, CancellationToken ct)
-    {
-        if (Find(lookup) is not { } existing)
-        {
-            return Task.FromResult<DecisionConnectionsResponse?>(null);
-        }
-        return Task.FromResult<DecisionConnectionsResponse?>(new DecisionConnectionsResponse(
-            new DecisionConnectionSelfDto(existing.Id, existing.ProjectSeq),
-            Array.Empty<DecisionConnectionNodeDto>(),
-            Array.Empty<DecisionConnectionEdgeDto>()
-        ));
-    }
-
-    public Task<DecisionConnectionsResponse?> UpdateConnectionsAsync(string lookup, int? actorId, bool isSuperuser, DecisionConnectionsUpdateRequest request, CancellationToken ct)
-    {
-        return Find(lookup) is null
-            ? Task.FromResult<DecisionConnectionsResponse?>(null)
-            : Task.FromException<DecisionConnectionsResponse?>(new DecisionConnectionsNotSupportedException());
-    }
-
-    private static void RejectUnsupportedParents(IReadOnlyList<int>? parentIds)
-    {
-        if (parentIds is { Count: > 0 })
-        {
-            throw new DecisionValidationException(
-                "parentDecisionIds", "Parent relationships are not supported by the configured Decision storage.");
-        }
-    }
-
-    public Task<DecisionGraphResponse> GetGraphAsync(int projectId, bool allProjects, int userId, bool isSuperuser, CancellationToken ct)
-    {
-        var projectIds = allProjects
-            ? _decisions.Values
-                .Where(decision => decision.ProjectId.HasValue)
-                .Select(decision => decision.ProjectId!.Value)
-                .Distinct()
-                .ToHashSet()
-            : new HashSet<int> { projectId };
-
-        var nodes = _decisions.Values
-            .Where(decision => decision.ProjectId.HasValue && projectIds.Contains(decision.ProjectId.Value))
-            .OrderBy(decision => decision.ProjectId)
-            .ThenBy(decision => decision.ProjectSeq)
-            .ThenBy(decision => decision.Id)
-            .Select(decision => new DecisionGraphNodeDto(
-                decision.Id,
-                decision.Slug,
-                decision.Title,
-                decision.Status,
-                decision.ProjectSeq,
-                decision.CreatedAt,
-                decision.LastEditedAt,
-                decision.ProjectId,
-                decision.ProjectName,
-                null,
-                null,
-                decision.Topic,
-                TopicLabel(decision.Topic),
-                decision.RiskLevel
-            ))
-            .ToList();
-
-        var topics = nodes
-            .Select(node => node.Topic)
-            .Distinct()
-            .OrderBy(TopicLabel)
-            .Select(topic => new DecisionGraphTopicDto(topic, TopicLabel(topic), TopicLabel(topic)))
-            .ToList();
-
-        return Task.FromResult(new DecisionGraphResponse(nodes, Array.Empty<DecisionGraphEdgeDto>(), topics));
-    }
-
     public Task<DecisionTopicLabelResponse?> UpsertTopicLabelAsync(int projectId, string topic, string title, CancellationToken ct)
     {
         var normalizedTopic = NormalizeTopic(topic);
@@ -645,7 +542,7 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
         return char.ToUpperInvariant(value[0]) + value[1..];
     }
 
-    private static DecisionSummaryDto ToSummary(DecisionRecord decision)
+    internal static DecisionSummaryDto ToSummary(DecisionRecord decision)
     {
         return new DecisionSummaryDto(
             decision.Id,
@@ -724,7 +621,7 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
     IReadOnlyList<DecisionStateTransitionRecord> StateTransitions,
     IReadOnlyList<DecisionCommitRecord> CommitRecords
 );
-    private sealed record DecisionRecord
+    internal sealed record DecisionRecord
     {
         public required int Id { get; init; }
         public required string Slug { get; init; }

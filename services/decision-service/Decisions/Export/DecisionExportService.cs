@@ -4,7 +4,7 @@ using System.Text;
 
 namespace DecisionService.Decisions;
 
-public sealed class DecisionExportService(IDecisionRepository repository)
+public sealed class DecisionExportService(IDecisionExportRepository repository)
 {
     private const string Header =
         "\uFEFFproject_seq,title,status,risk_level,confidence,topic,selected_option_text,author," +
@@ -67,7 +67,24 @@ public sealed class DecisionExportService(IDecisionRepository repository)
             return string.Empty;
         }
 
-        if (value.Length > 0 && (value[0] is '=' or '+' or '-' or '@' or '\t' or '\r'))
+        var prefixLength = 0;
+        var hasLeadingControl = false;
+
+        while (prefixLength < value.Length)
+        {
+            var character = value[prefixLength];
+            var isControl = char.IsControl(character);
+            if (!isControl && !char.IsWhiteSpace(character))
+            {
+                break;
+            }
+
+            hasLeadingControl |= isControl;
+            prefixLength++;
+        }
+
+        if (hasLeadingControl ||
+            (prefixLength < value.Length && (value[prefixLength] is '=' or '+' or '-' or '@')))
         {
             value = "'" + value;
         }

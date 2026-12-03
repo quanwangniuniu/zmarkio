@@ -85,13 +85,19 @@ public sealed class MigratedDatabase : IAsyncLifetime
 
     public PostgresDecisionRepository Repository(out DecisionRelationshipService relationships)
     {
-        var connections = new TenantConnectionFactory(
-            DataSource,
-            new DjangoJwtValidator(Options.Create(new DjangoJwtOptions { SigningKey = "test-signing-key" })),
-            new HttpContextAccessor());
+        var connections = CreateConnections();
         relationships = Relationships(connections);
         return new PostgresDecisionRepository(connections, relationships);
     }
+
+    public PostgresDecisionExportRepository ExportRepository() => new(CreateConnections());
+
+    private TenantConnectionFactory CreateConnections() =>
+        new(
+            DataSource,
+            new DjangoJwtValidator(Options.Create(
+                new DjangoJwtOptions { SigningKey = "test-signing-key" })),
+            new HttpContextAccessor());
 
     public static DecisionRelationshipService Relationships(TenantConnectionFactory connections) =>
         new(connections, new PostgresDecisionRelationshipRepository());
@@ -233,7 +239,7 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
         FROM generate_series(1, 10000) AS series(seq);
         """);
 
-        var service = new DecisionExportService(repository);
+        var service = new DecisionExportService(database.ExportRepository());
         var pipe = new System.IO.Pipelines.Pipe(
             new System.IO.Pipelines.PipeOptions(
                 pauseWriterThreshold: 16 * 1024,
@@ -320,7 +326,7 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
     };
 
         var exportSequences = new List<int>();
-        await foreach (var row in repository.ExportAsync(exportProjectId, filters, ct))
+        await foreach (var row in database.ExportRepository().ExportAsync(exportProjectId, filters, ct))
         {
             exportSequences.Add(row.ProjectSeq);
         }
@@ -363,7 +369,7 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
         """);
 
         var rows = new List<DecisionExportRow>();
-        await foreach (var row in repository.ExportAsync(
+        await foreach (var row in database.ExportRepository().ExportAsync(
             projectId, new DecisionFilters(), CancellationToken.None))
         {
             rows.Add(row);

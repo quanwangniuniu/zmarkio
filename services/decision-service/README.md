@@ -42,6 +42,12 @@ curl http://localhost/api/decisions/
 
 The service validates the JWT itself and checks Decision project membership directly from the database. Django no longer owns the Decision API routes in the local gateway path.
 
+## CSV export memory usage
+
+The PostgreSQL backend streams decision records row by row, keeping application memory bounded as the number of exported decisions grows.
+
+The in-memory backend sorts and buffers all matching decisions before writing the first CSV row. Its additional memory usage during export grows with the number of matching decisions.
+
 ## Initial API Boundary
 
 - `GET /health`

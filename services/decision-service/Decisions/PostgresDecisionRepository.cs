@@ -80,11 +80,6 @@ public sealed class PostgresDecisionRepository(
             hasMore ? (pageToken + pageSize).ToString() : null
         );
     }
-    public IAsyncEnumerable<DecisionExportRow> ExportAsync(
-    int projectId,
-    DecisionFilters filters,
-    CancellationToken ct)
-    => PostgresDecisionExportRepository.ExportAsync(connections, projectId, filters, ct);
     public async Task<DecisionDetailDto?> GetAsync(string lookup, CancellationToken ct)
     {
         await using var session = await connections.OpenAsync(ct);

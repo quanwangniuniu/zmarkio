@@ -81,6 +81,47 @@ public sealed class DecisionApiTests
         Assert.Equal("'" + option, row[Array.IndexOf(headers, "selected_option_text")]);
         Assert.True(parser.EndOfData);
     }
+    [Theory]
+    [InlineData("=", true)]
+    [InlineData("  =", true)]
+    [InlineData("\n=", true)]
+    [InlineData("\t=", true)]
+    [InlineData("\u001F=", true)]
+    [InlineData("  Plain text", false)]
+    public async Task Export_protects_formula_prefixes_after_leading_characters(
+    string option, bool needsPrefix)
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+
+        using var created = await client.PostAsJsonAsync(
+            "/api/decisions/drafts?project_id=12",
+            new
+            {
+                title = "CSV formula protection test",
+                options = new[] { new { text = option, isSelected = true, order = 1 } }
+            });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+
+        using var response = await client.GetAsync("/api/decisions/export?project_id=12");
+        response.EnsureSuccessStatusCode();
+
+        var csv = await response.Content.ReadAsStringAsync();
+        using var input = new StringReader(csv.TrimStart('\uFEFF'));
+        using var parser = new Microsoft.VisualBasic.FileIO.TextFieldParser(input);
+        parser.SetDelimiters(",");
+        parser.HasFieldsEnclosedInQuotes = true;
+        parser.TrimWhiteSpace = false;
+
+        var headers = parser.ReadFields()!;
+        var row = parser.ReadFields()!;
+        var expected = needsPrefix ? "'" + option : option;
+
+        Assert.Equal(headers.Length, row.Length);
+        Assert.Equal(expected, row[Array.IndexOf(headers, "selected_option_text")]);
+        Assert.True(parser.EndOfData);
+    }
     [Fact]
     public async Task Export_returns_forbidden_without_project_view_permission()
     {
