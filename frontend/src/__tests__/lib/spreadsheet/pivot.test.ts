@@ -10,6 +10,7 @@ import {
   type SourceColumn,
   type SourceRow,
 } from '@/lib/spreadsheet/pivot';
+import { getPivotHeaderLayout } from '@/lib/spreadsheet/pivotHeaderLayout';
 
 const columns: SourceColumn[] = [
   { index: 0, header: 'Region' },
@@ -141,6 +142,80 @@ describe('buildPivotTable', () => {
       showGrandTotalRow: false,
     });
     expect(result.body.length).toBe(1);
+  });
+});
+
+describe('materialized pivot header layout', () => {
+  const field = 'Net Revenue Attributed To Returning Customers';
+  const label = 'Enterprise Customer Acquisition Campaign Australia';
+  const defaultColumnWidth = 120;
+  const defaultRowHeight = 24;
+  const paddingX = 4;
+  const measureText = (text: string) => text.length * 8;
+
+  function layoutFor(group: string, columnWidths: Record<number, number> = {}) {
+    const config = {
+      rows: ['Region'], columns: ['Campaign'], values: [{ field, aggregation: 'SUM' as const }],
+    };
+    const result = buildPivotTable(
+      [{ 0: 'East', 1: group, 2: '125' }],
+      ['Region', 'Campaign', field].map((header, index) => ({ index, header })),
+      config,
+    );
+    const cells = [...result.headers, ...result.body];
+    return getPivotHeaderLayout({
+      config, columnCount: result.colCount, getText: (row, col) => String(cells[row]?.[col] ?? ''),
+      measureText, columnWidths, defaultColumnWidth, defaultRowHeight,
+      paddingX, paddingY: 2,
+    });
+  }
+
+  it('fits typical group and metric labels into two lines and caps unusually wide columns', () => {
+    const typical = layoutFor(label);
+    expect(typical.headerRowCount).toBe(2);
+    expect(typical.wrappedCells).toEqual(new Set(['0:1', '1:1']));
+    expect(typical.rowHeights).toEqual({ 0: defaultRowHeight * 2, 1: defaultRowHeight * 2 });
+    // The narrowest two-line word break is after "Enterprise Customer".
+    expect(typical.columnWidths[1]).toBeGreaterThanOrEqual(measureText('Acquisition Campaign Australia'));
+    expect(typical.columnWidths[1]).toBeLessThan(measureText(label));
+
+    const capped = layoutFor(label.repeat(10));
+    expect(capped.columnWidths[1]).toBeLessThanOrEqual(defaultColumnWidth * 4);
+    expect(capped.rowHeights[0]).toBeGreaterThan(defaultRowHeight * 2);
+  });
+
+  it('treats a configured column with no group values as a single header row', () => {
+    const layout = layoutFor('');
+    expect(layout.headerRowCount).toBe(1);
+    expect(layout.wrappedCells).toEqual(new Set(['0:1']));
+    expect(layout.rowHeights[1]).toBeUndefined();
+  });
+
+  it('fits a hyphenated group into two lines at a hyphen break', () => {
+    const layout = layoutFor('Enterprise-Customer-Acquisition-Campaign-Australia');
+    const contentWidth = layout.columnWidths[1] - 2 * paddingX - 1;
+    expect(contentWidth).toBeGreaterThanOrEqual(measureText('Acquisition-Campaign-Australia'));
+    expect(layout.rowHeights[0]).toBe(defaultRowHeight * 2);
+  });
+
+  it('accounts for both hyphens and spaces at a manually narrowed width', () => {
+    // Each line fits 17 characters: "Campaign-", "International", then "total".
+    const layout = layoutFor('Campaign-International total', { 1: 152 });
+    expect(layout.columnWidths[1]).toBeUndefined();
+    expect(layout.rowHeights[0]).toBe(defaultRowHeight * 3);
+  });
+
+  it.each([
+    { group: 'ACQ_-(APAC)-Australia', charactersPerLine: 11, lines: 3 },
+    { group: 'Paid--Paid--Search', charactersPerLine: 11, lines: 2 },
+    { group: 'Promo -Enterprise', charactersPerLine: 10, lines: 2 },
+    { group: 'Sale -1234567', charactersPerLine: 7, lines: 3 },
+    { group: '(Paid-)Australia', charactersPerLine: 8, lines: 2 },
+  ])('reserves $lines lines for "$group" at $charactersPerLine characters per line', ({
+    group, charactersPerLine, lines,
+  }) => {
+    const columnWidth = charactersPerLine * measureText('M') + 2 * paddingX + 1;
+    expect(layoutFor(group, { 1: columnWidth }).rowHeights[0]).toBe(defaultRowHeight * lines);
   });
 });
 

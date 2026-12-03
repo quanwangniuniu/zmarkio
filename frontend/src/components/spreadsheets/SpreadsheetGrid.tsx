@@ -23,6 +23,8 @@ import {
   type SparklinePayload,
 } from '@/components/spreadsheets/sparklineData';
 import { adjustFormulaReferences, colLabelToIndex } from '@/lib/spreadsheet/formulaFill';
+import { getPivotHeaderLayout } from '@/lib/spreadsheet/pivotHeaderLayout';
+import type { PivotConfigDTO } from '@/types/spreadsheet';
 import { ApplyHighlightParams } from '@/types/patterns';
 import BrandSelect from '@/components/ui/BrandSelect';
 import type { SheetPresenceUser } from '@/lib/sheetSocketStore';
@@ -50,6 +52,7 @@ interface SpreadsheetGridProps {
   loading?: boolean;
   spreadsheetName?: string;
   sheetName?: string;
+  pivotConfig?: Pick<PivotConfigDTO, 'rows_config' | 'columns_config' | 'values_config'> | null;
   /** Number of rows to freeze (0 = none, 1 = freeze first row). Sheet-level property. */
   frozenRowCount?: number;
   /** Called when freeze header is toggled; parent should update sheet state and pass new frozenRowCount. */
@@ -319,6 +322,9 @@ const DEFAULT_CELL_FORMAT: CellFormat = {
   fontSize: null,
   numberFormat: null,
 };
+const EMPTY_CELL_FORMATS = new Map<CellKey, CellFormat>();
+const pivotHeaderLineHeight = (format: CellFormat) =>
+  Math.max(ROW_HEIGHT - 2 * CELL_PADDING_Y, (format.fontSize ?? CELL_FONT_SIZE) * 1.25);
 
 const parseColumnFilterExpression = (input: string): ParsedColumnFilter | null => {
   const trimmed = input.trim();
@@ -611,6 +617,7 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
   loading = false,
   spreadsheetName,
   sheetName,
+  pivotConfig,
   onFormulaCommit,
   onInsertRowCommit,
   onInsertColumnCommit,
@@ -681,7 +688,11 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
   const cellHighlights = cellHighlightsBySheet[sheetId] ?? new Map();
   const rowHighlights = rowHighlightsBySheet[sheetId] ?? {};
   const colHighlights = colHighlightsBySheet[sheetId] ?? {};
-  const cellFormats = cellFormatsBySheet[sheetId] ?? new Map();
+  const cellFormats = cellFormatsBySheet[sheetId] ?? EMPTY_CELL_FORMATS;
+  const getCellFormat = useCallback(
+    (row: number, col: number): CellFormat => cellFormats.get(getCellKey(row, col)) ?? DEFAULT_CELL_FORMAT,
+    [cellFormats]
+  );
 
   const highlightOpsRef = useRef<HighlightOp[]>([]);
   const highlightFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -827,7 +838,12 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
     const cachedCells = cellCache.get(sheetId) || new Map();
     setCells(new Map(cachedCells));
     
-    // Reset selection when switching sheets
+    // Only switching sheets resets the viewport and the user's manual sizes.
+    setCellCanvasLoading(true);
+    if (gridRef.current) {
+      gridRef.current.scrollTop = 0;
+      gridRef.current.scrollLeft = 0;
+    }
     setActiveCell(null);
     setAnchorCell(null);
     setFocusCell(null);
@@ -917,11 +933,79 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
   // native text editing (typing, Backspace/Delete, Ctrl/Cmd+Z, etc.) works.
   const isEditing = mode === 'edit';
 
-  const rowSizeIndex = useMemo(() => buildSizeIndex(rowHeights, ROW_HEIGHT), [rowHeights]);
-  const colSizeIndex = useMemo(() => buildSizeIndex(colWidths, COLUMN_WIDTH), [colWidths]);
+  const hasPivotConfig = !!pivotConfig?.rows_config.length && !!pivotConfig.values_config.length;
+  const firstMetricColumn = hasPivotConfig ? pivotConfig.rows_config.length : null;
+  const [pivotMeasurement, setPivotMeasurement] = useState<{
+    context: CanvasRenderingContext2D;
+    fontFamily: string;
+  } | null>(null);
+  useEffect(() => {
+    if (!hasPivotConfig || !gridRef.current || typeof CanvasRenderingContext2D === 'undefined') {
+      setPivotMeasurement(null);
+      return;
+    }
+    let context: CanvasRenderingContext2D | null;
+    try {
+      context = document.createElement('canvas').getContext('2d');
+    } catch {
+      context = null;
+    }
+    if (!context) {
+      setPivotMeasurement(null);
+      return;
+    }
+    const fontFamily = getComputedStyle(gridRef.current).fontFamily || 'sans-serif';
+    const updateMeasurement = () => setPivotMeasurement({ context, fontFamily });
+    updateMeasurement();
+    document.fonts?.addEventListener('loadingdone', updateMeasurement);
+    return () => document.fonts?.removeEventListener('loadingdone', updateMeasurement);
+  }, [hasPivotConfig, sheetId]);
 
-  const getRowHeight = useCallback((row: number) => rowHeights[row] ?? ROW_HEIGHT, [rowHeights]);
-  const getColumnWidth = useCallback((col: number) => colWidths[col] ?? COLUMN_WIDTH, [colWidths]);
+  const pivotLayout = useMemo(() => {
+    if (!pivotConfig || !hasPivotConfig || !pivotMeasurement) return null;
+    const [firstTile] = enumerateTilesInRange(0, 1, 0, 0, rowCount, colCount);
+    const firstTileLoaded = loadedRangesCache.get(sheetId)?.has(makeRangeKey(firstTile));
+    const { context, fontFamily } = pivotMeasurement;
+    let measuredFormat: CellFormat | undefined;
+    return getPivotHeaderLayout({
+      config: {
+        rows: pivotConfig.rows_config,
+        columns: pivotConfig.columns_config,
+        values: pivotConfig.values_config,
+      },
+      columnCount: colCount,
+      // A sparse response omits A2 when blank. Until its tile arrives, A2 is unknown.
+      getText: (row, col) => cells.get(getCellKey(row, col))?.rawInput ??
+        (row === 1 && col === 0 && firstTileLoaded ? '' : undefined),
+      measureText: (text, row, col) => {
+        const format = getCellFormat(row, col);
+        if (format !== measuredFormat) {
+          const size = format.fontSize ?? CELL_FONT_SIZE;
+          context.font = `${format.italic ? 'italic' : 'normal'} ${format.bold ? 'bold' : 'normal'} ${size}px ${format.fontFamily || fontFamily}`;
+          measuredFormat = format;
+        }
+        return context.measureText(text).width;
+      },
+      getLineHeight: (row, col) => pivotHeaderLineHeight(getCellFormat(row, col)),
+      columnWidths: colWidths,
+      defaultColumnWidth: COLUMN_WIDTH,
+      defaultRowHeight: ROW_HEIGHT,
+      paddingX: CELL_PADDING_X,
+      paddingY: CELL_PADDING_Y,
+    });
+  }, [pivotConfig, hasPivotConfig, pivotMeasurement, rowCount, colCount, sheetId, cells, getCellFormat, colWidths]);
+
+  const effectiveRowHeights = useMemo(
+    () => pivotLayout ? { ...pivotLayout.rowHeights, ...rowHeights } : rowHeights, [pivotLayout, rowHeights]
+  );
+  const effectiveColWidths = useMemo(
+    () => pivotLayout ? { ...pivotLayout.columnWidths, ...colWidths } : colWidths, [pivotLayout, colWidths]
+  );
+  const rowSizeIndex = useMemo(() => buildSizeIndex(effectiveRowHeights, ROW_HEIGHT), [effectiveRowHeights]);
+  const colSizeIndex = useMemo(() => buildSizeIndex(effectiveColWidths, COLUMN_WIDTH), [effectiveColWidths]);
+
+  const getRowHeight = useCallback((row: number) => effectiveRowHeights[row] ?? ROW_HEIGHT, [effectiveRowHeights]);
+  const getColumnWidth = useCallback((col: number) => effectiveColWidths[col] ?? COLUMN_WIDTH, [effectiveColWidths]);
 
   const getRowOffset = useCallback(
     (rowIndex: number) => {
@@ -1311,7 +1395,7 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
       startColumn: number,
       endColumn: number,
       force: boolean = false,
-      loadOptions?: { includeSheetDimensions?: boolean }
+      loadOptions?: { includeSheetDimensions?: boolean; includePivotHeaders?: boolean }
     ) => {
       const requestGeneration = cellCacheGenerationRef.current;
       const wantSheetDimensions = loadOptions?.includeSheetDimensions !== false;
@@ -1328,10 +1412,20 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
       const tiles = enumerateTilesInRange(startRow, endRow, startColumn, endColumn, rLimit, cLimit);
       if (tiles.length === 0) return;
 
+      const tilesByKey = new Map(tiles.map((tile) => [makeRangeKey(tile), tile]));
       if (force) {
-        for (const t of tiles) {
-          const k = makeRangeKey(t);
-          loadedRanges?.delete(k);
+        for (const key of tilesByKey.keys()) {
+          loadedRanges?.delete(key);
+        }
+      }
+
+      if (loadOptions?.includePivotHeaders && firstMetricColumn !== null) {
+        // A distant viewport still needs the first row label, first metric, and
+        // its own columns' headers. Skip all columns between those ranges.
+        for (const [first, last] of [[0, 0], [firstMetricColumn, firstMetricColumn], [startColumn, endColumn]]) {
+          for (const tile of enumerateTilesInRange(0, 1, first, last, rLimit, cLimit)) {
+            tilesByKey.set(makeRangeKey(tile), tile);
+          }
         }
       }
 
@@ -1339,10 +1433,8 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
       const newTileTasks: Array<() => Promise<void>> = [];
       let willSendSheetDimensions = wantSheetDimensions;
 
-      for (const tile of tiles) {
-        const rangeKey = makeRangeKey(tile);
-        const cacheHit = !force && !!loadedRanges && loadedRanges.has(rangeKey);
-        if (cacheHit) {
+      for (const [rangeKey, tile] of tilesByKey) {
+        if (loadedRanges?.has(rangeKey)) {
           continue;
         }
 
@@ -1451,7 +1543,7 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
             console.error('Failed to load cell range:', error);
           } finally {
             const currentForSheet = inFlightRangeRequests.get(sheetId);
-            if (currentForSheet) {
+            if (currentForSheet?.get(rangeKey) === p) {
               currentForSheet.delete(rangeKey);
             }
             completeTileRead();
@@ -1466,7 +1558,7 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
         await Promise.all(toAwait);
       }
     },
-    [spreadsheetId, sheetId, markTileLoaded, resizeGrid, rowCount, colCount]
+    [spreadsheetId, sheetId, markTileLoaded, resizeGrid, rowCount, colCount, firstMetricColumn]
   );
 
   const applyCellsFromResponse = useCallback(
@@ -1725,7 +1817,8 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
       range.endRow,
       range.startColumn,
       range.endColumn,
-      true
+      true,
+      { includePivotHeaders: true }
     );
     const finishLoading = () => {
       canonicalRefreshInFlightRef.current = Math.max(
@@ -2440,17 +2533,10 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
     ]
   );
 
-  // Load initial visible range on mount and when sheetId changes
+  // Width and height changes can reveal new cells without a sheet switch.
   useEffect(() => {
-    setCellCanvasLoading(true);
     if (isGridLoading) return;
     let cancelled = false;
-
-    // Reset scroll position to top when switching sheets (only on sheetId change)
-    if (gridRef.current) {
-      gridRef.current.scrollTop = 0;
-      gridRef.current.scrollLeft = 0;
-    }
     
     // Small delay to ensure DOM is ready and table height is calculated
     const timer = setTimeout(() => {
@@ -2462,10 +2548,6 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
         finishLoading();
         return;
       }
-      // Ensure scroll position is still at top (prevent any auto-scroll)
-      if (gridRef.current.scrollTop !== 0) {
-        gridRef.current.scrollTop = 0;
-      }
       const range = computeVisibleRange();
       setVisibleRange({
         startRow: range.startRow,
@@ -2473,7 +2555,9 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
         startCol: range.startColumn,
         endCol: range.endColumn,
       });
-      const maybePromise = loadCellRange(range.startRow, range.endRow, range.startColumn, range.endColumn);
+      const maybePromise = loadCellRange(range.startRow, range.endRow, range.startColumn, range.endColumn, false, {
+        includePivotHeaders: true,
+      });
       if (maybePromise && typeof (maybePromise as Promise<void>).then === 'function') {
         void (maybePromise as Promise<void>).finally(finishLoading);
       } else {
@@ -2504,6 +2588,7 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
       const range = computeVisibleRange();
       loadCellRange(range.startRow, range.endRow, range.startColumn, range.endColumn, false, {
         includeSheetDimensions: false,
+        includePivotHeaders: true,
       });
       setVisibleRange({
         startRow: range.startRow,
@@ -2675,14 +2760,6 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
       return cellHighlights.get(key) ?? rowHighlights[row] ?? colHighlights[col] ?? null;
     },
     [cellHighlights, rowHighlights, colHighlights]
-  );
-
-  const getCellFormat = useCallback(
-    (row: number, col: number): CellFormat => {
-      const key = getCellKey(row, col);
-      return cellFormats.get(key) ?? DEFAULT_CELL_FORMAT;
-    },
-    [cellFormats]
   );
 
   const normalizeHeader = useCallback((value: string) => value.trim().replace(/\s+/g, ' '), []);
@@ -5980,11 +6057,22 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
     minHeight: `${height}px`,
   });
 
-  const getCellContentStyle = (height: number): React.CSSProperties => ({
-    ...cellContentBaseStyle,
-    height: `${height}px`,
-    lineHeight: `${Math.max(0, height - CELL_PADDING_Y * 2)}px`,
-  });
+  const getCellContentStyle = (row: number, col: number, height: number): React.CSSProperties => {
+    const format = getCellFormat(row, col);
+    const wraps = pivotLayout?.wrappedCells.has(getCellKey(row, col));
+    return {
+      ...cellContentBaseStyle,
+      height,
+      lineHeight: `${wraps ? pivotHeaderLineHeight(format) : Math.max(0, height - CELL_PADDING_Y * 2)}px`,
+      ...(wraps && { display: 'block', whiteSpace: 'normal', overflowWrap: 'anywhere', textOverflow: 'clip' }),
+      fontWeight: format.bold ? 700 : undefined,
+      fontStyle: format.italic ? 'italic' : undefined,
+      textDecoration: format.strikethrough ? 'line-through' : undefined,
+      color: format.textColor ?? undefined,
+      fontFamily: format.fontFamily ?? undefined,
+      fontSize: format.fontSize ?? CELL_FONT_SIZE,
+    };
+  };
 
   const getCellInputStyle = (height: number): React.CSSProperties => ({
     ...cellInputBaseStyle,
@@ -7214,17 +7302,7 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
                         ) : (
                           <div
                             className="text-gray-900"
-                            style={{
-                              ...getCellContentStyle(rowHeight),
-                              fontWeight: getCellFormat(row, col).bold ? 700 : undefined,
-                              fontStyle: getCellFormat(row, col).italic ? 'italic' : undefined,
-                              textDecoration: getCellFormat(row, col).strikethrough ? 'line-through' : undefined,
-                              color: getCellFormat(row, col).textColor ?? undefined,
-                              fontFamily: getCellFormat(row, col).fontFamily ?? undefined,
-                              ...(getCellFormat(row, col).fontSize != null
-                                ? { fontSize: `${getCellFormat(row, col).fontSize}px` }
-                                : {}),
-                            }}
+                            style={getCellContentStyle(row, col, rowHeight)}
                           >
                             {sparkline ? (
                               <SparklineCell payload={sparkline} width={colWidth} height={rowHeight} />
@@ -7442,17 +7520,7 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
                         ) : (
                           <div
                             className="text-gray-900"
-                            style={{
-                              ...getCellContentStyle(rowHeight),
-                              fontWeight: getCellFormat(row, col).bold ? 700 : undefined,
-                              fontStyle: getCellFormat(row, col).italic ? 'italic' : undefined,
-                              textDecoration: getCellFormat(row, col).strikethrough ? 'line-through' : undefined,
-                              color: getCellFormat(row, col).textColor ?? undefined,
-                              fontFamily: getCellFormat(row, col).fontFamily ?? undefined,
-                              ...(getCellFormat(row, col).fontSize != null
-                                ? { fontSize: `${getCellFormat(row, col).fontSize}px` }
-                                : {}),
-                            }}
+                            style={getCellContentStyle(row, col, rowHeight)}
                           >
                             {sparkline ? (
                               <SparklineCell payload={sparkline} width={colWidth} height={rowHeight} />
