@@ -548,6 +548,22 @@ public sealed class DecisionApiTests
     }
 
     [Fact]
+    public async Task Topic_label_create_reuses_a_topic_saved_before_the_key_rule()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+        await SeedDecisionWithTopicAsync(factory, "budget shift");
+
+        var response = await client.PostAsJsonAsync($"/api/decisions/topic-labels/{Uri.EscapeDataString("Budget Shift")}", new { title = "Budget Shift" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var label = await response.Content.ReadFromJsonAsync<DecisionTopicLabelResponse>();
+        Assert.Equal("budget shift", label!.Topic);
+    }
+
+    [Fact]
     public async Task Topic_label_rename_accepts_a_topic_saved_before_the_key_rule()
     {
         await using var factory = new DecisionApiFactory(authenticated: true);

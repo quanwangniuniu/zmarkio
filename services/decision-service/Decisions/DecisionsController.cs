@@ -105,7 +105,9 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
         {
             // Same name as an existing topic (including keys saved before the rule): reuse it.
             key = await repository.FindTopicByTitleAsync(projectId.Value, title, cancellationToken)
-                ?? await NextFreeTopicKeyAsync(projectId.Value, DecisionFieldValidator.BaseTopicKey(title), cancellationToken);
+                ?? (await DecisionFieldValidator.IsExistingTopicAsync(repository, projectId, title, cancellationToken)
+                    ? DecisionFieldValidator.NormalizeTopic(title)
+                    : await NextFreeTopicKeyAsync(projectId.Value, DecisionFieldValidator.BaseTopicKey(title), cancellationToken));
         }
         else
         {
