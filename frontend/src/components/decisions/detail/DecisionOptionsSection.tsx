@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Check, Plus, Trash2 } from 'lucide-react';
 import type { DecisionOptionDraft } from '@/types/decision';
 import { useAutoResizeTextarea } from '@/hooks/useAutoResizeTextarea';
+import { isOptionTextBlank } from '@/components/decisions/decisionValidation';
 
 interface Props {
   value: DecisionOptionDraft[];
@@ -27,19 +28,35 @@ export default function DecisionOptionsSection({
     setLocal(value ?? []);
   }, [value]);
 
+  // Never send blank text: skip new blank rows, keep the saved text for a cleared row.
+  const toSave = (rows: DecisionOptionDraft[]): DecisionOptionDraft[] => {
+    const out: DecisionOptionDraft[] = [];
+    for (const opt of rows) {
+      let text = opt.text ?? '';
+      if (isOptionTextBlank(text)) {
+        const saved = opt.id != null ? value?.find((v) => v.id === opt.id)?.text : undefined;
+        if (isOptionTextBlank(saved)) continue;
+        text = saved as string;
+      }
+      out.push({ ...opt, text, order: out.length });
+    }
+    return out;
+  };
+
   const commit = async (next: DecisionOptionDraft[]) => {
     setLocal(next);
     if (!editable) return;
     setSaving(true);
     try {
-      await onSave(next);
+      await onSave(toSave(next));
     } finally {
       setSaving(false);
     }
   };
 
   const addOption = () => {
-    commit([...local, { text: '', isSelected: false, order: local.length }]);
+    // Not saved until it has text (the backend rejects blank options).
+    setLocal([...local, { text: '', isSelected: false, order: local.length }]);
   };
 
   const updateText = (index: number, text: string) => {
@@ -48,6 +65,7 @@ export default function DecisionOptionsSection({
   };
 
   const commitText = async (index: number) => {
+    if (isOptionTextBlank(local[index]?.text)) return;
     if (local[index]?.text === (value?.[index]?.text ?? '')) return;
     await commit(local);
   };

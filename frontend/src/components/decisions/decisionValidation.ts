@@ -57,3 +57,7 @@ export function validateDecisionDraft(
     errors.confidenceScore = 'Confidence must be between 1 and 5.';
   return errors;
 }
+
+export function isOptionTextBlank(text: string | null | undefined): boolean {
+  return (text ?? '').trim().length === 0;
+}
