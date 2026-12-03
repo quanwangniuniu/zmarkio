@@ -38,6 +38,18 @@ type DecisionGraphWindow = Window & {
   __decisionGraphZoomOut?: () => void;
 };
 
+const apiErrorMessage = (err: unknown, fallback: string) => {
+  const data = (err as { response?: { data?: Record<string, unknown> } })?.response?.data;
+  const first = (value: unknown) => (Array.isArray(value) ? value[0] : value);
+  return (
+    (first(data?.detail) as string | undefined) ||
+    (first(data?.topic) as string | undefined) ||
+    (first(data?.title) as string | undefined) ||
+    (err as Error)?.message ||
+    fallback
+  );
+};
+
 interface Props {
   graph: DecisionGraphResponse | null;
   projectId?: number | string | null;
@@ -229,9 +241,7 @@ export default function DecisionsGraphSection({
           ?.response?.data?.parentDecisionIds;
         const detail =
           (parentErrors?.join(' ') && 'The selected parent decision is no longer available.') ||
-          (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-          (err as Error)?.message ||
-          'Failed to create child decision';
+          apiErrorMessage(err, 'Failed to create child decision');
         setFollowUpError({ parentId: parentNode.id, message: detail });
       } finally {
         setCreating(false);
@@ -315,12 +325,7 @@ export default function DecisionsGraphSection({
       toast.success('Topic renamed');
       await onDecisionUpdated?.({ fullReload: true });
     } catch (err) {
-      const detail =
-        (err as { response?: { data?: { detail?: string; title?: string } } })?.response?.data?.detail ||
-        (err as { response?: { data?: { title?: string } } })?.response?.data?.title ||
-        (err as Error)?.message ||
-        'Failed to rename topic';
-      toast.error(detail);
+      toast.error(apiErrorMessage(err, 'Failed to rename topic'));
     }
   };
 
@@ -331,12 +336,7 @@ export default function DecisionsGraphSection({
       toast.success('Topic added');
       await onDecisionUpdated?.({ fullReload: true });
     } catch (err) {
-      const detail =
-        (err as { response?: { data?: { detail?: string; title?: string } } })?.response?.data?.detail ||
-        (err as { response?: { data?: { title?: string } } })?.response?.data?.title ||
-        (err as Error)?.message ||
-        'Failed to add topic';
-      toast.error(detail);
+      toast.error(apiErrorMessage(err, 'Failed to add topic'));
     }
   };
 
@@ -347,11 +347,7 @@ export default function DecisionsGraphSection({
       toast.success('Topic deleted');
       await onDecisionUpdated?.({ fullReload: true });
     } catch (err) {
-      const detail =
-        (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-        (err as Error)?.message ||
-        'Failed to delete topic';
-      toast.error(detail);
+      toast.error(apiErrorMessage(err, 'Failed to delete topic'));
     }
   };
 
