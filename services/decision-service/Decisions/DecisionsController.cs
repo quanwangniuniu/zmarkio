@@ -62,14 +62,21 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
         return access is { Allowed: true } ? Ok(decision) : DecisionAccessResponses.UnauthorizedOrForbidden(access);
     }
 
+    // The key is built from the title in the body: route values keep "%2F" undecoded, so names with "/" would be mangled.
     [HttpPost("topic-labels/{topic}")]
+    public Task<ActionResult<DecisionTopicLabelResponse>> CreateTopicLabel(
+        [FromRoute] string topic, [FromBody] DecisionTopicLabelRequest request,
+        [FromQuery] int? projectId, CancellationToken cancellationToken
+    ) => SaveTopicLabel(topic, request, projectId, isCreate: true, cancellationToken);
+
     [HttpPatch("topic-labels/{topic}")]
-    public async Task<ActionResult<DecisionTopicLabelResponse>> UpsertTopicLabel(
-        [FromRoute] string topic,
-        [FromBody] DecisionTopicLabelRequest request,
-        [FromQuery] int? projectId,
-        CancellationToken cancellationToken
-    )
+    public Task<ActionResult<DecisionTopicLabelResponse>> RenameTopicLabel(
+        [FromRoute] string topic, [FromBody] DecisionTopicLabelRequest request,
+        [FromQuery] int? projectId, CancellationToken cancellationToken
+    ) => SaveTopicLabel(topic, request, projectId, isCreate: false, cancellationToken);
+
+    private async Task<ActionResult<DecisionTopicLabelResponse>> SaveTopicLabel(
+        string topic, DecisionTopicLabelRequest request, int? projectId, bool isCreate, CancellationToken cancellationToken)
     {
         projectId ??= ProjectId();
         if (projectId is null)
@@ -93,17 +100,42 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
 
-        try
+        string key;
+        if (isCreate)
         {
-            DecisionFieldValidator.ValidateTopic(topic);
+            // Same name as an existing topic (including keys saved before the rule): reuse it.
+            key = await repository.FindTopicByTitleAsync(projectId.Value, title, cancellationToken)
+                ?? await NextFreeTopicKeyAsync(projectId.Value, DecisionFieldValidator.BaseTopicKey(title), cancellationToken);
         }
-        catch (DecisionValidationException ex)
+        else
         {
-            return BadRequest(new Dictionary<string, string[]> { [ex.Field] = new[] { ex.Message } });
+            key = topic;
+            if (!await DecisionFieldValidator.IsExistingTopicAsync(repository, projectId, topic, cancellationToken))
+            {
+                try
+                {
+                    DecisionFieldValidator.ValidateTopic(topic);
+                }
+                catch (DecisionValidationException ex)
+                {
+                    return BadRequest(new Dictionary<string, string[]> { [ex.Field] = new[] { ex.Message } });
+                }
+            }
         }
 
-        var label = await repository.UpsertTopicLabelAsync(projectId.Value, topic, title, cancellationToken);
+        var label = await repository.UpsertTopicLabelAsync(projectId.Value, key, title, cancellationToken);
         return label is null ? BadRequest(new { detail = "Topic label could not be saved." }) : Ok(label);
+    }
+
+    // Like the backend slug mixin: add -1, -2, ... until the key is free.
+    private async Task<string> NextFreeTopicKeyAsync(int projectId, string baseKey, CancellationToken cancellationToken)
+    {
+        var key = baseKey;
+        for (var counter = 1; await repository.TopicExistsAsync(projectId, key, cancellationToken); counter++)
+        {
+            key = $"{baseKey}-{counter}";
+        }
+        return key;
     }
 
     [HttpDelete("topic-labels/{topic}")]
@@ -121,13 +153,16 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
 
-        try
+        if (!await DecisionFieldValidator.IsExistingTopicAsync(repository, projectId, topic, cancellationToken))
         {
-            DecisionFieldValidator.ValidateTopic(topic);
-        }
-        catch (DecisionValidationException ex)
-        {
-            return BadRequest(new Dictionary<string, string[]> { [ex.Field] = new[] { ex.Message } });
+            try
+            {
+                DecisionFieldValidator.ValidateTopic(topic);
+            }
+            catch (DecisionValidationException ex)
+            {
+                return BadRequest(new Dictionary<string, string[]> { [ex.Field] = new[] { ex.Message } });
+            }
         }
 
         return await repository.DeleteTopicLabelAsync(projectId.Value, topic, cancellationToken) switch
@@ -162,7 +197,9 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
 
         try
         {
-            DecisionFieldValidator.Validate(request);
+            var topicExists = await DecisionFieldValidator.IsExistingTopicAsync(
+                repository, existing.ProjectId ?? ProjectId(), request.Topic, cancellationToken);
+            DecisionFieldValidator.Validate(request, topicExists);
             var decision = await repository.UpdateDraftAsync(lookup, access.UserId, request, cancellationToken);
             return decision is null ? BadRequest(new { detail = "Decision cannot be updated in its current state." }) : Ok(decision);
         }

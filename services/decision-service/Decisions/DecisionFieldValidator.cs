@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace DecisionService.Decisions;
@@ -11,20 +12,20 @@ internal static class DecisionFieldValidator
     private const int MaxTopicLength = 64;
     private static readonly Regex TopicPattern = new("^[a-z0-9_-]+$");
 
-    public static void Validate(CreateDecisionDraftRequest request)
+    public static void Validate(CreateDecisionDraftRequest request, bool topicExists = false)
     {
         ValidateConfidence(request.ConfidenceScore);
         ValidateTitle(request.Title);
         ValidateOptions(request.Options);
-        ValidateTopic(request.Topic);
+        if (!topicExists) ValidateTopic(request.Topic);
     }
 
-    public static void Validate(UpdateDecisionDraftRequest request)
+    public static void Validate(UpdateDecisionDraftRequest request, bool topicExists = false)
     {
         ValidateConfidence(request.ConfidenceScore);
         ValidateTitle(request.Title);
         ValidateOptions(request.Options);
-        ValidateTopic(request.Topic);
+        if (!topicExists) ValidateTopic(request.Topic);
     }
 
     private static void ValidateConfidence(int? confidence)
@@ -89,5 +90,42 @@ internal static class DecisionFieldValidator
             throw new DecisionValidationException("topic",
                 "Topic can only contain lowercase letters, numbers, hyphens and underscores.");
         }
+    }
+
+    /// <summary>Same normalisation the repository uses when it stores and looks up a topic.</summary>
+    public static string NormalizeTopic(string? topic) =>
+        string.IsNullOrWhiteSpace(topic) ? "other" : topic.Trim().ToLowerInvariant();
+
+    /// <summary>
+    /// Base key for a new topic, following the backend slug convention (core/slug_mixins.py):
+    /// slugify the name; use "topic-" plus 8 random characters when nothing is left (e.g. Chinese names);
+    /// prefix a purely numeric slug. Leaves room for a "-N" suffix when the key is taken.
+    /// </summary>
+    public static string BaseTopicKey(string name)
+    {
+        var slug = Slugify(name);
+        if (slug.Length == 0)
+        {
+            return $"topic-{Guid.NewGuid():N}"[..14];
+        }
+        if (slug.All(char.IsDigit))
+        {
+            slug = $"topic-{slug}";
+        }
+        return slug.Length <= MaxTopicLength - 4 ? slug : slug[..(MaxTopicLength - 4)].TrimEnd('-', '_');
+    }
+
+    /// <summary>Topics saved before the key rule existed (e.g. "budget shift") stay usable.</summary>
+    public static async Task<bool> IsExistingTopicAsync(
+        IDecisionRepository repository, int? projectId, string? topic, CancellationToken ct) =>
+        projectId is not null && topic is not null &&
+        await repository.TopicExistsAsync(projectId.Value, NormalizeTopic(topic), ct);
+
+    // Mirrors django.utils.text.slugify: ASCII only, lowercase, spaces and dashes collapse to one dash.
+    private static string Slugify(string value)
+    {
+        var ascii = new string(value.Normalize(NormalizationForm.FormKD).Where(c => c < 128).ToArray());
+        var cleaned = Regex.Replace(ascii.ToLowerInvariant(), @"[^\w\s-]", "");
+        return Regex.Replace(cleaned, @"[-\s]+", "-").Trim('-', '_');
     }
 }

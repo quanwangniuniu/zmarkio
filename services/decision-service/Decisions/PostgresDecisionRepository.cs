@@ -879,6 +879,39 @@ public sealed class PostgresDecisionRepository(
         return result;
     }
 
+    public async Task<bool> TopicExistsAsync(int projectId, string topic, CancellationToken ct)
+    {
+        await using var session = await connections.OpenAsync(ct);
+        using var command = session.Connection.CreateCommand();
+        command.CommandText = """
+            SELECT EXISTS (
+                SELECT 1 FROM decision_topic_labels
+                WHERE project_id = @project_id AND topic = @topic AND is_deleted = false
+            ) OR EXISTS (
+                SELECT 1 FROM decisions
+                WHERE project_id = @project_id AND topic = @topic AND is_deleted = false
+            )
+            """;
+        command.Parameters.AddWithValue("project_id", projectId);
+        command.Parameters.AddWithValue("topic", NormalizeTopic(topic));
+        return (bool)(await command.ExecuteScalarAsync(ct))!;
+    }
+
+    public async Task<string?> FindTopicByTitleAsync(int projectId, string title, CancellationToken ct)
+    {
+        await using var session = await connections.OpenAsync(ct);
+        using var command = session.Connection.CreateCommand();
+        command.CommandText = """
+            SELECT topic FROM decision_topic_labels
+            WHERE project_id = @project_id AND is_deleted = false AND lower(title) = lower(@title)
+            ORDER BY updated_at DESC
+            LIMIT 1
+            """;
+        command.Parameters.AddWithValue("project_id", projectId);
+        command.Parameters.AddWithValue("title", title.Trim());
+        return await command.ExecuteScalarAsync(ct) as string;
+    }
+
     public async Task<IReadOnlyList<DecisionReviewDto>?> ListReviewsAsync(string lookup, CancellationToken ct)
     {
         await using var session = await connections.OpenAsync(ct);

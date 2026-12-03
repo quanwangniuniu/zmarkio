@@ -479,20 +479,129 @@ public sealed class DecisionApiTests
     }
 
     [Fact]
-    public async Task Topic_label_upsert_rejects_topic_with_invalid_characters()
+    public async Task Topic_label_create_builds_a_valid_key_from_the_name()
     {
         await using var factory = new DecisionApiFactory(authenticated: true);
         using var client = factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
         client.DefaultRequestHeaders.Add("x-project-id", "12");
 
-        var response = await client.PostAsJsonAsync($"/api/decisions/topic-labels/{Uri.EscapeDataString("budget shift")}", new { title = "Budget Shift" });
+        var response = await client.PostAsJsonAsync($"/api/decisions/topic-labels/{Uri.EscapeDataString("Budget Shift")}", new { title = "Budget Shift" });
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        var errors = await response.Content.ReadFromJsonAsync<Dictionary<string, string[]>>();
-        Assert.Equal("Topic can only contain lowercase letters, numbers, hyphens and underscores.", Assert.Single(errors!["topic"]));
-        Assert.Single(errors);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var label = await response.Content.ReadFromJsonAsync<DecisionTopicLabelResponse>();
+        Assert.Equal("budget-shift", label!.Topic);
+        Assert.Equal("Budget Shift", label.Title);
     }
+
+    [Theory]
+    [InlineData("预算调整", "^topic-[0-9a-f]{8}$")]
+    [InlineData("2024", "^topic-2024$")]
+    [InlineData("Café Q3", "^cafe-q3$")]
+    [InlineData("R&D / Ops", "^rd-ops$")]
+    public async Task Topic_label_create_follows_the_backend_slug_convention(string name, string pattern)
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+
+        var response = await client.PostAsJsonAsync($"/api/decisions/topic-labels/{Uri.EscapeDataString(name)}", new { title = name });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var label = await response.Content.ReadFromJsonAsync<DecisionTopicLabelResponse>();
+        Assert.Matches(pattern, label!.Topic);
+        Assert.Equal(name, label.Title);
+    }
+
+    [Fact]
+    public async Task Topic_label_create_keeps_long_keys_within_the_limit()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+        var name = new string('a', 70);
+
+        var response = await client.PostAsJsonAsync($"/api/decisions/topic-labels/{name}", new { title = name });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var label = await response.Content.ReadFromJsonAsync<DecisionTopicLabelResponse>();
+        Assert.Matches("^[a-z0-9_-]+$", label!.Topic);
+        Assert.True(label.Topic.Length <= 64);
+    }
+
+    [Fact]
+    public async Task Topic_label_create_adds_a_counter_when_the_key_is_taken()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+        await SeedDecisionWithTopicAsync(factory, "budget-shift");
+
+        var response = await client.PostAsJsonAsync($"/api/decisions/topic-labels/{Uri.EscapeDataString("Budget Shift")}", new { title = "Budget Shift" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var label = await response.Content.ReadFromJsonAsync<DecisionTopicLabelResponse>();
+        Assert.Equal("budget-shift-1", label!.Topic);
+    }
+
+    [Fact]
+    public async Task Topic_label_rename_accepts_a_topic_saved_before_the_key_rule()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+        await SeedDecisionWithTopicAsync(factory, "budget shift");
+
+        var response = await client.PatchAsJsonAsync($"/api/decisions/topic-labels/{Uri.EscapeDataString("budget shift")}", new { title = "Budget Moves" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var label = await response.Content.ReadFromJsonAsync<DecisionTopicLabelResponse>();
+        Assert.Equal("budget shift", label!.Topic);
+        Assert.Equal("Budget Moves", label.Title);
+    }
+
+    [Fact]
+    public async Task Topic_label_delete_skips_the_key_rule_for_a_topic_saved_before_it()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+        await SeedDecisionWithTopicAsync(factory, "budget shift");
+
+        var response = await client.DeleteAsync($"/api/decisions/topic-labels/{Uri.EscapeDataString("budget shift")}");
+
+        // The topic still has a decision, so the delete is refused for that reason, not for the key format.
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<Dictionary<string, string>>();
+        Assert.Equal("Only empty topics can be deleted.", body!["detail"]);
+    }
+
+    [Fact]
+    public async Task Draft_create_accepts_a_topic_saved_before_the_key_rule()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+        await SeedDecisionWithTopicAsync(factory, "budget shift");
+
+        var response = await client.PostAsJsonAsync("/api/decisions/drafts", new { topic = "budget shift" });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var decision = await response.Content.ReadFromJsonAsync<DecisionDetailDto>(JsonOptions);
+        Assert.Equal("budget shift", decision!.Topic);
+    }
+
+    // Writes through the repository, which does not validate, to stand in for data saved before the key rule.
+    private static Task<DecisionDetailDto> SeedDecisionWithTopicAsync(DecisionApiFactory factory, string topic) =>
+        factory.Services.GetRequiredService<IDecisionRepository>().CreateAsync(12, 1,
+            new CreateDecisionDraftRequest("Seeded", null, null, null, null, topic, false, null, null, null, null),
+            CancellationToken.None);
 
     [Fact]
     public async Task Topic_label_upsert_accepts_valid_topic()
