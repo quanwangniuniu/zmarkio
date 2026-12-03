@@ -117,12 +117,12 @@ it('returns the public platform specifications before draft storage is initializ
   expect(await storageState()).toEqual({ variation: null, ledger: null });
 });
 
-it('initializes the tenant through 003 and accepts an idempotent slug request', async () => {
+it('initializes the tenant through 004 and accepts an idempotent slug request', async () => {
   const first = await request();
   expect(first.status).toBe(200);
   expect(await readJson(first)).toEqual({ ready: true });
   const history = await observer.query(`SELECT * FROM ${namespace}.${STUDIO_MIGRATIONS_TABLE} ORDER BY version`);
-  expect(history.rows.map(row => row.version)).toEqual(['001', '002', '003']);
+  expect(history.rows.map(row => row.version)).toEqual(['001', '002', '003', '004']);
 
   const project = await observer.query(`SELECT slug FROM ${namespace}.core_project WHERE id = $1`,
     [fixture.projectA.toString()]);
@@ -173,5 +173,5 @@ it('reports a real migration failure and allows a later request to retry success
   expect(recovered.status).toBe(200);
   expect(await readJson(recovered)).toEqual({ ready: true });
   expect((await observer.query(`SELECT version FROM ${namespace}.${STUDIO_MIGRATIONS_TABLE} ORDER BY version`)).rows)
-    .toEqual([{ version: '001' }, { version: '002' }, { version: '003' }]);
+    .toEqual([{ version: '001' }, { version: '002' }, { version: '003' }, { version: '004' }]);
 });
