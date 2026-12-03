@@ -71,6 +71,21 @@ class TaskFieldOptionConfig(models.Model):
         ]
 
 
+class MeetingTypeConfig(models.Model):
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE)
+    project = project_field()
+    key = models.CharField(max_length=80)
+    label = models.CharField(max_length=100, null=True, blank=True)
+    enabled = models.BooleanField(default=True)
+    order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = 'config"."meeting_type'
+        constraints = [
+            models.UniqueConstraint(fields=['organization', 'project', 'key'], name='uniq_config_meeting_type_project_key'),
+        ]
+
+
 class OptionConfig(models.Model):
     organization = models.ForeignKey(Organization, on_delete=models.CASCADE)
     project = project_field()

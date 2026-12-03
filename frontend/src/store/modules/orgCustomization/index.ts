@@ -1,2 +1,3 @@
 export { default as orgCustomizationReducer, loadSystemConfig, saveSystemConfig } from './slice';
-export { selectSystemConfig, selectSystemConfigSaving } from './selectors';
+export { selectMeetingTypes, selectSystemConfig, selectSystemConfigSaving } from './selectors';
+export { useMeetingTypes } from './useMeetingTypes';

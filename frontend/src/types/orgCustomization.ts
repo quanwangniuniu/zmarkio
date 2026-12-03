@@ -66,8 +66,21 @@ export interface OptionModuleConfig {
   can_edit: boolean;
 }
 
+export interface MeetingTypeConfig {
+  key: string;
+  default_label: string;
+  label: string | null;
+  enabled: boolean;
+  order: number;
+}
+
+export interface MeetingConfig {
+  meeting_types: MeetingTypeConfig[];
+}
+
 export interface SystemConfig {
   task: Omit<TaskConfig, 'can_edit'>;
+  meeting: MeetingConfig;
   csm: Omit<OptionModuleConfig, 'can_edit'>;
   decisions: Omit<OptionModuleConfig, 'can_edit'>;
   campaigns: Omit<OptionModuleConfig, 'can_edit'>;
@@ -78,6 +91,7 @@ export interface SystemConfig {
 
 export interface SystemConfigUpdate {
   task?: TaskConfigUpdate;
+  meeting?: Partial<MeetingConfig>;
   csm?: { options: OptionConfig[] };
   decisions?: { options: OptionConfig[] };
   campaigns?: { options: OptionConfig[] };

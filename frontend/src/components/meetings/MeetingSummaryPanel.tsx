@@ -42,6 +42,11 @@ import { replaceAgendaAndLayoutFromNested } from '@/lib/meetings/replaceMeetingA
 import { MeetingLifecyclePanel } from '@/components/meetings/MeetingLifecyclePanel';
 import { hasVisibleText, sanitizeDocumentPreviewHtml } from '@/lib/meetings/documentPreview';
 
+import { useDispatch } from 'react-redux';
+import type { AppDispatch } from '@/store';
+import { patchMeeting } from '@/store/modules/meetings/requests';
+import { useMeetingTypes } from '@/store/modules/orgCustomization';
+import { meetingTypeChoices } from '@/utils/meetings/meetingTypeChoices';
 import { Id } from '@/types/common';
 import type { Meeting, MeetingDocument, MeetingPartialUpdateRequest, ParticipantLink, MeetingStatus } from '@/types/meeting';
 function PanelSection({
@@ -176,8 +181,15 @@ export function MeetingSummaryPanel({
     void loadParticipants();
   }, [meeting, loadParticipants]);
 
+  // Built-in types follow the project's config; the meeting's current type is always kept.
+  const dispatch = useDispatch<AppDispatch>();
+  const meetingTypes = useMeetingTypes(projectId);
   const templateSelectOptions = useMemo(() => {
-    const opts = [...unifiedTemplateOptions];
+    const system = meetingTypeChoices(meetingTypes, meeting?.meeting_type_slug).flatMap((choice) => {
+      const option = unifiedTemplateOptions.find((o) => o.is_system && o.value === choice.value);
+      return option ? [{ ...option, label: choice.label }] : [];
+    });
+    const opts = [...system, ...unifiedTemplateOptions.filter((o) => !o.is_system)];
     const current = meetingTypeDraft.trim() || meeting?.meeting_type?.trim() || '';
     if (current && !opts.some((o) => o.value === current)) {
       opts.push({
@@ -187,7 +199,7 @@ export function MeetingSummaryPanel({
       });
     }
     return opts;
-  }, [unifiedTemplateOptions, meetingTypeDraft, meeting?.meeting_type]);
+  }, [unifiedTemplateOptions, meetingTypes, meetingTypeDraft, meeting?.meeting_type, meeting?.meeting_type_slug]);
 
   const saveMeta = async () => {
     if (!meeting || savingMeta) return;
@@ -228,7 +240,7 @@ export function MeetingSummaryPanel({
         patchPayload.layout_config = layoutSynced;
       }
 
-      const updated = await MeetingsAPI.patchMeeting(projectId, meetingId, patchPayload);
+      const updated = await dispatch(patchMeeting([projectId, meetingId, patchPayload])).unwrap();
       setMeeting(updated);
       onMeetingUpdated?.(updated);
       toast.success(typeChanged ? 'Meeting saved with new template layout' : 'Meeting saved');
