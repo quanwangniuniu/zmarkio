@@ -297,6 +297,96 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /ad_copy_variation/variations/{slug}/regenerate/:
+    parameters:
+      - $ref: '#/components/parameters/VariationSlug'
+    post:
+      tags: [Generate]
+      summary: Regenerate a single variation
+      description: |
+        Generates one replacement from the draft's stored source, instruction and
+        platform. `source_mode=existing` reloads the creative, `external_url`
+        fetches the stored URL again, and `custom` uses the saved `base_copy`
+        (drafts created before it was saved use their own copy). An optional
+        `instruction` is appended to the stored instruction.
+
+        `mode=replace` (default) updates the copy in place and keeps the id and
+        slug. Only draft rows can be replaced; a reviewed row returns 400.
+        `mode=sibling` adds a new draft at the same `batch_id` and
+        `batch_position` and leaves the original untouched, including reviewed rows.
+        Other rows in the batch are never changed. `batch_id` is null when the
+        draft is not part of a batch.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegenerateRequest'
+      responses:
+        '200':
+          description: Replacement saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchGenerateResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/StudioNotReady'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          description: Generation failed; nothing was changed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchGenerateResponse'
+
+  /ad_copy_variation/variations/{slug}/more_like_this/:
+    parameters:
+      - $ref: '#/components/parameters/VariationSlug'
+    post:
+      tags: [Generate]
+      summary: Generate more drafts like one variation
+      description: |
+        Uses the variation's copy as the template (`source_mode=custom`) and
+        adds `count` new drafts to its batch, numbered after the batch's highest
+        `batch_position`. Reviewed rows can be used as the template. A variation
+        without a `batch_id` returns 400. Existing rows in the batch are unchanged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MoreLikeThisRequest'
+      responses:
+        '200':
+          description: At least one draft persisted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchGenerateResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/StudioNotReady'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          description: Every attempt failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchGenerateResponse'
+
   /ad_copy_variation/variations/generate/:
     post:
       tags: [Generate]
@@ -861,6 +951,26 @@ components:
           format: uri
           description: Required when `source_mode=external_url` (http/https only)
 
+    RegenerateRequest:
+      type: object
+      properties:
+        mode:
+          type: string
+          enum: [replace, sibling]
+          default: replace
+        instruction:
+          type: string
+          description: Extra instruction appended to the stored instruction
+
+    MoreLikeThisRequest:
+      type: object
+      properties:
+        count:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 1
+
     BatchGenerateResponse:
       type: object
       required:
@@ -874,6 +984,7 @@ components:
         batch_id:
           type: string
           format: uuid
+          nullable: true
         count_requested:
           type: integer
         count_succeeded:
