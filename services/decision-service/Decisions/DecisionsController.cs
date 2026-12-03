@@ -4,9 +4,7 @@ namespace DecisionService.Decisions;
 
 [ApiController]
 [Route("api/decisions")]
-public sealed class DecisionsController(
-    IDecisionRepository repository,
-    IDecisionAccessService accessService) : ControllerBase
+public sealed class DecisionsController(IDecisionRepository repository, IDecisionAccessService accessService) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<DecisionListResponse>> List(
@@ -49,7 +47,6 @@ public sealed class DecisionsController(
       [FromQuery] int? projectId,
       [FromQuery] DecisionStatus? status,
       [FromQuery(Name = "risk_level")] DecisionRiskLevel? riskLevel = null,
-      [FromQuery(Name = "riskLevel")] DecisionRiskLevel? legacyRiskLevel = null,
       [FromQuery(Name = "committed_from")] DateTimeOffset? committedFrom = null,
       [FromQuery(Name = "committed_to")] DateTimeOffset? committedTo = null,
       CancellationToken cancellationToken = default)
@@ -75,7 +72,7 @@ public sealed class DecisionsController(
         var authorizedProjectId = access.ProjectId ?? projectId.Value;
         var filters = new DecisionFilters(
             Status: status,
-            RiskLevel: riskLevel ?? legacyRiskLevel,
+            RiskLevel: riskLevel,
             CommittedFrom: committedFrom,
             CommittedTo: committedTo
         );

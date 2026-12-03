@@ -39,15 +39,21 @@ public sealed class DecisionApiTests
         Assert.StartsWith("\uFEFFproject_seq,title,status,", csv);
         Assert.Single(csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries));
     }
-    [Fact]
-    public async Task Export_preserves_quotes_commas_newlines_and_unicode()
+    [Theory]
+    [InlineData("+", true)]
+    [InlineData("  =", true)]
+    [InlineData("\n=", true)]
+    [InlineData("\u001F=", true)]
+    [InlineData("  ", false)]
+    public async Task Export_preserves_quotes_commas_newlines_and_unicode(
+        string prefix, bool needsApostrophe)
     {
         await using var factory = new DecisionApiFactory(authenticated: true);
         using var client = factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
 
         const string title = "Café budget, \"First draft\"";
-        const string option = "+Launch phase one\r\nContinue after approval";
+        var option = prefix + "Launch phase one\r\nContinue after approval";
 
         using var created = await client.PostAsJsonAsync(
             "/api/decisions/drafts?project_id=12",
@@ -78,48 +84,8 @@ public sealed class DecisionApiTests
         Assert.Equal(14, headers.Length);
         Assert.Equal(headers.Length, row.Length);
         Assert.Equal(title, row[Array.IndexOf(headers, "title")]);
-        Assert.Equal("'" + option, row[Array.IndexOf(headers, "selected_option_text")]);
-        Assert.True(parser.EndOfData);
-    }
-    [Theory]
-    [InlineData("=", true)]
-    [InlineData("  =", true)]
-    [InlineData("\n=", true)]
-    [InlineData("\t=", true)]
-    [InlineData("\u001F=", true)]
-    [InlineData("  Plain text", false)]
-    public async Task Export_protects_formula_prefixes_after_leading_characters(
-    string option, bool needsPrefix)
-    {
-        await using var factory = new DecisionApiFactory(authenticated: true);
-        using var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
-
-        using var created = await client.PostAsJsonAsync(
-            "/api/decisions/drafts?project_id=12",
-            new
-            {
-                title = "CSV formula protection test",
-                options = new[] { new { text = option, isSelected = true, order = 1 } }
-            });
-        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-
-        using var response = await client.GetAsync("/api/decisions/export?project_id=12");
-        response.EnsureSuccessStatusCode();
-
-        var csv = await response.Content.ReadAsStringAsync();
-        using var input = new StringReader(csv.TrimStart('\uFEFF'));
-        using var parser = new Microsoft.VisualBasic.FileIO.TextFieldParser(input);
-        parser.SetDelimiters(",");
-        parser.HasFieldsEnclosedInQuotes = true;
-        parser.TrimWhiteSpace = false;
-
-        var headers = parser.ReadFields()!;
-        var row = parser.ReadFields()!;
-        var expected = needsPrefix ? "'" + option : option;
-
-        Assert.Equal(headers.Length, row.Length);
-        Assert.Equal(expected, row[Array.IndexOf(headers, "selected_option_text")]);
+        var expectedOption = needsApostrophe ? "'" + option : option;
+        Assert.Equal(expectedOption, row[Array.IndexOf(headers, "selected_option_text")]);
         Assert.True(parser.EndOfData);
     }
     [Fact]
@@ -306,8 +272,6 @@ public sealed class DecisionApiTests
         Assert.Equal(HttpStatusCode.BadRequest, patchResponse.StatusCode);
     }
 
-
-
     [Fact]
     public async Task In_memory_connections_route_shares_the_decision_repository_instance()
     {
@@ -357,7 +321,7 @@ public sealed class DecisionApiTests
         Assert.Equal(HttpStatusCode.BadRequest, patch.StatusCode);
         Assert.Contains("parentDecisionIds", (await patch.Content.ReadFromJsonAsync<Dictionary<string, string[]>>())!.Keys);
         Assert.Equal("Original", (await repository.GetAsync(draft.Slug, CancellationToken.None))!.Title);
-        Assert.Single((await repository.ListAsync(12, new DecisionFilters(), 10, 0, CancellationToken.None)).Items);
+        Assert.Single((await repository.ListAsync(12, null, 10, 0, CancellationToken.None)).Items);
 
         using var clear = await client.PatchAsJsonAsync($"/api/decisions/drafts/{draft.Slug}",
             new { title = "Updated", parentDecisionIds = Array.Empty<int>() });

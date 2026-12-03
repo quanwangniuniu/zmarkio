@@ -33,41 +33,25 @@ builder.Services.AddScoped<IDecisionAccessService, JwtDecisionAccessService>();
 builder.Services.AddScoped<DecisionExportService>();
 
 var storage = builder.Configuration["DECISION_SERVICE_STORAGE"] ?? "in-memory";
-var usePostgres = string.Equals(storage, "postgres", StringComparison.OrdinalIgnoreCase);
-var connectionString = builder.Configuration.GetConnectionString("DecisionDb")
-    ?? builder.Configuration["DECISION_DB_CONNECTION_STRING"];
-
-if (usePostgres && string.IsNullOrWhiteSpace(connectionString))
+if (string.Equals(storage, "postgres", StringComparison.OrdinalIgnoreCase))
 {
-    throw new InvalidOperationException(
-        "Decision service Postgres storage requires ConnectionStrings:DecisionDb.");
-}
+    var connectionString = builder.Configuration.GetConnectionString("DecisionDb")
+        ?? builder.Configuration["DECISION_DB_CONNECTION_STRING"];
+    if (string.IsNullOrWhiteSpace(connectionString))
+    {
+        throw new InvalidOperationException("Decision service Postgres storage requires ConnectionStrings:DecisionDb.");
+    }
 
-if (!string.IsNullOrWhiteSpace(connectionString))
-{
     var dataSource = NpgsqlDataSource.Create(connectionString);
     builder.Services.AddSingleton(dataSource);
+    healthChecks.AddAsyncCheck("postgres", async ct =>
+    {
+        await using var command = dataSource.CreateCommand("SELECT 1");
+        await command.ExecuteScalarAsync(ct);
+        return HealthCheckResult.Healthy();
+    }, tags: ["ready"], timeout: TimeSpan.FromSeconds(3));
     builder.Services.AddHttpContextAccessor();
     builder.Services.AddScoped<TenantConnectionFactory>();
-
-    if (usePostgres)
-    {
-        healthChecks.AddAsyncCheck("postgres", async ct =>
-        {
-            await using var command = dataSource.CreateCommand("SELECT 1");
-            await command.ExecuteScalarAsync(ct);
-            return HealthCheckResult.Healthy();
-        }, tags: ["ready"], timeout: TimeSpan.FromSeconds(3));
-    }
-    else
-    {
-        builder.Services.AddSingleton<
-            IDecisionUserDisplayNameLookup, PostgresDecisionUserDisplayNameLookup>();
-    }
-}
-
-if (usePostgres)
-{
     builder.Services.AddScoped<PostgresDecisionRelationshipRepository>();
     builder.Services.AddScoped<DecisionRelationshipService>();
     builder.Services.AddScoped<IDecisionConnectionsOperations>(service =>
@@ -78,14 +62,17 @@ if (usePostgres)
 else
 {
     builder.Services.AddSingleton<IDecisionRepository, InMemoryDecisionRepository>();
+    builder.Services.AddSingleton<IDecisionUserDisplayNameLookup, PostgresDecisionUserDisplayNameLookup>();
     builder.Services.AddSingleton<IDecisionExportRepository>(service =>
-    new InMemoryDecisionExportRepository(
-        (InMemoryDecisionRepository)service.GetRequiredService<IDecisionRepository>(),
-        service.GetService<IDecisionUserDisplayNameLookup>()));
+        new InMemoryDecisionExportRepository(
+            (InMemoryDecisionRepository)service.GetRequiredService<IDecisionRepository>(),
+            service.GetRequiredService<IDecisionUserDisplayNameLookup>()));
     builder.Services.AddSingleton<IDecisionConnectionsOperations>(service =>
         (IDecisionConnectionsOperations)service.GetRequiredService<IDecisionRepository>());
 }
+
 var app = builder.Build();
+
 app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
 app.MapControllers();

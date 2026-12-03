@@ -2,13 +2,15 @@ using System.Text.Json;
 using DecisionService.Decisions.Relationships;
 using Npgsql;
 using NpgsqlTypes;
-using static DecisionService.Decisions.DecisionRowMapping;
 
 namespace DecisionService.Decisions;
 
 public sealed class PostgresDecisionRepository(
     TenantConnectionFactory connections, DecisionRelationshipService relationships) : IDecisionRepository
 {
+    public Task<DecisionListResponse> ListAsync(
+        int? projectId, DecisionStatus? status, int pageSize, int pageToken, CancellationToken ct)
+        => ListAsync(projectId, new DecisionFilters(Status: status), pageSize, pageToken, ct);
     public async Task<DecisionListResponse> ListAsync(int? projectId, DecisionFilters filters, int pageSize, int pageToken, CancellationToken ct)
     {
         await using var session = await connections.OpenAsync(ct);
@@ -80,6 +82,7 @@ public sealed class PostgresDecisionRepository(
             hasMore ? (pageToken + pageSize).ToString() : null
         );
     }
+
     public async Task<DecisionDetailDto?> GetAsync(string lookup, CancellationToken ct)
     {
         await using var session = await connections.OpenAsync(ct);
@@ -1600,6 +1603,19 @@ public sealed class PostgresDecisionRepository(
     {
         command.Parameters.AddWithValue(name, NpgsqlDbType.TimestampTz, value.HasValue ? value.Value : DBNull.Value);
     }
+
+    internal static string? GetNullableString(NpgsqlDataReader reader, string column)
+    {
+        var ordinal = reader.GetOrdinal(column);
+        return reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
+    }
+
+    internal static int? GetNullableInt32(NpgsqlDataReader reader, string column)
+    {
+        var ordinal = reader.GetOrdinal(column);
+        return reader.IsDBNull(ordinal) ? null : reader.GetInt32(ordinal);
+    }
+
     private static decimal? GetNullableDecimal(NpgsqlDataReader reader, string column)
     {
         var ordinal = reader.GetOrdinal(column);
@@ -1628,6 +1644,30 @@ public sealed class PostgresDecisionRepository(
             _ => null,
         };
     }
+
+    internal static DateTimeOffset? GetDateTimeOffset(NpgsqlDataReader reader, string column)
+    {
+        var ordinal = reader.GetOrdinal(column);
+        return reader.IsDBNull(ordinal) ? null : reader.GetFieldValue<DateTimeOffset>(ordinal);
+    }
+
+    internal static DecisionStatus ParseStatus(string value)
+    {
+        return Enum.TryParse<DecisionStatus>(value, ignoreCase: true, out var status)
+            ? status
+            : DecisionStatus.DRAFT;
+    }
+
+    internal static DecisionRiskLevel? ParseRisk(string? value)
+    {
+        return Enum.TryParse<DecisionRiskLevel>(value, ignoreCase: true, out var risk) ? risk : null;
+    }
+
+    internal static string NormalizeTopic(string? topic)
+    {
+        return string.IsNullOrWhiteSpace(topic) ? "other" : topic.Trim().ToLowerInvariant();
+    }
+
     private static string TopicLabel(string topic)
     {
         return topic == "other" ? "Other" : string.Join(" ", topic.Split('_', '-').Select(ToTitleCase));

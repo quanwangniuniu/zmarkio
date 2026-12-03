@@ -10,7 +10,7 @@ public enum DecisionTransitionAction
 }
 public interface IDecisionRepository
 {
-
+    Task<DecisionListResponse> ListAsync(int? projectId, DecisionStatus? status, int pageSize, int pageToken, CancellationToken ct);
     Task<DecisionListResponse> ListAsync(int? projectId, DecisionFilters filters, int pageSize, int pageToken, CancellationToken ct);
     Task<DecisionDetailDto?> GetAsync(string lookup, CancellationToken ct);
     Task<DecisionDetailDto> CreateAsync(int? projectId, int? actorId, CreateDecisionDraftRequest request, CancellationToken ct);

@@ -4,32 +4,21 @@ namespace DecisionService.Decisions;
 
 public sealed class InMemoryDecisionExportRepository(
     InMemoryDecisionRepository repository,
-    IDecisionUserDisplayNameLookup? nameLookup = null)
+    IDecisionUserDisplayNameLookup nameLookup)
     : IDecisionExportRepository
 {
     public async IAsyncEnumerable<DecisionExportRow> ExportAsync(
-    int projectId,
-    DecisionFilters filters,
-    [EnumeratorCancellation] CancellationToken ct)
+        int projectId,
+        DecisionFilters filters,
+        [EnumeratorCancellation] CancellationToken ct)
     {
         var decisions = repository.QueryDecisions(projectId, filters).ToArray();
-        IReadOnlyDictionary<int, string> names = new Dictionary<int, string>();
-
-        if (nameLookup is not null)
-        {
-            var userIds = decisions
-                .SelectMany(decision => new int?[]
-                {
-            decision.CreatedBy,
-            decision.CommittedBy,
-            decision.ApprovedBy
-                })
-                .OfType<int>()
-                .Distinct()
-                .ToArray();
-
-            names = await nameLookup.GetNamesAsync(userIds, ct);
-        }
+        var userIds = decisions
+            .SelectMany(decision => new[] { decision.CreatedBy, decision.CommittedBy, decision.ApprovedBy })
+            .OfType<int>()
+            .Distinct()
+            .ToArray();
+        var names = await nameLookup.GetNamesAsync(userIds, ct);
 
         string? FindName(int? userId) =>
             userId is int id ? names.GetValueOrDefault(id) : null;

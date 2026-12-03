@@ -1,7 +1,6 @@
 using System.Data;
 using System.Runtime.CompilerServices;
-using static DecisionService.Decisions.DecisionRowMapping;
-
+using static DecisionService.Decisions.PostgresDecisionRepository;
 namespace DecisionService.Decisions;
 
 public sealed class PostgresDecisionExportRepository(TenantConnectionFactory connections)
@@ -24,19 +23,13 @@ public sealed class PostgresDecisionExportRepository(TenantConnectionFactory con
             d.confidence,
             d.topic,
             selected_option.text AS selected_option_text,
-            COALESCE(
-                NULLIF(BTRIM(CONCAT_WS(' ', author.first_name, author.last_name)), ''),
-                NULLIF(BTRIM(author.username), '')
-            ) AS author,
-            COALESCE(
-                NULLIF(BTRIM(CONCAT_WS(' ', committer.first_name, committer.last_name)), ''),
-                NULLIF(BTRIM(committer.username), '')
-            ) AS committed_by,
+            COALESCE(NULLIF(BTRIM(CONCAT_WS(' ', author.first_name, author.last_name)), ''),
+                NULLIF(BTRIM(author.username), '')) AS author,
+            COALESCE(NULLIF(BTRIM(CONCAT_WS(' ', committer.first_name, committer.last_name)), ''),
+                NULLIF(BTRIM(committer.username), '')) AS committed_by,
             d.committed_at,
-            COALESCE(
-                NULLIF(BTRIM(CONCAT_WS(' ', approver.first_name, approver.last_name)), ''),
-                NULLIF(BTRIM(approver.username), '')
-            ) AS approved_by,
+            COALESCE(NULLIF(BTRIM(CONCAT_WS(' ', approver.first_name, approver.last_name)), ''),
+                NULLIF(BTRIM(approver.username), '')) AS approved_by,
             d.approved_at,
             COALESCE(reviews.review_count, 0) AS review_count,
             reviews.latest_review_quality

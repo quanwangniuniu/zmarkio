@@ -40,7 +40,7 @@ public sealed record DecisionSummaryDto(
     bool CreatedByAgent,
     Guid? AgentSessionId
 );
-public sealed record DecisionFilters(
+public readonly record struct DecisionFilters(
     DecisionStatus? Status = null,
     DecisionRiskLevel? RiskLevel = null,
     DateTimeOffset? CommittedFrom = null,
