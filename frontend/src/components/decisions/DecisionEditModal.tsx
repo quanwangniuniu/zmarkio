@@ -7,6 +7,8 @@ import SignalsPanel from "@/components/decisions/SignalsPanel";
 import DecisionWorkspaceEditor from "@/components/decisions/DecisionWorkspaceEditor";
 import DecisionCommitConfirmationModal from "@/components/decisions/DecisionCommitConfirmationModal";
 import { DecisionAPI } from "@/lib/api/decisionApi";
+import { useDraftOwnerLock } from "@/components/decisions/detail/hooks/useDraftOwnerLock";
+import { useProjectRole } from "@/components/decisions/detail/hooks/useProjectRole";
 import type {
   DecisionDraftResponse,
   DecisionOptionDraft,
@@ -80,23 +82,27 @@ const DecisionEditModal = ({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
 
-  const [title, setTitle] = useState("");
-  const [contextSummary, setContextSummary] = useState("");
-  const [reasoning, setReasoning] = useState("");
-  const [riskLevel, setRiskLevel] = useState<DecisionRiskLevel | "">("");
-  const [confidenceScore, setConfidenceScore] = useState<number>(3);
+  const [title, setTitle] = useState<string | null | undefined>();
+  const [contextSummary, setContextSummary] = useState<string | null | undefined>();
+  const [reasoning, setReasoning] = useState<string | null | undefined>();
+  const [riskLevel, setRiskLevel] = useState<DecisionRiskLevel | null | undefined>();
+  const [confidenceScore, setConfidenceScore] = useState<number | null | undefined>();
   const [options, setOptions] = useState<DecisionOptionDraft[]>([]);
 
-  const canEdit = useMemo(() => Boolean(decisionId), [decisionId]);
+  const [draftIdentity, setDraftIdentity] = useState<Pick<DecisionDraftResponse, "status" | "createdBy"> | null>(null);
+  const { canApproveOrReview } = useProjectRole(projectId ?? null);
+  const ownerLocked = useDraftOwnerLock(draftIdentity?.status ?? 'DRAFT', draftIdentity?.createdBy, canApproveOrReview);
+  const isDraftStatus = !draftIdentity?.status || ['PREDRAFT', 'DRAFT', 'AWAITING_APPROVAL'].includes(draftIdentity.status);
+  const canEdit = useMemo(() => Boolean(decisionId) && draftIdentity != null, [decisionId, draftIdentity]);
 
   const syncDraftState = useCallback((draft: DecisionDraftResponse) => {
-    setTitle(draft.title || "");
-    setContextSummary(draft.contextSummary || "");
-    setReasoning(draft.reasoning || "");
-    setRiskLevel((draft.riskLevel as DecisionRiskLevel) || "");
-    setConfidenceScore(
-      typeof draft.confidenceScore === "number" ? draft.confidenceScore : 3,
-    );
+    setTitle(draft.title);
+    setContextSummary(draft.contextSummary);
+    setReasoning(draft.reasoning);
+    setRiskLevel(draft.riskLevel);
+    // Keep missing values distinct from saved nulls; display defaults never enter the payload.
+    setConfidenceScore(draft.confidenceScore);
+    setDraftIdentity({ status: draft.status, createdBy: draft.createdBy });
     setOptions(ensureOptions(draft.options));
     setErrors({});
     setDirty(false);
@@ -106,6 +112,7 @@ const DecisionEditModal = ({
     if (!isOpen || !decisionId) return;
     let mounted = true;
     setLoading(true);
+    setDraftIdentity(null);
     setErrorMessage(null);
     DecisionAPI.getDraft(decisionId, projectId)
       .then((draft) => {
@@ -142,9 +149,9 @@ const DecisionEditModal = ({
 
   const updateField = (field: string, value: any) => {
     setDirty(true);
-    if (field === "contextSummary") setContextSummary(value);
-    if (field === "reasoning") setReasoning(value);
-    if (field === "riskLevel") setRiskLevel(value);
+    if (field === "contextSummary") setContextSummary(value === "" ? null : value);
+    if (field === "reasoning" && !ownerLocked) setReasoning(value === "" ? null : value);
+    if (field === "riskLevel") setRiskLevel(value === "" ? null : value);
     if (field === "confidenceScore") setConfidenceScore(value);
   };
 
@@ -153,21 +160,18 @@ const DecisionEditModal = ({
     setOptions(nextOptions);
   };
 
-  const buildDraftPayload = useCallback(
-    () => ({
-      title: title || null,
-      contextSummary: contextSummary || null,
-      reasoning: reasoning || null,
-      riskLevel: riskLevel || null,
-      confidenceScore,
-      options: options.map((option, index) => ({ ...option, order: index })),
-    }),
-    [title, contextSummary, reasoning, riskLevel, confidenceScore, options],
-  );
+  const buildDraftPayload = useCallback(() => ({
+    title,
+    contextSummary,
+    riskLevel,
+    confidenceScore,
+    ...(ownerLocked ? {} : { reasoning }),
+    options: options.map((option, index) => ({ ...option, order: index })),
+  }), [title, contextSummary, reasoning, riskLevel, confidenceScore, options, ownerLocked]);
 
   const validateLocal = useCallback(
     (signalCount: number) => validateDecisionDraft(
-      { title, contextSummary, reasoning, riskLevel: riskLevel || null, confidenceScore, options },
+      { title: title ?? "", contextSummary: contextSummary ?? "", reasoning: reasoning ?? "", riskLevel: riskLevel ?? null, confidenceScore: confidenceScore ?? null, options },
       signalCount,
     ),
     [confidenceScore, contextSummary, options, reasoning, riskLevel, title],
@@ -401,10 +405,10 @@ const DecisionEditModal = ({
               </div>
               <input
                 type="text"
-                value={title}
+                value={title ?? ""}
                 onChange={(event) => {
                   setDirty(true);
-                  setTitle(event.target.value);
+                  setTitle(event.target.value === "" ? null : event.target.value);
                 }}
                 placeholder="Draft title"
                 className="mt-2 w-full rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-900 shadow-sm focus:border-[#3CCED7] focus:outline-none"
@@ -432,15 +436,17 @@ const DecisionEditModal = ({
               </div>
               <div className={`h-full w-full flex-1 min-w-0 bg-gray-50 ${focusMode ? 'relative z-[20]' : ''}`}>
                 <DecisionWorkspaceEditor
-                  contextSummary={contextSummary}
-                  reasoning={reasoning}
-                  riskLevel={riskLevel}
-                  confidenceScore={confidenceScore}
+                  contextSummary={contextSummary ?? ""}
+                  reasoning={reasoning ?? ""}
+                  riskLevel={riskLevel ?? ""}
+                  confidenceScore={confidenceScore === undefined ? 3 : confidenceScore}
                   options={options}
                   errors={errors}
                   onChange={updateField}
                   onOptionsChange={handleOptionsChange}
                   focusMode={focusMode}
+                  reasoningEditable={!ownerLocked}
+                  clearable={isDraftStatus}
                 />
               </div>
             </div>
@@ -496,11 +502,11 @@ const DecisionEditModal = ({
         onConfirm={handleCommit}
         loading={loadingCommitDetails}
         signals={commitSignals}
-        contextSummary={contextSummary}
-        reasoning={reasoning}
+        contextSummary={contextSummary ?? ""}
+        reasoning={reasoning ?? ""}
         options={options}
-        riskLevel={riskLevel}
-        confidenceScore={confidenceScore}
+        riskLevel={riskLevel ?? ""}
+        confidenceScore={confidenceScore === undefined ? 3 : confidenceScore}
         confirmations={commitConfirmations}
         onToggleConfirmation={(key) =>
           setCommitConfirmations((prev) => ({ ...prev, [key]: !prev[key] }))

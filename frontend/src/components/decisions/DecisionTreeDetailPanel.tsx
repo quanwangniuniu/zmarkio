@@ -22,6 +22,7 @@ import { useDecisionDetail } from '@/components/decisions/detail/hooks/useDecisi
 import { OWNER_ONLY_STATUSES, useDraftOwnerLock } from '@/components/decisions/detail/hooks/useDraftOwnerLock';
 import { useProjectRole } from '@/components/decisions/detail/hooks/useProjectRole';
 import { DecisionAPI } from '@/lib/api/decisionApi';
+import { resolveDraftFields } from '@/lib/decisions/decisionDraftPatch';
 import ConfirmDialog from '@/components/tasks/detail/ConfirmDialog';
 import type {
   DecisionGraphNode,
@@ -32,11 +33,11 @@ import type {
 } from '@/types/decision';
 
 interface PanelDraft {
-  contextSummary: string;
-  reasoning: string;
-  riskLevel: DecisionRiskLevel | null;
-  confidenceScore: number | null;
-  plannedDecisionDate: string | null;
+  contextSummary?: string | null;
+  reasoning?: string | null;
+  riskLevel?: DecisionRiskLevel | null;
+  confidenceScore?: number | null;
+  plannedDecisionDate?: string | null;
   options: DecisionOptionDraft[];
 }
 
@@ -87,7 +88,7 @@ export default function DecisionTreeDetailPanel({
   const effectiveStatus = status ?? graphNodeStatus;
 
   const [editing, setEditing] = useState(false);
-  const [localTitle, setLocalTitle] = useState('');
+  const [localTitle, setLocalTitle] = useState<string | null | undefined>();
   const [panelDraft, setPanelDraft] = useState<PanelDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [signalDialogOpen, setSignalDialogOpen] = useState(false);
@@ -95,11 +96,12 @@ export default function DecisionTreeDetailPanel({
   const [pendingSignalDelete, setPendingSignalDelete] = useState<DecisionSignal | null>(null);
   const [signalDeleting, setSignalDeleting] = useState(false);
 
-  const title = detail.draft?.title ?? committed?.title ?? '';
-  const contextSummary = detail.draft?.contextSummary ?? committed?.contextSummary ?? '';
-  const reasoning = detail.draft?.reasoning ?? committed?.reasoning ?? '';
-  const riskLevel = (detail.draft?.riskLevel ?? committed?.riskLevel ?? null) as DecisionRiskLevel | null;
-  const confidenceScore = detail.draft?.confidenceScore ?? committed?.confidenceScore ?? null;
+  const draftFields = resolveDraftFields(detail.draft, committed);
+  const title = draftFields.title;
+  const contextSummary = draftFields.contextSummary;
+  const reasoning = draftFields.reasoning;
+  const riskLevel = (draftFields.riskLevel ?? null) as DecisionRiskLevel | null;
+  const confidenceScore = draftFields.confidenceScore ?? null;
   const options: DecisionOptionDraft[] = useMemo(
     () =>
       (detail.draft?.options as DecisionOptionDraft[] | undefined) ??
@@ -109,7 +111,7 @@ export default function DecisionTreeDetailPanel({
   );
   const projectSeq = detail.draft?.projectSeq ?? committed?.projectSeq ?? null;
   const plannedDecisionDate =
-    (detail.draft as { plannedDecisionDate?: string | null } | null)?.plannedDecisionDate ?? null;
+    (detail.draft ? draftFields.plannedDecisionDate : undefined) ?? null;
   const originMeeting =
     (detail.draft?.origin_meeting ?? committed?.origin_meeting) ?? null;
 
@@ -130,13 +132,13 @@ export default function DecisionTreeDetailPanel({
 
   useEffect(() => {
     if (!startInEditMode || detail.loading || !base || editing) return;
-    setLocalTitle(title ?? '');
+    setLocalTitle(title);
     setPanelDraft({
-      contextSummary: contextSummary ?? '',
-      reasoning: reasoning ?? '',
-      riskLevel,
-      confidenceScore,
-      plannedDecisionDate: plannedDecisionDate ?? null,
+      contextSummary: draftFields.contextSummary,
+      reasoning: draftFields.reasoning,
+      riskLevel: draftFields.riskLevel as DecisionRiskLevel | null | undefined,
+      confidenceScore: draftFields.confidenceScore,
+      plannedDecisionDate: draftFields.plannedDecisionDate,
       options: [...(options ?? [])],
     });
     setEditing(true);
@@ -147,18 +149,18 @@ export default function DecisionTreeDetailPanel({
     base,
     editing,
     title,
-    contextSummary,
-    reasoning,
-    riskLevel,
-    confidenceScore,
-    plannedDecisionDate,
+    draftFields.contextSummary,
+    draftFields.reasoning,
+    draftFields.riskLevel,
+    draftFields.confidenceScore,
+    draftFields.plannedDecisionDate,
     options,
     onStartInEditModeConsumed,
   ]);
 
   useEffect(() => {
     if (!editing) {
-      setLocalTitle(title ?? '');
+      setLocalTitle(title);
     }
   }, [title, editing]);
 
@@ -169,21 +171,22 @@ export default function DecisionTreeDetailPanel({
         ? undefined
         : {
             id: committed?.id ?? detail.draft?.id ?? (typeof decisionId === 'number' ? decisionId : 0),
-            title: localTitle.trim() || null,
+            title: detail.kind === 'draft' && (localTitle == null || localTitle === '')
+              ? localTitle : (localTitle?.trim() || null),
             status: effectiveStatus ?? undefined,
-            riskLevel: displayRisk ?? undefined,
+            riskLevel: detail.kind === 'draft' ? displayRisk : (displayRisk ?? undefined),
           },
     });
   };
 
   const startEditing = () => {
-    setLocalTitle(title ?? '');
+    setLocalTitle(title);
     setPanelDraft({
-      contextSummary: contextSummary ?? '',
-      reasoning: reasoning ?? '',
-      riskLevel,
-      confidenceScore,
-      plannedDecisionDate: plannedDecisionDate ?? null,
+      contextSummary: draftFields.contextSummary,
+      reasoning: draftFields.reasoning,
+      riskLevel: draftFields.riskLevel as DecisionRiskLevel | null | undefined,
+      confidenceScore: draftFields.confidenceScore,
+      plannedDecisionDate: draftFields.plannedDecisionDate,
       options: [...(options ?? [])],
     });
     setEditing(true);
@@ -201,7 +204,7 @@ export default function DecisionTreeDetailPanel({
     }
     setEditing(false);
     setPanelDraft(null);
-    setLocalTitle(title ?? '');
+    setLocalTitle(title);
   };
 
   const handleSaveAll = async () => {
@@ -209,13 +212,14 @@ export default function DecisionTreeDetailPanel({
     setSaving(true);
     try {
       await detail.saveDecision({
-        title: localTitle.trim() || null,
-        contextSummary: panelDraft.contextSummary,
+        title: detail.kind === 'draft' && (localTitle == null || localTitle === '')
+          ? localTitle : (localTitle?.trim() || null),
+        contextSummary: detail.kind === 'draft' ? panelDraft.contextSummary : (panelDraft.contextSummary ?? ''),
         riskLevel: panelDraft.riskLevel,
         confidenceScore: panelDraft.confidenceScore,
         plannedDecisionDate: panelDraft.plannedDecisionDate,
-        ...(ownerLocked ? {} : { reasoning: panelDraft.reasoning, options: panelDraft.options }),
-      } as Parameters<typeof detail.saveDecision>[0]);
+        ...(ownerLocked ? {} : { reasoning: detail.kind === 'draft' ? panelDraft.reasoning : (panelDraft.reasoning ?? ''), options: panelDraft.options }),
+      });
       setEditing(false);
       setPanelDraft(null);
       toast.success('Saved');
@@ -295,8 +299,8 @@ export default function DecisionTreeDetailPanel({
               {fieldsEditable ? (
                 <input
                   type="text"
-                  value={localTitle}
-                  onChange={(e) => setLocalTitle(e.target.value)}
+                  value={localTitle ?? ''}
+                  onChange={(e) => setLocalTitle(e.target.value === '' ? null : e.target.value)}
                   placeholder="Untitled decision"
                   aria-label="Decision title"
                   className="mt-1 w-full rounded-md border border-gray-200 bg-white px-2 py-1 text-[15px] font-semibold leading-snug text-gray-900 placeholder:text-gray-300 outline-none transition focus:border-[#3CCED7] focus:ring-2 focus:ring-[#3CCED7]/30"
@@ -367,9 +371,9 @@ export default function DecisionTreeDetailPanel({
             <div className="space-y-4">
               <DecisionPropertiesAside
                 status={effectiveStatus}
-                riskLevel={displayRisk}
-                confidenceScore={displayConfidence}
-                plannedDecisionDate={displayPlannedDate}
+                riskLevel={displayRisk ?? null}
+                confidenceScore={displayConfidence ?? null}
+                plannedDecisionDate={displayPlannedDate ?? null}
                 committedAt={committed?.committedAt ?? null}
                 approvedAt={committed?.approvedAt ?? null}
                 authorId={committed?.createdBy ?? null}
@@ -390,10 +394,10 @@ export default function DecisionTreeDetailPanel({
                 <DecisionOriginMeetingBlock origin={originMeeting} projectId={projectId} />
               ) : null}
               <DecisionContextSection
-                value={displayContext}
+                value={displayContext ?? ''}
                 editable={fieldsEditable}
                 onSave={(next) =>
-                  setPanelDraft((d) => (d ? { ...d, contextSummary: next } : d))
+                  setPanelDraft((d) => (d ? { ...d, contextSummary: detail.kind === 'draft' && next === '' ? null : next } : d))
                 }
               />
               {fieldsEditable && ownerLocked && <DraftOwnerNotice ownerId={ownerId} members={members} />}
@@ -403,9 +407,9 @@ export default function DecisionTreeDetailPanel({
                 onSave={(next) => setPanelDraft((d) => (d ? { ...d, options: next } : d))}
               />
               <DecisionReasoningSection
-                value={displayReasoning}
+                value={displayReasoning ?? ''}
                 editable={ownerFieldsEditable}
-                onSave={(next) => setPanelDraft((d) => (d ? { ...d, reasoning: next } : d))}
+                onSave={(next) => setPanelDraft((d) => (d ? { ...d, reasoning: detail.kind === 'draft' && next === '' ? null : next } : d))}
               />
               <DecisionSignalsSection
                 signals={detail.signals}

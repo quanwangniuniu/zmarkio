@@ -101,6 +101,7 @@ export interface DecisionSignalDraft {
 
 export interface DecisionDraftResponse {
   id?: number;
+  status?: DecisionStatus;
   slug?: string | null;
   title?: string | null;
   topic?: string | null;
@@ -109,6 +110,7 @@ export interface DecisionDraftResponse {
   contextSummary?: string | null;
   riskLevel?: DecisionRiskLevel | null;
   confidenceScore?: number | null;
+  plannedDecisionDate?: string | null;
   reasoning?: string | null;
   signals?: DecisionSignalDraft[];
   options?: DecisionOptionDraft[];
