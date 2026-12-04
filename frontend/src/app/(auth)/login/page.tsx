@@ -7,8 +7,7 @@ import AuthFormWrapper from '@/components/auth/AuthFormWrapper';
 import AuthFeedback from '@/components/auth/AuthFeedback';
 import AuthFields from '@/components/auth/AuthFields';
 import AuthSubmit from '@/components/auth/AuthSubmit';
-import MfaSetupWizard from '@/components/auth/MfaSetupWizard';
-import MfaVerifyStep from '@/components/auth/MfaVerifyStep';
+import MfaStep from '@/components/auth/MfaStep';
 import useAuth from '@/hooks/useAuth';
 import { useAuthStore } from '@/lib/authStore';
 import { validateLoginForm, hasValidationErrors } from '@/utils/validation';
@@ -30,7 +29,7 @@ type LoginSecurityNotice = {
 function LoginPageContent() {
   const router = useRouter();
   const { login } = useAuth();
-  const { initialized, loading: authLoading, isAuthenticated, completeLogin } = useAuthStore();
+  const { initialized, loading: authLoading, isAuthenticated } = useAuthStore();
   const [formData, setFormData] = useState<LoginRequest>({
     email: '',
     password: ''
@@ -286,31 +285,20 @@ function LoginPageContent() {
     return null;
   }
 
-  if (mfaChallenge && !mfaChallenge.enrollmentRequired) {
+  if (mfaChallenge) {
+    const enroll = mfaChallenge.enrollmentRequired;
     return (
-      <AuthFormWrapper title="Two-step verification">
-        <MfaVerifyStep
-          mfaToken={mfaChallenge.mfaToken}
-          onSuccess={() => router.push(buildUrl('/overview'))}
-          onRestart={() => setMfaChallenge(null)}
-        />
-      </AuthFormWrapper>
-    );
-  }
-
-  if (mfaChallenge?.enrollmentRequired) {
-    return (
-      <AuthFormWrapper title="Set up two-step verification">
+      <AuthFormWrapper title={enroll ? 'Set up two-step verification' : 'Two-step verification'}>
         <div className="space-y-6">
-          <p className="text-sm text-gray-600">
-            Organization admins must set up two-step verification before signing in.
-          </p>
-          <MfaSetupWizard
+          {enroll && (
+            <p className="text-sm text-gray-600">
+              Organization admins must set up two-step verification before signing in.
+            </p>
+          )}
+          <MfaStep
+            enroll={enroll}
             mfaToken={mfaChallenge.mfaToken}
-            onComplete={async (response) => {
-              await completeLogin(response);
-              router.push(buildUrl('/overview'));
-            }}
+            onDone={() => router.push(buildUrl('/overview'))}
             onExpired={() => {
               toast.error('Your sign-in has expired. Please sign in again.', { position: 'top-center' });
               setMfaChallenge(null);

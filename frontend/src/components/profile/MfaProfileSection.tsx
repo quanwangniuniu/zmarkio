@@ -2,13 +2,12 @@
 
 import React, { useState } from 'react';
 import toast from 'react-hot-toast';
-import MfaSetupWizard from '@/components/auth/MfaSetupWizard';
+import MfaStep from '@/components/auth/MfaStep';
 import { useAuthStore } from '@/lib/authStore';
 
 // "Security" tab of the profile page, shown to org admins.
 export default function MfaProfileSection() {
   const user = useAuthStore((state) => state.user);
-  const completeLogin = useAuthStore((state) => state.completeLogin);
   const [settingUp, setSettingUp] = useState(false);
 
   return (
@@ -19,12 +18,7 @@ export default function MfaProfileSection() {
         <p className="text-sm text-gray-600">Two-step verification is on for this account.</p>
       ) : settingUp ? (
         <div className="max-w-md">
-          <MfaSetupWizard
-            onComplete={async (response) => {
-              await completeLogin(response);
-              toast.success('Two-step verification is on.');
-            }}
-          />
+          <MfaStep enroll onDone={() => toast.success('Two-step verification is on.')} />
         </div>
       ) : (
         <>
