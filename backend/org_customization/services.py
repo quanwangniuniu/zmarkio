@@ -79,6 +79,23 @@ TASK_SURFACES = {
     ),
 }
 
+MESSAGES_SURFACES = {
+    'nav_rail': (
+        ('home', 'Home'),
+        ('dms', 'DMs'),
+        ('activity', 'Activity'),
+        ('files', 'Files'),
+    ),
+    'filter': (
+        ('from_user', 'From someone'),
+        ('in_chat', 'In channel'),
+        ('in_conversation', 'In conversation'),
+        ('has', 'Has file'),
+        ('date_after', 'After date'),
+        ('date_before', 'Before date'),
+    ),
+}
+
 MODULE_OPTION_FIELDS = {
     'csm': {
         'ticket_priority': OptionField(Ticket, 'priority', 'queue.project'),
@@ -105,6 +122,9 @@ MODULE_OPTION_FIELDS = {
     'tasks': {
         **{field: OptionField(None, field, None, LIST_ATTRIBUTES, items) for field, items in TASK_SURFACES.items()},
         'filter_status': OptionField(None, 'filter_status', None, ('enabled', 'order'), tuple(Task.Status.choices)),
+    },
+    'messages': {
+        **{field: OptionField(None, field, None, LIST_ATTRIBUTES, items) for field, items in MESSAGES_SURFACES.items()},
     },
 }
 

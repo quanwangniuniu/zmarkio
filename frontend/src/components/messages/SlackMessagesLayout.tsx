@@ -1,11 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import type { Chat } from '@/types/chat';
 import type { ProjectMemberData } from '@/lib/api/projectApi';
 import type { MessagesNavView } from '@/components/messages/LeftSidebar/NavRail';
 import HomeSidebar from '@/components/messages/LeftSidebar/HomeSidebar';
+import { defaultMessagesTab, visibleMessagesTabs } from '@/lib/messages/messagesModuleConfig';
+import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
 
 interface SlackMessagesLayoutProps {
   selectedProjectId: number | string | null;
@@ -54,7 +56,16 @@ export default function SlackMessagesLayout({
   onSearchInChat,
   onOpenChannelDetails,
 }: SlackMessagesLayoutProps) {
-  const [navView, setNavView] = useState<MessagesNavView>('home');
+  const configVersion = useOptionConfigVersion();
+  const [navView, setNavView] = useState<MessagesNavView>(defaultMessagesTab);
+
+  useEffect(() => {
+    setNavView((currentView) =>
+      visibleMessagesTabs().includes(currentView)
+      ? currentView
+      : defaultMessagesTab()
+    );
+  }, [configVersion]);
 
   const sidebarContent = (
     <HomeSidebar

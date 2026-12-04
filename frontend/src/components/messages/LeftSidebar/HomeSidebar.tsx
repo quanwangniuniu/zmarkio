@@ -20,6 +20,8 @@ import {
 import { TEMP_MUTE_OPTIONS, formatMutedUntil, getTemporaryMuteUntil, isParticipantCurrentlyMuted } from '@/lib/chatMute';
 import toast from 'react-hot-toast';
 import type { MessagesNavView } from './NavRail';
+import { messagesTabLabel, visibleMessagesTabs } from '@/lib/messages/messagesModuleConfig';
+import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
 import FilesSidebarView from './FilesSidebarView';
 import ActivitySidebarView from './ActivitySidebarView';
 import ProjectMembersSection from './ProjectMembersSection';
@@ -27,6 +29,7 @@ import type { ProjectMemberData } from '@/lib/api/projectApi';
 import { Skeleton } from '@/components/ui/skeleton';
 import SidebarChatRow from './SidebarChatRow';
 import { MAX_CHANNEL_NAME_LENGTH, MAX_SIDEBAR_SECTION_NAME_LENGTH, limitName, normalizeLimitedName } from '@/lib/messages/nameLimits';
+
 
 function normalizeChat(c: Chat): Chat {
   const raw = c.project_id ?? (c as { project?: number }).project;
@@ -541,7 +544,9 @@ export default function HomeSidebar({
   onOpenChannelDetails,
 }: HomeSidebarProps) {
   const currentUserId = useAuthStore((s) => (s.user?.id ? Number(s.user.id) : null));
-  const currentUsername = useAuthStore((s) => s.user?.username ?? null);
+  const currentUsername = useAuthStore((s) => s.user?.username ?? null)
+
+  useOptionConfigVersion();
 
   // ---- custom sidebar sections ----
   const {
@@ -1129,12 +1134,17 @@ export default function HomeSidebar({
     );
   };
 
-  const tabItems: { id: MessagesNavView; label: string; icon: React.ReactNode; testid: string }[] = [
-    { id: 'home', label: 'Home', icon: <Home className="w-3.5 h-3.5" />, testid: 'messages-nav-home' },
-    { id: 'dms', label: 'DMs', icon: <MessageSquare className="w-3.5 h-3.5" />, testid: 'messages-nav-dms' },
-    { id: 'activity', label: 'Activity', icon: <Bell className="w-3.5 h-3.5" />, testid: 'messages-nav-activity' },
-    { id: 'files', label: 'Files', icon: <FolderOpen className="w-3.5 h-3.5" />, testid: 'messages-nav-files' },
+  const tabItems: { id: MessagesNavView; icon: React.ReactNode; testid: string }[] = [
+    { id: 'home', icon: <Home className="w-3.5 h-3.5" />, testid: 'messages-nav-home' },
+    { id: 'dms', icon: <MessageSquare className="w-3.5 h-3.5" />, testid: 'messages-nav-dms' },
+    { id: 'activity', icon: <Bell className="w-3.5 h-3.5" />, testid: 'messages-nav-activity' },
+    { id: 'files', icon: <FolderOpen className="w-3.5 h-3.5" />, testid: 'messages-nav-files' },
   ];
+
+  const visibleTabItems = visibleMessagesTabs().flatMap((id) => {
+    const tab = tabItems.find((item) => item.id === id);
+    return tab?[tab]: [];
+  });
 
   return (
     <div
@@ -1146,7 +1156,7 @@ export default function HomeSidebar({
         className="flex items-stretch border-b border-gray-200 px-1"
         data-testid="messages-nav-rail"
       >
-        {tabItems.map((tab) => {
+        {visibleTabItems.map((tab) => {
           const isActive = view === tab.id;
           return (
             <button
@@ -1163,7 +1173,7 @@ export default function HomeSidebar({
               data-testid={tab.testid}
             >
               {tab.icon}
-              {tab.label}
+              {messagesTabLabel(tab.id)}
             </button>
           );
         })}

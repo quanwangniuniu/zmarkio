@@ -1,0 +1,41 @@
+import { fetchOptionConfig } from '@/lib/api/orgCustomizationApi';
+import { createConfigLoader } from '@/lib/orgCustomization/configLoader';
+import { applyOptionConfig, createOptionTarget, preferredOption } from '@/lib/orgCustomization/optionConfig';
+import type { MessagesNavView } from '@/components/messages/LeftSidebar/NavRail';
+
+export const MESSAGES_NAV_RAIL = createOptionTarget({
+  home: 'Home',
+  dms: 'DMs',
+  activity: 'Activity',
+  files: 'Files',
+});
+
+export const MESSAGES_FILTER = createOptionTarget({
+  from_user: 'From someone',
+  in_chat: 'In channel',
+  in_conversation: 'In conversation',
+  has: 'Has file',
+  date_after: 'After date',
+  date_before: 'Before date',
+});
+
+const messagesModuleConfigLoader = createConfigLoader(
+  (projectId) => fetchOptionConfig('messages', projectId),
+  (config) => applyOptionConfig(config.options, {
+    nav_rail: MESSAGES_NAV_RAIL,
+    filter: MESSAGES_FILTER,
+  }),
+);
+
+export const loadMessagesModuleConfig = messagesModuleConfigLoader.load;
+export const storeMessagesModuleConfig = messagesModuleConfigLoader.store;
+
+export const visibleMessagesTabs = (): MessagesNavView[] => MESSAGES_NAV_RAIL.values as MessagesNavView[];
+
+export const defaultMessagesTab = (): MessagesNavView => preferredOption(MESSAGES_NAV_RAIL, 'home') as MessagesNavView;
+
+export const messagesTabLabel = (tab: MessagesNavView): string => MESSAGES_NAV_RAIL.labels[tab];
+
+
+
+
