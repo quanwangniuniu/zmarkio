@@ -36,6 +36,26 @@ export const defaultMessagesTab = (): MessagesNavView => preferredOption(MESSAGE
 
 export const messagesTabLabel = (tab: MessagesNavView): string => MESSAGES_NAV_RAIL.labels[tab];
 
+const FILTER_KEY_MAP = {
+	from_user: 'fromUser',
+	in_chat: 'inChat',
+	in_conversation: 'inConversation',
+	has: 'has',
+	date_after: 'dateAfter',
+	date_before: 'dateBefore',
+} as const;
 
+export type MessagesFilterKey = typeof FILTER_KEY_MAP[keyof typeof FILTER_KEY_MAP];
 
+export const visibleMessagesFilters = (): MessagesFilterKey[] => MESSAGES_FILTER.values.map(
+	(value) => FILTER_KEY_MAP[value as keyof typeof FILTER_KEY_MAP]
+);
+
+export const messagesFilterLabel = (key: MessagesFilterKey): string => {
+	const value = Object.keys(FILTER_KEY_MAP).find(
+			(value) => FILTER_KEY_MAP[value as keyof typeof FILTER_KEY_MAP] === key
+	);
+
+	return value ? MESSAGES_FILTER.labels[value] ?? key : key;
+}
 

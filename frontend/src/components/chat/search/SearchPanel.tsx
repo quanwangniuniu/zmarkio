@@ -16,6 +16,8 @@ import type { MessageSearchResult, Chat } from '@/types/chat';
 import SearchResultItem from './SearchResultItem';
 import type { SearchFilters } from '@/hooks/useMessageSearch';
 import { useAuthStore } from '@/lib/authStore';
+import { messagesFilterLabel, visibleMessagesFilters, type MessagesFilterKey } from '@/lib/messages/messagesModuleConfig';
+import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
 
 interface Props {
   projectId: number | string | null;
@@ -28,7 +30,7 @@ interface Props {
 }
 
 // ── Filter dropdown options ────────────────────────────────────────────────
-type FilterKey = 'fromUser' | 'inChat' | 'inConversation' | 'has' | 'dateAfter' | 'dateBefore';
+type FilterKey = MessagesFilterKey;
 
 interface FilterOption {
   key: FilterKey;
@@ -357,6 +359,8 @@ export default function SearchPanel({ projectId, chats = [], onSelectResult, onC
   const currentUser = useAuthStore((s) => s.user);
   const currentUsername = currentUser?.username ?? '';
 
+  useOptionConfigVersion();
+
   const inputRef = useRef<HTMLInputElement>(null);
   const filterInputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -554,7 +558,13 @@ export default function SearchPanel({ projectId, chats = [], onSelectResult, onC
   const showIdle = query.trim().length < 2 && !hasAnyFilter;
   const showEmpty = !isLoading && !showIdle && visibleResults.length === 0 && !error;
 
-  const filterOptionLabel = (key: FilterKey) => FILTER_OPTIONS.find((o) => o.key === key)?.label ?? key;
+  const visibleFilterOptions = visibleMessagesFilters().flatMap((key) => {
+    const option = FILTER_OPTIONS.find((item) => item.key === key);
+
+    return option ? [{...option, label: messagesFilterLabel(key) }] : [];
+  });
+
+  const filterOptionLabel = (key: FilterKey) => messagesFilterLabel(key);
 
   return (
     <div className="flex h-full flex-col bg-white">
@@ -644,43 +654,45 @@ export default function SearchPanel({ projectId, chats = [], onSelectResult, onC
           />
 
           {/* More filters button */}
-          <div className="relative">
-            <button
-              ref={plusBtnRef}
-              type="button"
-              onClick={() => setShowDropdown((v) => !v)}
-              className={[
-                'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
-                showDropdown
-                  ? 'border-gray-300 bg-gray-100 text-gray-700'
-                  : 'border-gray-200 bg-white text-gray-500 hover:border-gray-300 hover:bg-gray-50',
-              ].join(' ')}
-              aria-label="More filters"
-            >
-              <Plus className="h-3 w-3" />
-              More
-            </button>
-
-            {showDropdown && (
-              <div
-                ref={dropdownRef}
-                className="absolute left-0 top-full z-50 mt-1.5 w-52 rounded-xl border border-gray-200 bg-white py-1.5 shadow-lg"
+          {visibleFilterOptions.length > 0 && (
+            <div className="relative">
+              <button
+                ref={plusBtnRef}
+                type="button"
+                onClick={() => setShowDropdown((v) => !v)}
+                className={[
+                  'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+                  showDropdown
+                    ? 'border-gray-300 bg-gray-100 text-gray-700'
+                    : 'border-gray-200 bg-white text-gray-500 hover:border-gray-300 hover:bg-gray-50',
+                ].join(' ')}
+                aria-label="More filters"
               >
-                {FILTER_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    onClick={() => selectFilterOption(opt.key)}
-                    className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-50"
-                  >
-                    <span className="text-gray-400">{opt.icon}</span>
-                    <span className="flex-1">{opt.label}</span>
-                    <span className="text-xs text-gray-400">{opt.shortcut}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+                <Plus className="h-3 w-3" />
+                More
+              </button>
+
+              {showDropdown && (
+                <div
+                  ref={dropdownRef}
+                  className="absolute left-0 top-full z-50 mt-1.5 w-52 rounded-xl border border-gray-200 bg-white py-1.5 shadow-lg"
+                >
+                  {visibleFilterOptions.map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => selectFilterOption(opt.key)}
+                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-50"
+                    >
+                      <span className="text-gray-400">{opt.icon}</span>
+                      <span className="flex-1">{opt.label}</span>
+                      <span className="text-xs text-gray-400">{opt.shortcut}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {hasAnyFilter && (
             <button
