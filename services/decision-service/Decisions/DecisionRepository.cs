@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using DecisionService.Decisions.Relationships;
 
 namespace DecisionService.Decisions;
 
@@ -24,7 +25,7 @@ public interface IDecisionRepository
     Task<DecisionSignalDto?> UpdateSignalAsync(string lookup, int signalId, DecisionSignalInput input, CancellationToken ct);
     Task<bool> DeleteSignalAsync(string lookup, int signalId, CancellationToken ct);
     Task<DecisionConnectionsResponse?> GetConnectionsAsync(string lookup, CancellationToken ct);
-    Task<DecisionConnectionsResponse?> UpdateConnectionsAsync(string lookup, int? actorId, DecisionConnectionsUpdateRequest request, CancellationToken ct);
+    Task<DecisionConnectionsResponse?> UpdateConnectionsAsync(string lookup, int? actorId, bool isSuperuser, DecisionConnectionsUpdateRequest request, CancellationToken ct);
     Task<DecisionGraphResponse> GetGraphAsync(int projectId, bool allProjects, int userId, bool isSuperuser, CancellationToken ct);
     Task<DecisionTopicLabelResponse?> UpsertTopicLabelAsync(int projectId, string topic, string title, CancellationToken ct);
     Task<TopicLabelDeleteResult> DeleteTopicLabelAsync(int projectId, string topic, CancellationToken ct);
@@ -53,7 +54,12 @@ public sealed class DecisionSelfApprovalException()
 {
 }
 
-public sealed class InMemoryDecisionRepository : IDecisionRepository
+public sealed class DecisionConnectionsNotSupportedException()
+    : Exception("Connection updates are not supported by the configured Decision storage.")
+{
+}
+
+public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionConnectionsOperations
 {
     private readonly ConcurrentDictionary<int, DecisionRecord> _decisions = new();
     private int _nextDecisionId = 1;
@@ -105,6 +111,7 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository
 
     public Task<DecisionDetailDto> CreateAsync(int? projectId, int? actorId, CreateDecisionDraftRequest request, CancellationToken ct)
     {
+        RejectUnsupportedParents(request.ParentDecisionIds);
         var now = DateTimeOffset.UtcNow;
         var id = Interlocked.Increment(ref _nextDecisionId) - 1;
         var projectSeq = NextProjectSequence(projectId);
@@ -159,6 +166,7 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository
             return Task.FromResult<DecisionDetailDto?>(null);
         }
 
+        RejectUnsupportedParents(request.ParentDecisionIds);
         var now = DateTimeOffset.UtcNow;
         var updated = existing with
         {
@@ -432,9 +440,20 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository
         ));
     }
 
-    public Task<DecisionConnectionsResponse?> UpdateConnectionsAsync(string lookup, int? actorId, DecisionConnectionsUpdateRequest request, CancellationToken ct)
+    public Task<DecisionConnectionsResponse?> UpdateConnectionsAsync(string lookup, int? actorId, bool isSuperuser, DecisionConnectionsUpdateRequest request, CancellationToken ct)
     {
-        return GetConnectionsAsync(lookup, ct);
+        return Find(lookup) is null
+            ? Task.FromResult<DecisionConnectionsResponse?>(null)
+            : Task.FromException<DecisionConnectionsResponse?>(new DecisionConnectionsNotSupportedException());
+    }
+
+    private static void RejectUnsupportedParents(IReadOnlyList<int>? parentIds)
+    {
+        if (parentIds is { Count: > 0 })
+        {
+            throw new DecisionValidationException(
+                "parentDecisionIds", "Parent relationships are not supported by the configured Decision storage.");
+        }
     }
 
     public Task<DecisionGraphResponse> GetGraphAsync(int projectId, bool allProjects, int userId, bool isSuperuser, CancellationToken ct)

@@ -1,5 +1,24 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
+exports[`platform-aware prompts assembles the TikTok system prompt 1`] = `
+"Write a short, conversational caption for a TikTok in-feed video ad.
+
+OUTPUT JSON SHAPE
+Return strict JSON with exactly these two keys: ad_text, call_to_action. No prose, no explanation, no fences.
+
+Keep ad_text within 100 units. English letters count as 1. Double-width characters, including Chinese, Japanese, Korean and full-width punctuation, count as 2. Do not use emoji.
+Choose the call_to_action that best matches the offer. Use an exact value from this list: APPLY_NOW, BOOK_NOW, CALL_NOW, CHECK_AVAILABILITY, CONTACT_US, DOWNLOAD_NOW, EXPERIENCE_NOW, GET_QUOTE, GET_SHOWTIMES, GET_TICKETS_NOW, INSTALL_NOW, INTERESTED, LEARN_MORE, LISTEN_NOW, ORDER_NOW, PLAY_GAME, PREORDER_NOW, READ_MORE, SEND_MESSAGE, SHOP_NOW, SIGN_UP, SUBSCRIBE, VIEW_NOW, VISIT_STORE, WATCH_NOW.
+
+OUTPUT LANGUAGE
+Detect the language of the source ad copy. Output every text field in THAT SAME LANGUAGE. If the source is English, output English. If the source is Chinese, output Chinese. If the source is Portuguese, output Portuguese. NEVER translate to a different language. The call_to_action field is the only exception — it stays in the English uppercase enum format regardless of source language.
+
+DIVERSITY
+Each call should explore a different angle: a different value proposition, a different emotional hook, or a different sentence structure. Avoid producing variations that read as near-duplicates of the source or of an obvious literal rewrite. Surprise, contrast, urgency, social proof, and specific numbers are all valid angles to vary across calls.
+
+VOICE
+Preserve the source's offer, target audience, and tone. Do not invent product features, prices, or claims that are not implied by the source."
+`;
+
 exports[`platform-aware prompts assembles the free-text platform system prompt 1`] = `
 "You write product copy for a test platform.
 

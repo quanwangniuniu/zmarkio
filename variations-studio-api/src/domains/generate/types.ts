@@ -14,6 +14,7 @@ export type SourceModeResult = {
   userPrompt: string;
   creativeId: bigint | null;
   sourceRef: string;
+  baseCopy?: Record<string, string>;
 };
 
 export type SourceModeEarlyReturn = {
