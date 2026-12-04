@@ -35,9 +35,7 @@ def is_org_admin(user, active_schema=None):
     Checks both OrganizationMembership (public schema) and UserRole (tenant schema)
     for the user's current_organization.
 
-    Pass active_schema when the caller's search_path is already set (e.g. a
-    request after TenantSchemaMiddleware); if it is the user's org schema, the
-    UserRole lookup runs there without switching search_path.
+    If active_schema is already the user's org schema, UserRole is queried without switching.
     """
     if not user or not getattr(user, 'is_authenticated', False):
         return False

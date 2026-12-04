@@ -63,7 +63,7 @@ class AuthorizationMiddleware:
                 self._log_override(request, user, 'SUPERUSER', module_key, action_key)
             return None
 
-        # Propagate org-admin role context for downstream permission checks (MED-240).
+        # Propagate org-admin role context for downstream permission checks.
         # Default False; set True when a valid Organization Admin (level == 2) role exists.
         request.is_org_admin = False
 
@@ -90,7 +90,7 @@ class AuthorizationMiddleware:
         if not has_permission_gate:
             return None
 
-        # MED-299: use the cached permission bundle as a fast path.
+        # Use the cached permission bundle as a fast path.
         # If cache resolution fails, continue through the existing PostgreSQL path below.
         try:
             with connection.cursor() as cursor:

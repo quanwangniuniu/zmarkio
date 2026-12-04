@@ -35,8 +35,7 @@ def refresh_organization_access_token(user):
 # TOTP MFA for org admins
 
 MFA_ISSUER_NAME = "MediaJira"
-# Accept the current 30-second step plus one step either side, to absorb
-# small clock drift between the server and the authenticator app.
+# Accept one 30-second step either side for clock drift.
 TOTP_VALID_WINDOW = 1
 RECOVERY_CODE_COUNT = 10
 # Codes must match exactly; recovery codes are case-insensitive.
@@ -46,8 +45,7 @@ MFA_TOKEN_SALT = "authentication.mfa.login"
 MFA_TOKEN_MAX_AGE_SECONDS = 5 * 60
 MFA_TOKEN_COOKIE = "mfa_token"
 MFA_TOKEN_COOKIE_PATH = "/auth/mfa/"
-# Requests an org admin can still make before passing MFA: the same account
-# endpoints password rotation leaves open, plus the MFA endpoints themselves.
+# Still reachable before MFA: the password-rotation exempt paths and the MFA endpoints.
 MFA_EXEMPT_PREFIXES = PasswordRotationMiddleware.EXEMPT_PREFIXES + ("/auth/mfa/",)
 
 
@@ -83,11 +81,7 @@ def hash_recovery_code(code) -> str:
 
 @transaction.atomic
 def generate_recovery_codes(user) -> list[str]:
-    """Replace the user's recovery codes and return the new plain codes.
-
-    The plain codes are not stored anywhere, so this return value is the only
-    time they can be shown to the user.
-    """
+    """Replace the user's recovery codes; the plain codes are returned once and never stored."""
     codes = []
     for _ in range(RECOVERY_CODE_COUNT):
         raw = secrets.token_hex(5)  # 10 hex characters

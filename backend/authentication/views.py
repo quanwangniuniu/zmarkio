@@ -410,8 +410,7 @@ class LoginView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
         
-        # Org admins must pass TOTP MFA before any token is issued.
-        # Failure counters are only cleared once the MFA step succeeds.
+        # Org admins pass MFA before any token is issued.
         if is_org_admin(user):
             return Response(mfa_challenge_payload(user), status=status.HTTP_200_OK)
 
@@ -867,8 +866,7 @@ class GoogleOAuthCallbackView(APIView):
                         redirect_url = f"{settings.FRONTEND_URL}/set-password?token={temp_token}"
                         return redirect(redirect_url)
                     
-                    # Org admins still need MFA after Google sign-in. The
-                    # mfa_token goes in an HttpOnly cookie, never in the redirect URL.
+                    # Org admins still need MFA; the mfa_token goes in a cookie, not the URL.
                     if is_org_admin(user):
                         setup = '1' if get_confirmed_device(user) is None else '0'
                         response = redirect(
@@ -1448,8 +1446,7 @@ class SessionRevokeView(APIView):
 
 
 class CanEnrollMfa(BasePermission):
-    """Org admins may enroll with either a normal JWT (already signed in) or the
-    mfa_token from /auth/login/ or the Google sign-in cookie (MFA not yet set up)."""
+    """Org admins enroll with a signed-in JWT or an "enroll" mfa_token."""
 
     def has_permission(self, request, view):
         if request.user and request.user.is_authenticated:
@@ -1487,8 +1484,7 @@ class MfaEnrollStartView(APIView):
             device, _ = MfaDevice.objects.select_for_update().get_or_create(user=user)
             if device.is_confirmed:
                 return _already_enrolled_response()
-            # Keep a pending secret, so a repeated start does not invalidate the app the
-            # user already scanned.
+            # Reuse a pending secret so a repeated start keeps the scanned app valid.
             if not device.encrypted_secret:
                 device.set_secret(generate_secret())
                 device.save()
@@ -1504,10 +1500,7 @@ class MfaEnrollStartView(APIView):
 
 
 class MfaEnrollConfirmView(APIView):
-    """Verify the first code from the authenticator app, then issue recovery codes once.
-
-    Enrolling also completes sign-in: the response includes MFA-verified tokens.
-    """
+    """Verify the first code, issue recovery codes once and sign the admin in."""
 
     permission_classes = [CanEnrollMfa]
 
@@ -1579,8 +1572,7 @@ class MfaVerifyView(APIView):
                 verified = verify_totp(device.get_secret(), data['code'])
             else:
                 verified = consume_recovery_code(user, data['recovery_code'])
-            # Spend the mfa_token only after a correct code, so a typo can be retried.
-            # A replayed token is rejected and the recovery code it used is rolled back.
+            # Spend the token only after a correct code; a replay rolls back the recovery code.
             if verified and not spend_mfa_token(mfa_token):
                 transaction.set_rollback(True)
                 return _mfa_token_invalid_response()

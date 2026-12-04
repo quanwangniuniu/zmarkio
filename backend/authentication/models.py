@@ -46,8 +46,7 @@ class AuthenticationLockout(models.Model):
 
 
 class MfaDevice(models.Model):
-    """A user's TOTP authenticator. One per user; confirmed_at is set once the
-    first code from the authenticator app has been verified."""
+    """A user's TOTP authenticator; confirmed_at is set after the first valid code."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.OneToOneField(

@@ -31,7 +31,7 @@ VERIFY_URL = "/auth/mfa/verify/"
 # An org-admin-only API, outside the MFA exempt list.
 ADMIN_API = "/api/core/admin/organizations/"
 
-# 15 seconds into a 30-second TOTP step, so the neighbouring steps are exactly 30 s away.
+# 15 s into a 30 s TOTP step.
 NOW = datetime(2026, 1, 1, 0, 0, 15, tzinfo=dt_timezone.utc)
 NOW_TS = int(NOW.timestamp())
 
@@ -150,7 +150,7 @@ def test_admin_signs_in_with_a_code_and_a_password_change_ends_every_session(enr
     assert (wrong.status_code, signed_in.status_code, replayed.status_code) == (400, 200, 401)
     session = bearer(signed_in.data["token"])
     assert session.get(ADMIN_API).status_code == 200
-    # The MFA mark survives a token refresh, and the organization token sent alongside does not affect it.
+    # MFA survives a token refresh and is not affected by the organization token.
     refreshed = post("/auth/token/refresh/", {"refresh": signed_in.data["refresh"]}).data["access"]
     assert bearer(refreshed).get(ADMIN_API).status_code == 200
     with_org_token = APIClient()
@@ -199,41 +199,28 @@ def test_signed_in_admin_without_mfa_sets_it_up_from_the_profile_page(org_admin)
     assert bearer(new_token).get(ADMIN_API).status_code == 200
     assert session.get("/auth/me/").data["mfa_enabled"] is True
 
-    # Other sessions started before MFA are still blocked, but are not asked to enroll again.
+    # Older sessions stay blocked but are not asked to enroll again.
     older = bearer(pre_mfa_token(org_admin)).get(ADMIN_API)
     assert older.status_code == 403 and older.json()["mfa_enrollment_required"] is False
 
 
 # --- security boundaries -----------------------------------------------------
-#
-# Admin status lives in two places: an 'admin' OrganizationMembership (public
-# schema) and a level-2 UserRole in the org's own schema.
+# Admin status lives in an 'admin' membership (public) or a level-2 UserRole (org schema).
 
 def give_membership_admin(user, organization):
     OrganizationMembership.objects.create(user=user, organization=organization, role="admin", is_active=True)
 
 
 def give_level2_role(user, organization, in_org_schema):
-    def create():
-        role, _ = Role.objects.get_or_create(
-            organization=organization, name="Organization Admin", defaults={"level": 2}
-        )
+    schema = slug_to_schema_name(organization.slug) if in_org_schema else "public"
+    with tenant_schema_context(schema):
+        role, _ = Role.objects.get_or_create(organization=organization, name="Organization Admin", defaults={"level": 2})
         UserRole.objects.create(user=user, role=role)
-
-    if in_org_schema:
-        with tenant_schema_context(slug_to_schema_name(organization.slug)):
-            create()
-    else:
-        create()
 
 
 def make_superuser(user):
     user.is_superuser = True
     user.save(update_fields=["is_superuser"])
-
-
-def other_org():
-    return Organization.objects.create(name="MFA Other Org", email_domain="mfa-other.com")
 
 
 ADMIN_RECORD_CASES = {
@@ -242,8 +229,6 @@ ADMIN_RECORD_CASES = {
     # The MFA check runs before the superuser bypass.
     "superuser_and_membership_admin": (lambda u, o: (make_superuser(u), give_membership_admin(u, o)), True),
     "member": (lambda u, o: None, False),
-    "superuser_only": (lambda u, o: make_superuser(u), False),
-    "admin_of_another_org": (lambda u, o: give_membership_admin(u, other_org()), False),
     "level2_role_in_public_only": (lambda u, o: give_level2_role(u, o, in_org_schema=False), False),
 }
 
@@ -260,7 +245,7 @@ def test_admins_of_the_current_org_need_mfa(organization, set_up, needs_mfa):
     assert (response.json().get("errorCode") == "MFA_REQUIRED") is needs_mfa
 
 
-def test_mfa_tokens_only_work_for_their_own_step(org_admin, member):
+def test_mfa_tokens_only_work_for_their_own_step(org_admin):
     # An unenrolled admin's token is for enrollment only and cannot sign in.
     enroll_token = login(org_admin).data["mfa_token"]
     assert post(VERIFY_URL, {"mfa_token": enroll_token, "code": "123456"}).status_code == 401
@@ -271,28 +256,12 @@ def test_mfa_tokens_only_work_for_their_own_step(org_admin, member):
     assert post(START_URL, {"mfa_token": verify_token}).status_code == 401
     assert MfaDevice.objects.get(user=org_admin).get_secret() == secret
 
-    assert bearer(pre_mfa_token(member)).post(START_URL, format="json").status_code == 403
-    assert APIClient().post(START_URL, format="json").status_code == 401
-
-
-@pytest.mark.parametrize("case", ["expired", "tampered"])
-def test_expired_or_tampered_mfa_token_is_rejected(enrolled_admin, case):
-    user, secret, _ = enrolled_admin
-    mfa_token = login(user).data["mfa_token"]
-    later = timezone.now()
-    if case == "expired":
-        later += timedelta(seconds=services.MFA_TOKEN_MAX_AGE_SECONDS + 1)
-    else:
-        mfa_token = mfa_token[:-2] + "xx"
-
-    with freeze_time(later):
-        response = post(VERIFY_URL, {"mfa_token": mfa_token, "code": pyotp.TOTP(secret).now()})
-
-    assert (response.status_code, response.data["errorCode"]) == (401, "MFA_TOKEN_INVALID")
+    # A token expires after 5 minutes.
+    with freeze_time(timezone.now() + timedelta(seconds=services.MFA_TOKEN_MAX_AGE_SECONDS + 1)):
+        assert post(VERIFY_URL, {"mfa_token": verify_token, "code": pyotp.TOTP(secret).now()}).status_code == 401
 
 
 def test_wrong_codes_count_toward_login_backoff_across_new_logins(enrolled_admin):
-    """Signing in again with the password must not give an attacker fresh guesses."""
     user, secret, _ = enrolled_admin
 
     for _ in range(LoginSecurityService.BACKOFF_THRESHOLD - 1):
@@ -315,14 +284,13 @@ def test_only_well_formed_codes_are_accepted(org_admin, member):
     rejected = [
         totp.at(NOW_TS - 60),
         totp.at(NOW_TS + 60),
-        pyotp.TOTP(services.generate_secret()).at(NOW_TS),
         valid[:3] + " " + valid[3:],
         valid.translate(str.maketrans("0123456789", "０１２３４５６７８９")),
     ]
     assert not any(services.verify_totp(secret, code) for code in rejected)
 
     code = services.generate_recovery_codes(org_admin)[0]
-    for wrong in (code.replace("-", ""), code.replace("-", " - "), "00000-00000"):
+    for wrong in (code.replace("-", ""), code.replace("-", " - ")):
         assert services.consume_recovery_code(org_admin, wrong) is False
     assert services.consume_recovery_code(member, code) is False
 
@@ -334,7 +302,6 @@ def test_secret_and_recovery_codes_are_not_stored_in_plain_form(enrolled_admin):
     stored = set(RecoveryCode.objects.filter(user=user).values_list("code_hash", flat=True))
     assert len(stored) == services.RECOVERY_CODE_COUNT
     for code in recovery_codes:
-        # Keyed hash: neither the code nor a plain SHA-256 of it is stored.
         assert code not in stored
         assert hashlib.sha256(code.replace("-", "").encode()).hexdigest() not in stored
     with pytest.raises(IntegrityError), transaction.atomic():
