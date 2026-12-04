@@ -192,11 +192,12 @@ def test_signed_in_admin_without_mfa_sets_it_up_from_the_profile_page(org_admin)
     assert blocked.status_code == 403
     assert blocked.json()["errorCode"] == "MFA_REQUIRED"
     assert blocked.json()["mfa_enrollment_required"] is True
-    assert session.get("/auth/me/").status_code == 200
+    assert session.get("/auth/me/").data["mfa_enabled"] is False
 
     secret = session.post(START_URL, format="json").data["secret"]
     new_token = session.post(CONFIRM_URL, {"code": pyotp.TOTP(secret).now()}, format="json").data["token"]
     assert bearer(new_token).get(ADMIN_API).status_code == 200
+    assert session.get("/auth/me/").data["mfa_enabled"] is True
 
     # Other sessions started before MFA are still blocked, but are not asked to enroll again.
     older = bearer(pre_mfa_token(org_admin)).get(ADMIN_API)
