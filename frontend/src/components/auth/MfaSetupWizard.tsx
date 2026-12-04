@@ -11,7 +11,6 @@ type MfaSetupWizardProps = {
   mfaToken?: string;
   onComplete: (response: MfaEnrollConfirmResponse) => void;
   onExpired?: () => void;
-  onAlreadyEnrolled?: () => void;
 };
 
 const RECOVERY_CODES_FILENAME = 'mediajira-recovery-codes.txt';
@@ -21,7 +20,6 @@ export default function MfaSetupWizard({
   mfaToken,
   onComplete,
   onExpired,
-  onAlreadyEnrolled,
 }: MfaSetupWizardProps) {
   const [setup, setSetup] = useState<MfaEnrollStartResponse | null>(null);
   const [result, setResult] = useState<MfaEnrollConfirmResponse | null>(null);
@@ -35,8 +33,6 @@ export default function MfaSetupWizard({
     const errorCode = err?.response?.data?.errorCode;
     if (status === 401 && onExpired) {
       onExpired();
-    } else if (errorCode === 'MFA_ALREADY_ENROLLED' && onAlreadyEnrolled) {
-      onAlreadyEnrolled();
     } else if (errorCode === 'MFA_INVALID_CODE') {
       setError('That code is not correct. Check your authenticator app and try again.');
       setCode('');
