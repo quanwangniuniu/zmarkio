@@ -1,5 +1,6 @@
 'use client';
 
+import toast from 'react-hot-toast';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { X, MessageSquare, Loader2 } from 'lucide-react';
 import MessageFlagChips from './MessageFlagChips';
@@ -234,11 +235,17 @@ export default function ThreadPanel({
   const repliesEndRef = useRef<HTMLDivElement>(null);
   const updateThreadReply = useChatStore((s) => s.updateThreadReply);
   const updateMessage = useChatStore((s) => s.updateMessage);
+  const applyReactionSnapshot = useChatStore((s) => s.applyReactionSnapshot);
 
   // Subscribe directly to threadReplies so this component re-renders on every edit/reaction.
   const threadReplies = useChatStore((s) => s.threadReplies);
   const rootId = rootMessage?.id ?? null;
   const replies = rootId != null ? (threadReplies[rootId] ?? []) : [];
+  const liveRoot = useChatStore((s) =>
+    rootMessage.chat !== undefined
+      ? s.messages[rootMessage.chat]?.find((m) => m.id === rootMessage.id)
+      : undefined
+  ) ?? rootMessage;
 
   // Auto-scroll to bottom when new replies arrive — but skip when the parent
   // asked us to highlight a specific reply (jumped here from pinned/saved).
@@ -303,20 +310,20 @@ export default function ThreadPanel({
   const handleReactionAdd = useCallback(async (messageId: number, emoji: string) => {
     try {
       const result = await addReaction(messageId, emoji);
-      updateThreadReply(messageId, { reactions: result.message.reactions });
+      applyReactionSnapshot(messageId, result.message.reactions ?? [], result.reactions_version, currentUserId ?? null, result.message.chat);
     } catch {
-      // silently fail
+      toast.error('Failed to add reaction');
     }
-  }, [updateThreadReply]);
+  }, [currentUserId]);
 
   const handleReactionRemove = useCallback(async (messageId: number, emoji: string) => {
     try {
       const result = await removeReaction(messageId, emoji);
-      updateThreadReply(messageId, { reactions: result.message.reactions });
+      applyReactionSnapshot(messageId, result.message.reactions ?? [], result.reactions_version, currentUserId ?? null, result.message.chat);
     } catch {
-      // silently fail
+      toast.error('Failed to remove reaction');
     }
-  }, [updateThreadReply]);
+  }, [currentUserId]);
 
   // ── Root message handlers (main messages store) ──────────────────────────
 
@@ -346,20 +353,20 @@ export default function ThreadPanel({
   const handleReactionAddRoot = useCallback(async (emoji: string) => {
     try {
       const result = await addReaction(rootMessage.id, emoji);
-      updateMessage(rootMessage.id, { reactions: result.message.reactions });
+      applyReactionSnapshot(rootMessage.id, result.message.reactions ?? [], result.reactions_version, currentUserId ?? null, result.message.chat);
     } catch {
-      // silently fail
+      toast.error('Failed to add reaction');
     }
-  }, [rootMessage.id, updateMessage]);
+  }, [rootMessage.id, applyReactionSnapshot, currentUserId]);
 
   const handleReactionRemoveRoot = useCallback(async (emoji: string) => {
     try {
       const result = await removeReaction(rootMessage.id, emoji);
-      updateMessage(rootMessage.id, { reactions: result.message.reactions });
+      applyReactionSnapshot(rootMessage.id, result.message.reactions ?? [], result.reactions_version, currentUserId ?? null, result.message.chat);
     } catch {
-      // silently fail
+      toast.error('Failed to remove reaction');
     }
-  }, [rootMessage.id, updateMessage]);
+  }, [rootMessage.id, applyReactionSnapshot, currentUserId]);
 
   return (
     <div
@@ -384,7 +391,7 @@ export default function ThreadPanel({
 
       {/* Root message */}
       <RootMessageSummary
-        message={rootMessage}
+        message={liveRoot}
         isOwnMessage={rootMessage.sender.id === currentUserId}
         onEdit={handleEditRoot}
         onDelete={handleDeleteRoot}

@@ -163,6 +163,29 @@ class MessageStatusSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+def aggregate_reactions(reactions, current_user_id=None):
+    """Group reaction rows by emoji: [{emoji, count, users, reacted_by_me}]."""
+    emoji_groups = {}
+    for reaction in reactions:
+        emoji = reaction.emoji
+        if emoji not in emoji_groups:
+            emoji_groups[emoji] = {
+                'emoji': emoji,
+                'count': 0,
+                'users': [],
+                'reacted_by_me': False,
+            }
+        emoji_groups[emoji]['count'] += 1
+        emoji_groups[emoji]['users'].append({
+            'id': reaction.user.id,
+            'username': reaction.user.username,
+        })
+        if current_user_id and reaction.user.id == current_user_id:
+            emoji_groups[emoji]['reacted_by_me'] = True
+
+    return list(emoji_groups.values())
+
+
 class ReactionSerializer(serializers.Serializer):
     """
     Serializer for aggregated emoji reactions on a message.
@@ -249,7 +272,7 @@ class MessageSerializer(MessageContentValidationMixin, serializers.ModelSerializ
             'id', 'seq', 'chat', 'sender', 'content', 'rich_body', 'status', 'statuses',
             'created_at', 'updated_at', 'is_edited', 'is_deleted', 'deleted_at', 'is_revoked', 'revoked_at',
             'has_attachments', 'attachment_count',
-            'is_forwarded', 'forwarded_from', 'reply_to', 'reactions', 'can_revoke',
+            'is_forwarded', 'forwarded_from', 'reply_to', 'reactions', 'reactions_version', 'can_revoke',
             'is_hidden_by_me', 'mentioned_user_ids',
             'missing_forwarded_attachments',
             'parent_message_id',
@@ -257,7 +280,7 @@ class MessageSerializer(MessageContentValidationMixin, serializers.ModelSerializ
             'has_unread_thread_replies',
             'link_preview',
         ]
-        read_only_fields = ['id', 'seq', 'sender', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'seq', 'sender', 'created_at', 'updated_at', 'reactions_version']
         list_serializer_class = MessageListSerializer
 
     DELETED_MESSAGE_PRESERVED_FIELDS = frozenset({
@@ -532,26 +555,7 @@ class MessageSerializer(MessageContentValidationMixin, serializers.ModelSerializ
         if reactions is None:
             reactions = MessageReaction.objects.filter(message=obj).select_related('user')
 
-        # Group by emoji
-        emoji_groups = {}
-        for reaction in reactions:
-            emoji = reaction.emoji
-            if emoji not in emoji_groups:
-                emoji_groups[emoji] = {
-                    'emoji': emoji,
-                    'count': 0,
-                    'users': [],
-                    'reacted_by_me': False,
-                }
-            emoji_groups[emoji]['count'] += 1
-            emoji_groups[emoji]['users'].append({
-                'id': reaction.user.id,
-                'username': reaction.user.username,
-            })
-            if current_user_id and reaction.user.id == current_user_id:
-                emoji_groups[emoji]['reacted_by_me'] = True
-
-        return list(emoji_groups.values())
+        return aggregate_reactions(reactions, current_user_id)
 
     def get_can_revoke(self, obj):
         """

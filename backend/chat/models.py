@@ -408,6 +408,7 @@ class Message(TimeStampedModel):
     deleted_at = models.DateTimeField(null=True, blank=True, help_text="When the message was soft deleted")
     is_revoked = models.BooleanField(default=False, help_text="Whether the message has been revoked by sender")
     revoked_at = models.DateTimeField(null=True, blank=True, help_text="When the message was revoked")
+    reactions_version = models.PositiveBigIntegerField(default=0, editable=False, help_text="Bumped on every reaction add/remove; lets clients drop stale reaction snapshots.")
     hidden_by_users = models.ManyToManyField(
         settings.AUTH_USER_MODEL,
         related_name='hidden_messages',
@@ -659,7 +660,7 @@ class MessageReaction(TimeStampedModel):
 
     class Meta:
         unique_together = ['message', 'user', 'emoji']
-        ordering = ['created_at']
+        ordering = ['created_at', 'id']
         indexes = [
             models.Index(fields=['message', 'emoji']),
             models.Index(fields=['user', 'created_at']),
