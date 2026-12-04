@@ -660,7 +660,7 @@ class MessageReaction(TimeStampedModel):
 
     class Meta:
         unique_together = ['message', 'user', 'emoji']
-        ordering = ['created_at']
+        ordering = ['created_at', 'id']
         indexes = [
             models.Index(fields=['message', 'emoji']),
             models.Index(fields=['user', 'created_at']),

@@ -10,7 +10,7 @@ import {
 } from './messages-helpers';
 
 /**
- * MED-277: two users in two browser windows watch the same message.
+ * Two users in two browser windows watch the same message.
  * The backend is faked inside this test: it keeps the reactions and, after
  * every change, pushes a reaction_update snapshot (full list + version) to
  * both windows through a fake WebSocket — the shape the real backend sends.

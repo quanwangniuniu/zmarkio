@@ -1,14 +1,17 @@
 /**
- * MED-277: every place outside ChatWindow that adds/removes a reaction through the
+ * Every place outside ChatWindow that adds/removes a reaction through the
  * API must apply the response as a versioned snapshot. A response older than what
  * the store already holds (e.g. a newer WebSocket broadcast arrived first) must be
  * ignored; a newer one must be applied.
  */
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import toast from 'react-hot-toast';
+import ChatWindow from '@/components/chat/ChatWindow';
 import ThreadPanel from '@/components/chat/ThreadPanel';
 import DrawerChatView from '@/components/notifications/drawer/DrawerChatView';
 import { addReaction, removeReaction } from '@/lib/api/chatApi';
 import { useChatStore } from '@/lib/chatStore';
+import { useAuthStore } from '@/lib/authStore';
 import type { Message, Reaction } from '@/types/chat';
 import type { NotificationItem } from '@/types/notifications';
 
@@ -21,7 +24,52 @@ jest.mock('@/lib/api/chatApi', () => ({
   revokeMessage: jest.fn(),
   hideMessage: jest.fn(),
   forwardBatch: jest.fn(),
+  // ChatWindow loads these on mount; empty results are enough here.
+  getMessage: jest.fn().mockResolvedValue(null),
+  getChat: jest.fn().mockResolvedValue(null),
+  listPins: jest.fn().mockResolvedValue([]),
+  listSavedMessages: jest.fn().mockResolvedValue([]),
+  listScheduledMessages: jest.fn().mockResolvedValue([]),
 }));
+
+// ChatWindow: replace routing, data hooks and unrelated children; keep its own reaction handlers real.
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
+jest.mock('@/lib/buildUrl', () => ({ useBuildUrl: () => (path: string) => path }));
+jest.mock('@/hooks/useMessageData', () => ({
+  useMessageData: () => ({
+    messages: [],
+    isLoadingMessages: false,
+    isLoadingMoreMessages: false,
+    isSending: false,
+    hasMore: false,
+    hasFetchedInitially: true,
+    sendRich: jest.fn(),
+    loadMoreMessages: jest.fn(),
+    markAllAsRead: jest.fn(),
+  }),
+}));
+jest.mock('@/hooks/useForwardMessages', () => ({ useForwardMessages: () => ({ forward: jest.fn(), isForwarding: false }) }));
+// The real list renders every message; this stub just exposes ChatWindow's two reaction handlers.
+jest.mock('@/components/chat/MessageList', () => ({
+  __esModule: true,
+  default: ({ onReactionAdd, onReactionRemove }: {
+    onReactionAdd: (id: number, emoji: string) => void;
+    onReactionRemove: (id: number, emoji: string) => void;
+  }) => (
+    <>
+      <button onClick={() => onReactionAdd(10, '👍')}>chat-add</button>
+      <button onClick={() => onReactionRemove(10, '👍')}>chat-remove</button>
+    </>
+  ),
+}));
+jest.mock('@/components/chat/ForwardMessagesDialog', () => () => null);
+jest.mock('@/components/chat/TypingIndicator', () => () => null);
+jest.mock('@/components/chat/ChannelDetailsDrawer', () => () => null);
+jest.mock('@/components/chat/PinnedMessageBanner', () => () => null);
+jest.mock('@/components/chat/PinnedMessagesDrawer', () => () => null);
 
 // Stub out pieces unrelated to reactions so the components render in jsdom.
 jest.mock('@/components/chat/ChatComposer', () => () => null);
@@ -63,6 +111,8 @@ jest.mock('@/lib/api/notificationsApi', () => ({ notificationsApi: { markAsRead:
 jest.mock('@/components/notifications/drawer/DrawerChatHeader', () => () => null);
 jest.mock('@/components/chat/ReminderPickerSheet', () => () => null);
 jest.mock('@/components/chat/ForwardMessageSheet', () => () => null);
+// Replace toast with spies: we only check it was called, no real popup.
+jest.mock('react-hot-toast', () => ({ __esModule: true, default: { error: jest.fn(), success: jest.fn() } }));
 jest.mock('@/components/notifications/drawer/DrawerChatMessages', () => {
   const { forwardRef } = jest.requireActual('react');
   return {
@@ -105,7 +155,16 @@ const CASES = {
 type Action = keyof typeof CASES;
 
 /** Each entry point: put the message where that UI reads it, render, click, read it back. */
-const ENTRY_POINTS = {
+type EntryPoint = {
+  actions: Action[];
+  setup(held: Reaction[]): void;
+  prepare?: () => void;
+  /** action tells entries with separate add/remove controls which one to click. */
+  click: (action: Action) => void;
+  read: () => Message;
+};
+
+const ENTRY_POINTS: Record<string, EntryPoint> = {
   'thread reply': {
     actions: ['add', 'remove'] as Action[],
     setup(held: Reaction[]) {
@@ -138,10 +197,20 @@ const ENTRY_POINTS = {
     click: () => fireEvent.click(screen.getByText('drawer-react')),
     read: () => useChatStore.getState().messages[CHAT_ID][0],
   },
+  'chat window': {
+    actions: ['add', 'remove'] as Action[],
+    setup(held: Reaction[]) {
+      useAuthStore.setState({ user: { id: ME.id } } as any); // ChatWindow reads the current user from the auth store
+      useChatStore.setState({ messages: { [CHAT_ID]: [message(10, held)] }, threadReplies: {} });
+      render(<ChatWindow chat={{ id: CHAT_ID, slug: 'chat', type: 'group' } as any} onBack={jest.fn()} />);
+    },
+    click: (action) => fireEvent.click(screen.getByText(action === 'add' ? 'chat-add' : 'chat-remove')),
+    read: () => useChatStore.getState().messages[CHAT_ID][0],
+  },
 };
 
 const rows = Object.entries(ENTRY_POINTS).flatMap(([name, entry]) =>
-  entry.actions.map((action) => [name, action] as [keyof typeof ENTRY_POINTS, Action]),
+  entry.actions.map((action) => [name, action] as [string, Action]),
 );
 
 describe('reaction API responses are applied as versioned snapshots', () => {
@@ -160,10 +229,10 @@ describe('reaction API responses are applied as versioned snapshots', () => {
     const api = (action === 'add' || entryName === 'drawer' ? addReaction : removeReaction) as jest.Mock;
 
     async function clickWithResponseVersion(version: number) {
-      api.mockResolvedValue({ status: action, message: { id: 10, reactions: response }, reactions_version: version });
+      api.mockResolvedValue({ status: action, message: { id: 10, chat: CHAT_ID, reactions: response }, reactions_version: version });
       entry.setup(held);
-      if ('prepare' in entry) entry.prepare();
-      await act(async () => entry.click());
+      entry.prepare?.();
+      await act(async () => entry.click(action));
       expect(api).toHaveBeenCalledWith(10, '👍');
     }
 
@@ -177,6 +246,18 @@ describe('reaction API responses are applied as versioned snapshots', () => {
 
     it('ignores a response older than the store', async () => {
       await clickWithResponseVersion(150);
+      expect(entry.read().reactions).toEqual(held);
+      expect(entry.read().reactions_version).toBe(200);
+    });
+
+    it('shows an error toast and leaves the store unchanged when the request fails', async () => {
+      api.mockRejectedValue(new Error('network'));
+      entry.setup(held);
+      entry.prepare?.();
+      await act(async () => entry.click(action));
+
+      expect(api).toHaveBeenCalledWith(10, '👍');
+      expect(toast.error).toHaveBeenCalledTimes(1);
       expect(entry.read().reactions).toEqual(held);
       expect(entry.read().reactions_version).toBe(200);
     });

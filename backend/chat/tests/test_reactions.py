@@ -1,4 +1,4 @@
-"""Tests for reaction snapshots: aggregation, versioning and the realtime payload (MED-277)."""
+"""Tests for reaction snapshots: aggregation, versioning and the realtime payload."""
 
 from unittest.mock import patch
 
