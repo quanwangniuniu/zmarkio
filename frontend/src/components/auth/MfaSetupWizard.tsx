@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import AuthFields from './AuthFields';
-import AuthSubmit from './AuthSubmit';
+import { FormButton } from '../form';
 import { authAPI } from '@/lib/api';
 import { MfaEnrollConfirmResponse, MfaEnrollStartResponse } from '@/types/auth';
 
@@ -50,7 +50,7 @@ export default function MfaSetupWizard({
       .startMfaEnrollment(mfaToken)
       .then(setSetup)
       .catch(handleRequestError);
-    // Start once per wizard; a new key is only issued when the wizard is opened again.
+    // Reopening the wizard returns the same unconfirmed key, so an app already set up keeps working.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -78,16 +78,6 @@ export default function MfaSetupWizard({
     URL.revokeObjectURL(url);
   };
 
-  const copyCodes = async () => {
-    if (!result) return;
-    try {
-      await navigator.clipboard.writeText(result.recovery_codes.join('\n'));
-      setError(undefined);
-    } catch {
-      setError('Could not copy. Please download the codes instead.');
-    }
-  };
-
   if (result) {
     return (
       <div className="space-y-6">
@@ -104,23 +94,13 @@ export default function MfaSetupWizard({
           ))}
         </ul>
 
-        <div className="flex gap-3">
-          <button
-            type="button"
-            onClick={downloadCodes}
-            className="flex-1 rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-          >
-            Download
-          </button>
-          <button
-            type="button"
-            onClick={copyCodes}
-            className="flex-1 rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-          >
-            Copy
-          </button>
-        </div>
-        {error && <p className="text-sm text-red-600">{error}</p>}
+        <button
+          type="button"
+          onClick={downloadCodes}
+          className="w-full rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+        >
+          Download
+        </button>
 
         <label className="flex items-center gap-2 text-sm text-gray-700">
           <input type="checkbox" checked={saved} onChange={(event) => setSaved(event.target.checked)} />
@@ -172,15 +152,9 @@ export default function MfaSetupWizard({
         ]}
       />
 
-      <AuthSubmit
-        loading={loading}
-        disabled={loading || !setup}
-        onSubmitClick={() => {}}
-        submitLabel="Verify and turn on"
-        showDivider={false}
-        showGoogle={false}
-        onGoogleLogin={() => {}}
-      />
+      <FormButton type="submit" loading={loading} disabled={loading || !setup}>
+        Verify and turn on
+      </FormButton>
     </form>
   );
 }

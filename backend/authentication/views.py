@@ -1483,7 +1483,7 @@ class MfaEnrollStartView(APIView):
             device, _ = MfaDevice.objects.select_for_update().get_or_create(user=user)
             if device.is_confirmed:
                 return _already_enrolled_response()
-            # Reuse a pending secret so a repeated start keeps the scanned app valid.
+            # Return the pending secret again, so a key already entered in the app stays valid.
             if not device.encrypted_secret:
                 device.set_secret(generate_secret())
                 device.save()
