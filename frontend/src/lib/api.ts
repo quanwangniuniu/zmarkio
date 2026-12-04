@@ -421,29 +421,8 @@ function notifySessionEvicted() {
   window.location.href = '/login';
 }
 
-// SessionStorage keys read by the login page.
-export const MFA_REAUTH_STORAGE_KEY = 'mfa_reauth';
+// SessionStorage key the login page reads for an MFA step started by Google sign-in.
 export const MFA_CHALLENGE_STORAGE_KEY = 'mfa_challenge';
-
-// An org admin's token has not passed MFA. Several requests can be
-// rejected at once, so only the first one redirects.
-let _mfaRedirectPending = false;
-
-function handleMfaRequired(enrollmentRequired: boolean) {
-  if (_mfaRedirectPending) return;
-  _mfaRedirectPending = true;
-
-  if (enrollmentRequired) {
-    // Not set up yet: the profile page's MFA wizard works with the current token.
-    if (!window.location.pathname.startsWith('/profile')) {
-      window.location.href = '/profile?mfa=setup';
-    }
-  } else {
-    // Already set up elsewhere: sign in again to enter a code.
-    try { sessionStorage.setItem(MFA_REAUTH_STORAGE_KEY, '1'); } catch (_) {}
-    endSession();
-  }
-}
 
 // Request interceptor to add auth token to requests
 api.interceptors.request.use(
@@ -554,13 +533,9 @@ api.interceptors.response.use(
       }
     }
 
-    if (
-      typeof window !== 'undefined' &&
-      status === 403 &&
-      responseData?.errorCode === 'MFA_REQUIRED'
-    ) {
-      handleMfaRequired(Boolean(responseData?.mfa_enrollment_required));
-      return new Promise(() => {});
+    // An org admin's token has not passed MFA: sign in again to complete it.
+    if (typeof window !== 'undefined' && status === 403 && responseData?.errorCode === 'MFA_REQUIRED') {
+      endSession();
     }
 
     if (

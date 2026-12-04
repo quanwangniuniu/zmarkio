@@ -213,14 +213,6 @@ function ProfileContent() {
   const setUser = useAuthStore((s) => s.setUser);
   const router = useRouter();
   const [activeSection, setActiveSection] = useState<SectionKey>('overview');
-  // Admins blocked by MFA_REQUIRED are sent to /profile?mfa=setup.
-  const [mfaSetupRequested, setMfaSetupRequested] = useState(false);
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('mfa') === 'setup') {
-      setMfaSetupRequested(true);
-      setActiveSection('security');
-    }
-  }, []);
   const [saving, setSaving] = useState(false);
   const [avatarUploading, setAvatarUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -686,7 +678,7 @@ function ProfileContent() {
     if (activeSection === 'overview') return renderOverview();
     if (activeSection === 'organization') return renderOrganization();
     if (activeSection === 'sessions') return renderSessions();
-    if (activeSection === 'security') return <MfaProfileSection autoStart={mfaSetupRequested} />;
+    if (activeSection === 'security') return <MfaProfileSection />;
     return <PrivacyExportPanel />;
   };
 

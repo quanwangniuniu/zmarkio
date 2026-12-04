@@ -15,7 +15,7 @@ import { validateLoginForm, hasValidationErrors } from '@/utils/validation';
 import { LoginRequest, FormValidation, MfaChallenge } from '@/types/auth';
 import { LOGIN_ERROR_MESSAGES, isNetworkError } from '@/lib/authMessages';
 import { buildUrl } from '@/lib/buildUrl';
-import { MFA_CHALLENGE_STORAGE_KEY, MFA_REAUTH_STORAGE_KEY } from '@/lib/api';
+import { MFA_CHALLENGE_STORAGE_KEY } from '@/lib/api';
 import toast from 'react-hot-toast';
 
 const SAVED_LOGIN_EMAIL_KEY = 'saved-login-email';
@@ -65,21 +65,13 @@ function LoginPageContent() {
     } catch { /* ignore */ }
   }, []);
 
-  // Pick up an MFA step handed over by the Google callback page, and
-  // explain why an org admin whose session lacked MFA was signed out.
+  // Pick up an MFA step handed over by the Google callback page.
   useEffect(() => {
     try {
       const stored = sessionStorage.getItem(MFA_CHALLENGE_STORAGE_KEY);
       if (stored) {
         sessionStorage.removeItem(MFA_CHALLENGE_STORAGE_KEY);
         setMfaChallenge(JSON.parse(stored));
-      }
-      if (sessionStorage.getItem(MFA_REAUTH_STORAGE_KEY)) {
-        sessionStorage.removeItem(MFA_REAUTH_STORAGE_KEY);
-        toast('For your security, please sign in again and enter your verification code.', {
-          position: 'top-center',
-          duration: 5000,
-        });
       }
     } catch { /* ignore */ }
   }, []);

@@ -5,14 +5,10 @@ import toast from 'react-hot-toast';
 import MfaSetupWizard from '@/components/auth/MfaSetupWizard';
 import { useAuthStore } from '@/lib/authStore';
 
-type MfaProfileSectionProps = {
-  autoStart?: boolean;
-};
-
 // "Security" tab of the profile page, shown to org admins.
-export default function MfaProfileSection({ autoStart = false }: MfaProfileSectionProps) {
+export default function MfaProfileSection() {
   const completeLogin = useAuthStore((state) => state.completeLogin);
-  const [view, setView] = useState<'intro' | 'setup' | 'enabled'>(autoStart ? 'setup' : 'intro');
+  const [view, setView] = useState<'intro' | 'setup' | 'enabled'>('intro');
 
   return (
     <section className="space-y-4">
