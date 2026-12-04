@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { QRCodeSVG } from 'qrcode.react';
 import AuthFields from './AuthFields';
 import AuthSubmit from './AuthSubmit';
 import { authAPI } from '@/lib/api';
@@ -17,7 +16,7 @@ type MfaSetupWizardProps = {
 
 const RECOVERY_CODES_FILENAME = 'mediajira-recovery-codes.txt';
 
-// Two screens — scan and confirm, then save the recovery codes.
+// Two screens: add the key and confirm, then save the recovery codes.
 export default function MfaSetupWizard({
   mfaToken,
   onComplete,
@@ -144,20 +143,13 @@ export default function MfaSetupWizard({
     <form onSubmit={handleConfirm} className="space-y-6">
       <p className="text-sm text-gray-600">
         Install an authenticator app such as Google Authenticator or Microsoft Authenticator on your
-        phone, then scan this QR code with it.
+        phone, then add this key to it.
       </p>
 
       {setup ? (
-        <div className="flex flex-col items-center gap-3">
-          <QRCodeSVG value={setup.otpauth_uri} size={176} aria-label="MFA QR code" />
-          <p className="text-center text-xs text-gray-500">
-            Can&apos;t scan it? Enter this key in the app instead:
-            <br />
-            <code data-testid="mfa-secret" className="break-all font-mono text-sm text-gray-800">
-              {setup.secret}
-            </code>
-          </p>
-        </div>
+        <code data-testid="mfa-secret" className="block break-all text-center font-mono text-sm text-gray-800">
+          {setup.secret}
+        </code>
       ) : (
         !error && <p className="text-center text-sm text-gray-500">Loading…</p>
       )}

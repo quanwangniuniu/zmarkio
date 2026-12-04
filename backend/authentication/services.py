@@ -34,7 +34,6 @@ def refresh_organization_access_token(user):
 
 # TOTP MFA for org admins
 
-MFA_ISSUER_NAME = "MediaJira"
 # Accept one 30-second step either side for clock drift.
 TOTP_VALID_WINDOW = 1
 RECOVERY_CODE_COUNT = 10
@@ -55,10 +54,6 @@ def get_confirmed_device(user) -> MfaDevice | None:
 
 def generate_secret() -> str:
     return pyotp.random_base32()
-
-
-def provisioning_uri(user, secret: str) -> str:
-    return pyotp.TOTP(secret).provisioning_uri(name=user.email, issuer_name=MFA_ISSUER_NAME)
 
 
 def verify_totp(secret: str, code) -> bool:

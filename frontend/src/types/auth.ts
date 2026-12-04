@@ -75,7 +75,6 @@ export interface MfaVerifyRequest {
 
 export interface MfaEnrollStartResponse {
   secret: string;
-  otpauth_uri: string;
 }
 
 // Enrollment also signs the admin in; recovery codes are returned only here.

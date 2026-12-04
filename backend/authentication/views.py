@@ -33,7 +33,6 @@ from .services import (
     generate_secret,
     get_confirmed_device,
     mfa_token_from_request,
-    provisioning_uri,
     read_mfa_token,
     set_mfa_cookie,
     spend_mfa_token,
@@ -1490,13 +1489,7 @@ class MfaEnrollStartView(APIView):
                 device.save()
             secret = device.get_secret()
 
-        return Response(
-            {
-                'secret': secret,
-                'otpauth_uri': provisioning_uri(user, secret),
-            },
-            status=status.HTTP_200_OK,
-        )
+        return Response({'secret': secret}, status=status.HTTP_200_OK)
 
 
 class MfaEnrollConfirmView(APIView):
