@@ -9,7 +9,6 @@ from django.contrib.auth import get_user_model
 from django.core import signing
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
-from django.db import transaction
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
 
@@ -74,7 +73,6 @@ def hash_recovery_code(code) -> str:
     ).hexdigest()
 
 
-@transaction.atomic
 def generate_recovery_codes(user) -> list[str]:
     """Replace the user's recovery codes; the plain codes are returned once and never stored."""
     codes = []
@@ -171,9 +169,3 @@ def is_mfa_exempt_path(path: str) -> bool:
     return path.startswith(MFA_EXEMPT_PREFIXES)
 
 
-def mfa_required_payload(user) -> dict:
-    return {
-        "error": "MFA verification required.",
-        "errorCode": "MFA_REQUIRED",
-        "mfa_enrollment_required": get_confirmed_device(user) is None,
-    }

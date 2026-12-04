@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { isAxiosError } from 'axios';
 import AuthFields from './AuthFields';
 import { FormButton } from '../form';
 import { authAPI } from '@/lib/api';
@@ -29,17 +30,18 @@ export default function MfaStep({ enroll, mfaToken, onDone, onExpired }: MfaStep
   const [loading, setLoading] = useState(false);
   const [saved, setSaved] = useState(false);
 
-  const handleError = (err: any) => {
-    const status = err?.response?.status;
+  const handleError = (err: unknown) => {
+    const response = isAxiosError(err) ? err.response : undefined;
+    const status = response?.status;
     if (status === 401 && onExpired) {
       onExpired();
       return;
     }
-    const wait = err?.response?.data?.retry_after_seconds;
+    const wait = response?.data?.retry_after_seconds;
     setValue('');
     if (status === 429) {
       setError(`Too many incorrect attempts.${wait ? ` Try again in ${wait} seconds.` : ''}`);
-    } else if (err?.response?.data?.errorCode === 'MFA_INVALID_CODE') {
+    } else if (response?.data?.errorCode === 'MFA_INVALID_CODE') {
       setError(
         useRecoveryCode
           ? 'That recovery code is not valid or has already been used.'
@@ -190,7 +192,7 @@ export default function MfaStep({ enroll, mfaToken, onDone, onExpired }: MfaStep
         footerAlign="end"
       />
 
-      <FormButton type="submit" loading={loading} disabled={loading || (enroll && !secret)}>
+      <FormButton type="submit" loading={loading} disabled={enroll && !secret}>
         {enroll ? 'Verify and turn on' : 'Verify'}
       </FormButton>
     </form>
