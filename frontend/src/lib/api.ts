@@ -14,7 +14,6 @@ import {
   MfaChallengeResponse,
   MfaEnrollConfirmResponse,
   MfaEnrollStartResponse,
-  MfaVerifyRequest,
 } from '../types/auth';
 import { isRetryableAuthError } from './authMessages';
 
@@ -633,8 +632,11 @@ export const authAPI = {
     return response.data;
   },
 
-  verifyMfa: async (data: MfaVerifyRequest): Promise<LoginResponse> => {
-    const response = await api.post('/auth/mfa/verify/', data);
+  verifyMfa: async (
+    codes: { code: string } | { recovery_code: string },
+    mfaToken?: string,
+  ): Promise<LoginResponse> => {
+    const response = await api.post('/auth/mfa/verify/', mfaToken ? { ...codes, mfa_token: mfaToken } : codes);
     return response.data;
   },
 

@@ -29,7 +29,7 @@ function GoogleCallbackContent() {
         if (searchParams.get('mfa') === 'required') {
           sessionStorage.setItem(
             MFA_CHALLENGE_STORAGE_KEY,
-            JSON.stringify({ mfaToken: '', enrollmentRequired: searchParams.get('setup') === '1' }),
+            JSON.stringify({ enrollmentRequired: searchParams.get('setup') === '1' }),
           );
           router.push('/login');
           return;

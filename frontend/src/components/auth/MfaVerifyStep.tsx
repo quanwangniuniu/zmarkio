@@ -8,7 +8,7 @@ import { authAPI } from '@/lib/api';
 import { useAuthStore } from '@/lib/authStore';
 
 type MfaVerifyStepProps = {
-  mfaToken: string;
+  mfaToken?: string;
   onSuccess: () => void;
   onRestart: () => void;
 };
@@ -33,9 +33,8 @@ export default function MfaVerifyStep({ mfaToken, onSuccess, onRestart }: MfaVer
     setError(undefined);
     try {
       const response = await authAPI.verifyMfa(
-        useRecoveryCode
-          ? { mfa_token: mfaToken, recovery_code: value }
-          : { mfa_token: mfaToken, code: value },
+        useRecoveryCode ? { recovery_code: value } : { code: value },
+        mfaToken,
       );
       await completeLogin(response);
       onSuccess();

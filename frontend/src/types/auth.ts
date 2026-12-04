@@ -64,14 +64,9 @@ export interface MfaChallengeResponse {
 }
 
 export interface MfaChallenge {
-  mfaToken: string;
+  // Absent after Google sign-in: the token is in an HttpOnly cookie instead.
+  mfaToken?: string;
   enrollmentRequired: boolean;
-}
-
-export interface MfaVerifyRequest {
-  mfa_token: string;
-  code?: string;
-  recovery_code?: string;
 }
 
 export interface MfaEnrollStartResponse {
