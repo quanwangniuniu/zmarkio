@@ -31,6 +31,8 @@ function GoogleCallbackContent() {
             MFA_CHALLENGE_STORAGE_KEY,
             JSON.stringify({ enrollmentRequired: searchParams.get('setup') === '1' }),
           );
+          // Drop any older session so the login page shows the MFA step instead of redirecting.
+          useAuthStore.getState().clearAuth();
           router.push('/login');
           return;
         }

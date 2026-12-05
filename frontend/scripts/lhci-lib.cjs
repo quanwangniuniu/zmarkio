@@ -11,6 +11,8 @@
  *
  * Base URL: `LHCI_API_BASE` or `LHCI_BASE_URL` (default `http://localhost`) — keep in sync with `lighthouserc.js` `base`.
  */
+const { totp } = require('../e2e/mfa/totp.cjs');
+
 const DEFAULT_BASE = 'http://localhost';
 
 /**
@@ -56,6 +58,7 @@ function buildUsernameFromEmail(email) {
 
 /**
  * POST /auth/register/ — idempotent for CI: succeeds if email is already registered.
+ * @returns {Promise<boolean>} true when this call created the account
  * @param {string} baseUrl
  * @param {string} email
  * @param {string} password
@@ -77,7 +80,7 @@ async function registerUserIfNotExists(baseUrl, email, password) {
 
   if (res.status === 201) {
     lhciInfo(`register: 201 Created (content-type: ${contentType})`);
-    return;
+    return true;
   }
 
   const text = await res.text();
@@ -94,7 +97,7 @@ async function registerUserIfNotExists(baseUrl, email, password) {
     (String(errMsg).includes('already registered') || String(errMsg).includes('Email already'))
   ) {
     lhciInfo('register: email already registered (400), continuing');
-    return;
+    return false;
   }
 
   lhciInfo(
@@ -142,17 +145,46 @@ async function loginWithApi(baseUrl, email, password) {
     throw new Error(`LHCI login failed ${res.status}: ${text.slice(0, 500)}`);
   }
 
-  /** @type {{ token?: string, mfa_required?: boolean }} */
   const data = await res.json();
+  if (data.mfa_required) {
+    return completeMfa(baseUrl, email, data);
+  }
   if (!data.token) {
-    if (data.mfa_required) {
-      lhciInfo('login: this account is an org admin and must pass MFA; use a regular org member');
-    }
     lhciInfo('login: response OK but missing token field');
     throw new Error('LHCI login response missing token');
   }
   lhciInfo('login: ok (token received)');
   return data.token;
+}
+
+/**
+ * The audited account becomes an org admin with its first project, so it signs in with MFA.
+ * A secret set up in this run stays in process.env only; the lhci child process inherits it.
+ */
+async function completeMfa(baseUrl, email, { mfa_token, mfa_enrollment_required }) {
+  if (mfa_enrollment_required) {
+    const { secret } = await postMfa(`${baseUrl}/auth/mfa/enroll/start/`, { mfa_token });
+    process.env.LHCI_MFA_SECRET = secret;
+    return (await postMfa(`${baseUrl}/auth/mfa/enroll/confirm/`, { mfa_token, code: totp(secret) })).token;
+  }
+  return (await postMfa(`${baseUrl}/auth/mfa/verify/`, { mfa_token, code: totp(requireMfaSecret(email)) })).token;
+}
+
+/** @param {string} email */
+function requireMfaSecret(email) {
+  if (!process.env.LHCI_MFA_SECRET) {
+    throw new Error(
+      `LHCI account ${maskEmail(email)} already has MFA set up and this run has no code for it; ` +
+        'use a test account created by this run (a new LHCI_AUTH_EMAIL).'
+    );
+  }
+  return process.env.LHCI_MFA_SECRET;
+}
+
+async function postMfa(url, body) {
+  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error(`LHCI MFA step ${url} failed ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  return res.json();
 }
 
 /**
@@ -235,6 +267,7 @@ module.exports = {
   buildUsernameFromEmail,
   registerUserIfNotExists,
   loginWithApi,
+  requireMfaSecret,
   buildProjectCreateBody,
   findProjectByName,
   createProject,
