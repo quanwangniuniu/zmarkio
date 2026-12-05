@@ -495,7 +495,7 @@ public sealed class DecisionApiTests
     }
 
     [Theory]
-    [InlineData("预算调整", "^topic-[0-9a-f]{8}$")]
+    [InlineData("!!!", "^topic-[0-9a-f]{8}$")]
     [InlineData("2024", "^topic-2024$")]
     [InlineData("Café Q3", "^cafe-q3$")]
     [InlineData("R&D / Ops", "^rd-ops$")]
@@ -561,6 +561,23 @@ public sealed class DecisionApiTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var label = await response.Content.ReadFromJsonAsync<DecisionTopicLabelResponse>();
         Assert.Equal("budget shift", label!.Topic);
+    }
+
+    [Fact]
+    public async Task Topic_label_create_does_not_take_over_an_existing_valid_key()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+        // An existing topic whose key is "pricing" but whose name is no longer "Pricing" (e.g. renamed).
+        await SeedDecisionWithTopicAsync(factory, "pricing");
+
+        var response = await client.PostAsJsonAsync("/api/decisions/topic-labels/Pricing", new { title = "Pricing" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var label = await response.Content.ReadFromJsonAsync<DecisionTopicLabelResponse>();
+        Assert.Equal("pricing-1", label!.Topic);
     }
 
     [Fact]
