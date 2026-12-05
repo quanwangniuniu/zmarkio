@@ -5,7 +5,9 @@ import { isAxiosError } from 'axios';
 import AuthFields from './AuthFields';
 import { FormButton } from '../form';
 import { authAPI } from '@/lib/api';
-import { useAuthStore } from '@/lib/authStore';
+import { useDispatch } from 'react-redux';
+import type { AppDispatch } from '@/store';
+import { completeLogin } from '@/store/modules/auth';
 import { LoginResponse, MfaEnrollConfirmResponse } from '@/types/auth';
 
 type MfaStepProps = {
@@ -21,7 +23,7 @@ const RECOVERY_CODES_FILENAME = 'mediajira-recovery-codes.txt';
 
 // Second sign-in step for org admins: set up an authenticator and save recovery codes, or enter a code.
 export default function MfaStep({ enroll, mfaToken, onDone, onExpired }: MfaStepProps) {
-  const completeLogin = useAuthStore((state) => state.completeLogin);
+  const dispatch = useDispatch<AppDispatch>();
   const [secret, setSecret] = useState<string | null>(null);
   const [enrolled, setEnrolled] = useState<MfaEnrollConfirmResponse | null>(null);
   const [useRecoveryCode, setUseRecoveryCode] = useState(false);
@@ -53,7 +55,7 @@ export default function MfaStep({ enroll, mfaToken, onDone, onExpired }: MfaStep
   };
 
   const signIn = async (response: LoginResponse) => {
-    await completeLogin(response);
+    await dispatch(completeLogin(response));
     onDone();
   };
 

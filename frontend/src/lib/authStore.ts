@@ -41,18 +41,21 @@ interface AuthState {
   setHasHydrated: (hasHydrated: boolean) => void;
   
   // Authentication actions
-  login: (email: string, password: string) => Promise<{
-    success: boolean;
-    error?: string;
-    statusCode?: number;
-    errorCode?: string;
-    retry_after_seconds?: number;
-    requires_captcha?: boolean;
-    lockout_until?: string;
-    // Password accepted for an org admin; MFA comes next.
-    mfa?: MfaChallenge;
-  }>;
-  completeLogin: (response: LoginResponse) => Promise<void>;
+  // On success the caller finishes the sign-in with the completeLogin thunk.
+  login: (email: string, password: string) => Promise<
+    | { success: true; session: LoginResponse }
+    | {
+        success: false;
+        error?: string;
+        statusCode?: number;
+        errorCode?: string;
+        retry_after_seconds?: number;
+        requires_captcha?: boolean;
+        lockout_until?: string;
+        // Password accepted for an org admin; MFA comes next.
+        mfa?: MfaChallenge;
+      }
+  >;
   logout: () => Promise<void>;
   getCurrentUser: () => Promise<{ success: boolean; error?: string; retryable?: boolean }>;
   getUserTeams: () => Promise<{ success: boolean; error?: string }>;
@@ -105,48 +108,6 @@ export const useAuthStore = create<AuthState>()(
       setSelectedTeamId: (selectedTeamId) => set({ selectedTeamId }),
       setHasHydrated: (hasHydrated) => set({ hasHydrated }),
 
-      // Store tokens after any successful sign-in (password, MFA step or Google)
-      completeLogin: async (response: LoginResponse) => {
-        const { token, refresh, user, organization_access_token } = response;
-
-        // Persist auth data immediately so downstream requests include the token
-        set({
-          user,
-          token,
-          refreshToken: refresh,
-          organizationAccessToken: organization_access_token || null,
-          isAuthenticated: true,
-        });
-
-        // Get user teams after successful login
-        let userTeams: number[] = [];
-        let selectedTeamId: number | null = null;
-
-        try {
-          const teamsResponse = await TeamAPI.getUserTeams();
-          userTeams = teamsResponse.team_ids || [];
-          // Select the first team by default, or null if no teams
-          selectedTeamId = userTeams.length > 0 ? userTeams[0] : null;
-        } catch (teamError) {
-          console.warn('Failed to fetch user teams:', teamError);
-          // Continue with login even if team fetch fails
-        }
-
-        set({
-          userTeams,
-          selectedTeamId,
-          loading: false,
-        });
-
-        // Refresh user data to get latest avatar and profile info
-        try {
-          await get().getCurrentUser();
-        } catch (error) {
-          console.warn('Failed to refresh user data after login:', error);
-          // Don't fail login if refresh fails
-        }
-      },
-
       // Login action
       login: async (email: string, password: string) => {
         set({ loading: true });
@@ -164,8 +125,7 @@ export const useAuthStore = create<AuthState>()(
             };
           }
 
-          await get().completeLogin(response);
-          return { success: true };
+          return { success: true, session: response };
         } catch (error: any) {
           set({ loading: false });
 
