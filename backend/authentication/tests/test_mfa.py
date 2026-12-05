@@ -7,6 +7,7 @@ import pyotp
 import pytest
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
+from django.test import override_settings
 from django.utils import timezone
 from freezegun import freeze_time
 from rest_framework.test import APIClient
@@ -15,6 +16,7 @@ from access_control.models import UserRole
 from authentication import services
 from authentication.login_security import LoginSecurityService
 from authentication.models import MfaDevice, RecoveryCode
+from authentication.password_rotation import PASSWORD_ROTATION_REQUIRED
 from core.admin_utils import assign_org_admin, is_org_admin
 from core.models import CustomUser, Organization, OrganizationMembership, Role
 from core.services.auth_tokens import build_user_refresh_token
@@ -197,6 +199,26 @@ def test_signed_in_admin_without_mfa_sets_it_up_from_the_profile_page(org_admin)
     new_token = session.post(CONFIRM_URL, {"code": pyotp.TOTP(secret).now()}, format="json").data["token"]
     assert bearer(new_token).get(ADMIN_API).status_code == 200
     assert session.get("/auth/me/").data["mfa_enabled"] is True
+
+
+@override_settings(PASSWORD_ROTATION_ENABLED=True, PASSWORD_ROTATION_MAX_AGE_DAYS=90)
+def test_admin_with_an_expired_password_passes_mfa_before_changing_it_or_deleting_the_account(enrolled_admin):
+    user, secret, _ = enrolled_admin
+    CustomUser.objects.filter(pk=user.pk).update(password_last_changed_at=timezone.now() - timedelta(days=91))
+    change = {"current_password": PASSWORD, "new_password": "NewPassword456!"}
+
+    without_mfa = bearer(pre_mfa_token(user))
+    assert without_mfa.get("/auth/me/").status_code == 200
+    blocked = [
+        without_mfa.post("/auth/change-password/", change, format="json"),
+        without_mfa.delete("/auth/me/delete/", {"confirm": "DELETE MY ACCOUNT"}, format="json"),
+    ]
+    assert [r.json()["errorCode"] for r in blocked] == ["MFA_REQUIRED", "MFA_REQUIRED"]
+
+    signed_in = post(VERIFY_URL, {"mfa_token": login(user).data["mfa_token"], "code": pyotp.TOTP(secret).now()})
+    session = bearer(signed_in.data["token"])
+    assert session.get(ADMIN_API).json()["errorCode"] == PASSWORD_ROTATION_REQUIRED
+    assert session.post("/auth/change-password/", change, format="json").status_code == 200
 
 
 # --- security boundaries -----------------------------------------------------

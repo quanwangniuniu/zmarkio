@@ -43,8 +43,10 @@ MFA_TOKEN_SALT = "authentication.mfa.login"
 MFA_TOKEN_MAX_AGE_SECONDS = 5 * 60
 MFA_TOKEN_COOKIE = "mfa_token"
 MFA_TOKEN_COOKIE_PATH = "/auth/mfa/"
-# Still reachable before MFA: the password-rotation exempt paths and the MFA endpoints.
+# Still reachable before MFA: the password-rotation exempt paths and the MFA endpoints,
+# but not changing the password or deleting the account.
 MFA_EXEMPT_PREFIXES = PasswordRotationMiddleware.EXEMPT_PREFIXES + ("/auth/mfa/",)
+MFA_REQUIRED_ACCOUNT_PATHS = ("/auth/change-password/", "/auth/me/delete/")
 
 
 def get_confirmed_device(user) -> MfaDevice | None:
@@ -166,6 +168,6 @@ def request_has_mfa(request) -> bool:
 
 
 def is_mfa_exempt_path(path: str) -> bool:
-    return path.startswith(MFA_EXEMPT_PREFIXES)
+    return path.startswith(MFA_EXEMPT_PREFIXES) and not path.startswith(MFA_REQUIRED_ACCOUNT_PATHS)
 
 
