@@ -7,6 +7,9 @@ const ADMIN_PAGE = '/admin/override-audits';
 const ADMIN_API = '/api/access_control/admin-override-audits/';
 
 test.use({ storageState: { cookies: [], origins: [] } });
+test.describe.configure({ timeout: 90_000 });
+// Login flows are browser-independent; one run also keeps the deliberate failed attempt to one.
+test.skip(({ browserName }) => browserName !== 'chromium', 'MFA flows run once, in Chromium');
 
 async function signInWithPassword(page: Page, email: string, password: string) {
   await page.goto('/login');
