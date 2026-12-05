@@ -38,7 +38,8 @@ TOTP_VALID_WINDOW = 1
 RECOVERY_CODE_COUNT = 10
 # Codes must match exactly; recovery codes are case-insensitive.
 TOTP_CODE_RE = re.compile(r"[0-9]{6}")
-RECOVERY_CODE_RE = re.compile(r"[0-9a-f]{5}-[0-9a-f]{5}")
+# New codes have 20 hex characters (80 bits); older 10-character codes still work.
+RECOVERY_CODE_RE = re.compile(r"[0-9a-f]{5}-[0-9a-f]{5}(-[0-9a-f]{5}-[0-9a-f]{5})?")
 MFA_TOKEN_SALT = "authentication.mfa.login"
 MFA_TOKEN_MAX_AGE_SECONDS = 5 * 60
 MFA_TOKEN_COOKIE = "mfa_token"
@@ -79,8 +80,8 @@ def generate_recovery_codes(user) -> list[str]:
     """Replace the user's recovery codes; the plain codes are returned once and never stored."""
     codes = []
     for _ in range(RECOVERY_CODE_COUNT):
-        raw = secrets.token_hex(5)  # 10 hex characters
-        codes.append(f"{raw[:5]}-{raw[5:]}")
+        raw = secrets.token_hex(10)
+        codes.append("-".join(raw[i:i + 5] for i in range(0, 20, 5)))
 
     RecoveryCode.objects.filter(user=user).delete()
     RecoveryCode.objects.bulk_create(

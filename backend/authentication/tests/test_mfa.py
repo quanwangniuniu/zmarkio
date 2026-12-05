@@ -278,13 +278,14 @@ def test_mfa_tokens_only_work_for_their_own_step(org_admin):
         assert post(VERIFY_URL, {"mfa_token": verify_token, "code": pyotp.TOTP(secret).now()}).status_code == 401
 
 
-def test_wrong_codes_count_toward_login_backoff_across_new_logins(enrolled_admin):
+def test_guessed_recovery_codes_count_toward_login_backoff_across_new_logins(enrolled_admin):
     user, secret, _ = enrolled_admin
+    guess = {"recovery_code": "00000-00000-00000-00000"}  # well-formed, never issued to this account
 
     for _ in range(LoginSecurityService.BACKOFF_THRESHOLD - 1):
-        assert post(VERIFY_URL, {"mfa_token": login(user).data["mfa_token"], "code": wrong_code(secret)}).status_code == 400
+        assert post(VERIFY_URL, {"mfa_token": login(user).data["mfa_token"], **guess}).status_code == 400
     mfa_token = login(user).data["mfa_token"]
-    blocked = post(VERIFY_URL, {"mfa_token": mfa_token, "code": wrong_code(secret)})
+    blocked = post(VERIFY_URL, {"mfa_token": mfa_token, **guess})
     after = post(VERIFY_URL, {"mfa_token": mfa_token, "code": pyotp.TOTP(secret).now()})
 
     assert blocked.status_code == 429
@@ -307,9 +308,13 @@ def test_only_well_formed_codes_are_accepted(org_admin, member):
     assert not any(services.verify_totp(secret, code) for code in rejected)
 
     code = services.generate_recovery_codes(org_admin)[0]
+    assert len(code.replace("-", "")) == 20
     for wrong in (code.replace("-", ""), code.replace("-", " - ")):
         assert services.consume_recovery_code(org_admin, wrong) is False
     assert services.consume_recovery_code(member, code) is False
+    # Codes issued in the older 10-character format still work once.
+    RecoveryCode.objects.create(user=org_admin, code_hash=services.hash_recovery_code("abcde-12345"))
+    assert services.consume_recovery_code(org_admin, "ABCDE-12345") is True
 
 
 def test_secret_and_recovery_codes_are_not_stored_in_plain_form(enrolled_admin):

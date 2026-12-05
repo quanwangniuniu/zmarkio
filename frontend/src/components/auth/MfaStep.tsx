@@ -177,7 +177,7 @@ export default function MfaStep({ enroll, mfaToken, onDone, onExpired }: MfaStep
             },
             error,
             required: true,
-            placeholder: useRecoveryCode ? 'xxxxx-xxxxx' : '123456',
+            placeholder: useRecoveryCode ? 'xxxxx-xxxxx-xxxxx-xxxxx' : '123456',
           },
         ]}
         footer={
