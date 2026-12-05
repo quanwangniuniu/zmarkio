@@ -121,6 +121,19 @@ internal static class DecisionFieldValidator
         projectId is not null && topic is not null &&
         await repository.TopicExistsAsync(projectId.Value, NormalizeTopic(topic), ct);
 
+    /// <summary>
+    /// True when the topic breaks the key rule but was saved before it, so the rule is skipped.
+    /// A valid topic never needs the lookup, so normal saves make no extra query.
+    /// </summary>
+    public static async Task<bool> SkipsTopicRuleAsync(
+        IDecisionRepository repository, int? projectId, string? topic, CancellationToken ct)
+    {
+        if (topic is null) return false;
+        var normalized = NormalizeTopic(topic);
+        if (normalized.Length <= MaxTopicLength && TopicPattern.IsMatch(normalized)) return false;
+        return await IsExistingTopicAsync(repository, projectId, topic, ct);
+    }
+
     // Mirrors django.utils.text.slugify: ASCII only, lowercase, spaces and dashes collapse to one dash.
     private static string Slugify(string value)
     {

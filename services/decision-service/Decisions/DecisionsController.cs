@@ -112,7 +112,7 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
         else
         {
             key = topic;
-            if (!await DecisionFieldValidator.IsExistingTopicAsync(repository, projectId, topic, cancellationToken))
+            if (!await DecisionFieldValidator.SkipsTopicRuleAsync(repository, projectId, topic, cancellationToken))
             {
                 try
                 {
@@ -155,7 +155,7 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
 
-        if (!await DecisionFieldValidator.IsExistingTopicAsync(repository, projectId, topic, cancellationToken))
+        if (!await DecisionFieldValidator.SkipsTopicRuleAsync(repository, projectId, topic, cancellationToken))
         {
             try
             {
@@ -199,7 +199,7 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
 
         try
         {
-            var topicExists = await DecisionFieldValidator.IsExistingTopicAsync(
+            var topicExists = await DecisionFieldValidator.SkipsTopicRuleAsync(
                 repository, existing.ProjectId ?? ProjectId(), request.Topic, cancellationToken);
             DecisionFieldValidator.Validate(request, topicExists);
             var decision = await repository.UpdateDraftAsync(lookup, access.UserId, request, cancellationToken);
