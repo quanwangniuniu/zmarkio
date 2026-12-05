@@ -19,11 +19,17 @@ export const MESSAGES_FILTER = createOptionTarget({
   date_before: 'Before date',
 });
 
+export const MESSAGES_PANEL = createOptionTarget({
+	chat_widget: 'Chat Widget',
+	chat_fab: 'Chat FAB',
+});
+
 const messagesModuleConfigLoader = createConfigLoader(
   (projectId) => fetchOptionConfig('messages', projectId),
   (config) => applyOptionConfig(config.options, {
-    nav_rail: MESSAGES_NAV_RAIL,
+		nav_rail: MESSAGES_NAV_RAIL,
     filter: MESSAGES_FILTER,
+		panel: MESSAGES_PANEL,
   }),
 );
 
@@ -59,3 +65,6 @@ export const messagesFilterLabel = (key: MessagesFilterKey): string => {
 	return value ? MESSAGES_FILTER.labels[value] ?? key : key;
 }
 
+export const isMessagesPanelEnabled = (
+	panel: 'chat_widget' | 'chat_fab'
+): boolean => MESSAGES_PANEL.values.includes(panel);

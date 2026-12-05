@@ -94,6 +94,10 @@ MESSAGES_SURFACES = {
         ('date_after', 'After date'),
         ('date_before', 'Before date'),
     ),
+    'panel': (
+        ('chat_widget', 'Chat Widget'),
+        ('chat_fab', 'Chat FAB'),
+    ),
 }
 
 MODULE_OPTION_FIELDS = {
@@ -124,7 +128,7 @@ MODULE_OPTION_FIELDS = {
         'filter_status': OptionField(None, 'filter_status', None, ('enabled', 'order'), tuple(Task.Status.choices)),
     },
     'messages': {
-        **{field: OptionField(None, field, None, LIST_ATTRIBUTES, items) for field, items in MESSAGES_SURFACES.items()},
+        **{field: OptionField(None, field, None, ('enabled',) if field == 'panel' else LIST_ATTRIBUTES, items) for field, items in MESSAGES_SURFACES.items()},
     },
 }
 

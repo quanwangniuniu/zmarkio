@@ -7,6 +7,7 @@ import {
   visibleMessagesTabs,
   messagesFilterLabel,
   visibleMessagesFilters,
+  isMessagesPanelEnabled
 } from '@/lib/messages/messagesModuleConfig';
 import type { OptionConfig, OptionModuleConfig } from '@/types/orgCustomization';
 
@@ -29,7 +30,7 @@ describe('messages module config', () => {
         storeMessagesModuleConfig(1, moduleConfig([]));
     });
 
-    it('shows all navigation tabs and search filters by default', () => {
+    it('shows all navigation tabs, search filters and panels by default', () => {
         expect(visibleMessagesTabs()).toEqual([
             'home',
             'dms',
@@ -49,6 +50,8 @@ describe('messages module config', () => {
         ]);
 
         expect(messagesFilterLabel('fromUser')).toBe('From someone');
+        expect(isMessagesPanelEnabled('chat_widget')).toBe(true);
+        expect(isMessagesPanelEnabled('chat_fab')).toBe(true);
     });
 
     it('renames, hides and reorders navigation tabs', async () => {
@@ -150,5 +153,39 @@ describe('messages module config', () => {
 
         expect(visibleMessagesFilters()).toEqual([]);
     });
+
+    it('enables and disables chat panels independently', () => {
+        storeMessagesModuleConfig(1, moduleConfig([
+            option('panel', 'chat_widget', { enabled: false}),
+            option('panel', 'chat_fab', { enabled: true }),
+        ]));
+
+        expect(isMessagesPanelEnabled('chat_widget')).toBe(false);
+        expect(isMessagesPanelEnabled('chat_fab')).toBe(true);
+
+        storeMessagesModuleConfig(1, moduleConfig([
+            option('panel', 'chat_widget', { enabled: true }),
+            option('panel', 'chat_fab', { enabled: false }),
+        ]));
+
+        expect(isMessagesPanelEnabled('chat_widget')).toBe(true);
+        expect(isMessagesPanelEnabled('chat_fab')).toBe(false);
+
+        storeMessagesModuleConfig(1, moduleConfig([
+            option('panel', 'chat_widget', { enabled: false }),
+            option('panel', 'chat_fab', { enabled: false }),
+        ]));
+
+        expect(isMessagesPanelEnabled('chat_widget')).toBe(false);
+        expect(isMessagesPanelEnabled('chat_fab')).toBe(false);
+
+        storeMessagesModuleConfig(1, moduleConfig([
+            option('panel', 'chat_widget', { enabled: true }),
+            option('panel', 'chat_fab', { enabled: true }),
+        ]));
+
+        expect(isMessagesPanelEnabled('chat_widget')).toBe(true);
+        expect(isMessagesPanelEnabled('chat_fab')).toBe(true);
+    })
 });
 

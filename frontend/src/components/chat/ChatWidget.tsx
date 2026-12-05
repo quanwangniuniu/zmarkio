@@ -8,6 +8,9 @@ import { useChatData } from '@/hooks/useChatData';
 import { useNotificationSSE } from '@/hooks/useNotificationSSE';
 import ChatWidgetButton from './ChatWidgetButton';
 import ChatWidgetWindow from './ChatWidgetWindow';
+import { isMessagesPanelEnabled } from '@/lib/messages/messagesModuleConfig';
+import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
+import { useProjectStore } from '@/lib/projectStore';
 
 interface ChatWidgetProps {
   // Optional: If provided, auto-switch to this project (from URL context)
@@ -16,6 +19,11 @@ interface ChatWidgetProps {
 
 export default function ChatWidget({ contextProjectId }: ChatWidgetProps = {}) {
   const pathname = usePathname();
+
+  useOptionConfigVersion();
+  const activeProject = useProjectStore((s) => s.activeProject);
+
+  const chatWidgetEnabled = !activeProject || isMessagesPanelEnabled('chat_widget');
 
   // Use selectors for stable references
   const user = useAuthStore(state => state.user);
@@ -142,6 +150,11 @@ export default function ChatWidget({ contextProjectId }: ChatWidgetProps = {}) {
   
   // Don't render if user is not authenticated
   if (!user) {
+    return null;
+  }
+
+  // Don't render when the widget is disabled for the active project
+  if (!chatWidgetEnabled) {
     return null;
   }
 

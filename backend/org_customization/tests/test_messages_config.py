@@ -24,6 +24,9 @@ def test_get_returns_messages_defaults(api_client, user, project):
     assert all(o['enabled'] for o in options)
     assert not any(o['is_default'] for o in options)
 
+    panels = [o for o in options if o['field'] == 'panel']
+    assert all(o['editable'] == ['enabled'] for o in panels)
+
 
 def test_system_config_saves_messages(api_client, user, project):
     api_client.force_authenticate(user=user)
@@ -33,6 +36,8 @@ def test_system_config_saves_messages(api_client, user, project):
         {'field': 'nav_rail', 'value': 'dms', 'label': 'Direct Messages', 'order': 0},
         {'field': 'filter', 'value': 'has', 'enabled': False},
         {'field': 'filter', 'value': 'from_user', 'label': 'Sender', 'order': 1, 'color': '#FF0000'},
+        {'field': 'panel', 'value': 'chat_widget', 'enabled': False, 'label': 'Custom Widget'},
+        {'field': 'panel', 'value': 'chat_fab', 'enabled': True},
     ]}}, format='json')
 
     assert response.status_code == status.HTTP_200_OK, response.data
@@ -43,11 +48,17 @@ def test_system_config_saves_messages(api_client, user, project):
     sender = rows[('filter', 'from_user')]
     assert (sender.label, sender.order, sender.color) == ('Sender', 1, None)
 
+    widget = rows[('panel', 'chat_widget')]
+    assert widget.enabled is False
+    assert widget.label is None
+    assert rows[('panel', 'chat_fab')].enabled is True
+
 
 @pytest.mark.parametrize('item', [
     {'field': 'nav_rail', 'value': 'unknown_tab'},
     {'field': 'filter', 'value': 'fromUser'},
     {'field': 'unknown_field', 'value': 'home'},
+    {'field': 'panel', 'value': 'unknown_panel'},
 ])
 def test_system_config_rejects_invalid_messages(api_client, user, project, item):
     api_client.force_authenticate(user=user)
