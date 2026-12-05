@@ -63,3 +63,9 @@ export function isOptionTextBlank(text: string | null | undefined): boolean {
 }
 
 export const OPTION_EMPTY_MESSAGE = 'Enter text, or remove this option.';
+
+// Same limits as decision-service; the counter appears near the limit, as on other long inputs.
+export const TITLE_MAX_LENGTH = 255;
+export const TITLE_COUNTER_FROM = 230;
+export const OPTION_TEXT_MAX_LENGTH = 1000;
+export const OPTION_TEXT_COUNTER_FROM = 900;

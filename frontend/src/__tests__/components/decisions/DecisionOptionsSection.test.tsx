@@ -203,3 +203,18 @@ describe('DecisionOptionsSection in-progress edits', () => {
     expect(fields().map((f) => f.value)).toEqual(['X']);
   });
 });
+
+describe('DecisionOptionsSection option counter', () => {
+  it('shows the count from 900 characters up to the limit', () => {
+    render(<Harness initial={twoOptions()} onSave={jest.fn()} />);
+
+    fireEvent.change(fields()[1], { target: { value: 'a'.repeat(899) } });
+    expect(screen.queryByText('899/1000')).not.toBeInTheDocument();
+
+    fireEvent.change(fields()[1], { target: { value: 'a'.repeat(900) } });
+    expect(screen.getByText('900/1000')).toBeInTheDocument();
+
+    fireEvent.change(fields()[1], { target: { value: 'a'.repeat(1000) } });
+    expect(screen.getByText('1000/1000')).toBeInTheDocument();
+  });
+});

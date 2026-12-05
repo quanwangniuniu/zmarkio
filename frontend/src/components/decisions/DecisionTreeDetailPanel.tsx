@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ExternalLink, Loader2, Pencil, Save, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { parseFieldErrors } from '@/components/ticket-form/formErrors';
+import { TITLE_COUNTER_FROM, TITLE_MAX_LENGTH } from '@/components/decisions/decisionValidation';
 import DecisionStatusPill from '@/components/decisions/DecisionStatusPill';
 import DecisionConnectionsAside from '@/components/decisions/detail/DecisionConnectionsAside';
 import DecisionContextSection from '@/components/decisions/detail/DecisionContextSection';
@@ -305,14 +306,18 @@ export default function DecisionTreeDetailPanel({
                     type="text"
                     value={localTitle}
                     onChange={(e) => setLocalTitle(e.target.value)}
-                    maxLength={255}
+                    maxLength={TITLE_MAX_LENGTH}
                     placeholder="Untitled decision"
                     aria-label="Decision title"
                     className="mt-1 w-full rounded-md border border-gray-200 bg-white px-2 py-1 text-[15px] font-semibold leading-snug text-gray-900 placeholder:text-gray-300 outline-none transition focus:border-[#3CCED7] focus:ring-2 focus:ring-[#3CCED7]/30"
                   />
-                  {fieldErrors.title && (
+                  {fieldErrors.title ? (
                     <div className="mt-1 text-[11px] text-rose-600">{fieldErrors.title}</div>
-                  )}
+                  ) : localTitle.length >= TITLE_COUNTER_FROM ? (
+                    <p className="mt-1 text-right text-[11px] text-gray-400">
+                      {localTitle.length}/{TITLE_MAX_LENGTH}
+                    </p>
+                  ) : null}
                 </>
               ) : (
                 <h2 className="mt-1 line-clamp-2 text-[15px] font-semibold leading-snug text-gray-900">

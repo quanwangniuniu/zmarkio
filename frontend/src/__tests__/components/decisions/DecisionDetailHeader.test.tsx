@@ -41,3 +41,30 @@ describe('DecisionDetailHeader title limits', () => {
     expect(screen.queryByText(/characters or fewer/)).not.toBeInTheDocument();
   });
 });
+
+describe('DecisionDetailHeader title counter', () => {
+  it('stays hidden below 230 characters', () => {
+    renderHeader({ title: 'a'.repeat(229) });
+
+    expect(screen.queryByText('229/255')).not.toBeInTheDocument();
+  });
+
+  it('shows the count from 230 characters', () => {
+    renderHeader({ title: 'a'.repeat(230) });
+
+    expect(screen.getByText('230/255')).toBeInTheDocument();
+  });
+
+  it('shows the count at the limit', () => {
+    renderHeader({ title: 'a'.repeat(255) });
+
+    expect(screen.getByText('255/255')).toBeInTheDocument();
+  });
+
+  it('shows the API error instead of the counter', () => {
+    renderHeader({ title: 'a'.repeat(255), titleError: 'Title must be 255 characters or fewer.' });
+
+    expect(screen.getByText('Title must be 255 characters or fewer.')).toBeInTheDocument();
+    expect(screen.queryByText('255/255')).not.toBeInTheDocument();
+  });
+});

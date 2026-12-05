@@ -4,7 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Check, Plus, Trash2 } from 'lucide-react';
 import type { DecisionOptionDraft } from '@/types/decision';
 import { useAutoResizeTextarea } from '@/hooks/useAutoResizeTextarea';
-import { OPTION_EMPTY_MESSAGE, isOptionTextBlank } from '@/components/decisions/decisionValidation';
+import {
+  OPTION_EMPTY_MESSAGE,
+  OPTION_TEXT_COUNTER_FROM,
+  OPTION_TEXT_MAX_LENGTH,
+  isOptionTextBlank,
+} from '@/components/decisions/decisionValidation';
 import {
   applySaved,
   buildOptionsSave,
@@ -192,7 +197,7 @@ export default function DecisionOptionsSection({
                     value={row.text}
                     onChange={(e) => changeText(row.key, e.target.value)}
                     onBlur={() => blurText(row.key)}
-                    maxLength={1000}
+                    maxLength={OPTION_TEXT_MAX_LENGTH}
                     rows={1}
                     placeholder={`Option ${i + 1}`}
                     aria-invalid={blankShown.has(row.key) || undefined}
@@ -203,12 +208,16 @@ export default function DecisionOptionsSection({
                         : 'border-gray-200 focus:border-[#3CCED7] focus:ring-2 focus:ring-[#3CCED7]/30'
                     }`}
                   />
-                  {blankShown.has(row.key) && (
+                  {blankShown.has(row.key) ? (
                     <p id={`option-error-${row.key}`} className="mt-1 flex items-start gap-1 text-[12px] text-rose-600">
                       <AlertCircle aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
                       {OPTION_EMPTY_MESSAGE}
                     </p>
-                  )}
+                  ) : row.text.length >= OPTION_TEXT_COUNTER_FROM ? (
+                    <p className="mt-1 text-right text-[11px] text-gray-400">
+                      {row.text.length}/{OPTION_TEXT_MAX_LENGTH}
+                    </p>
+                  ) : null}
                 </div>
               ) : (
                 <span className="min-h-[32px] flex-1 break-words whitespace-pre-wrap py-1 text-sm text-gray-900">
