@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 import { Loader2 } from 'lucide-react';
@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { useBuildUrl } from '@/lib/buildUrl';
 import {
   salesforceApi,
   type OpportunityUpdate,
@@ -63,7 +64,9 @@ function errorMessage(e: unknown, fallback: string): string {
 
 export default function SalesforcePanel() {
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
+  const buildUrl = useBuildUrl();
   const [status, setStatus] = useState<SalesforceStatus | null>(null);
   const [objectType, setObjectType] = useState<SalesforceObjectType>('Opportunity');
   const [page, setPage] = useState(1);
@@ -100,10 +103,11 @@ export default function SalesforcePanel() {
     const error = searchParams.get('salesforce_error');
     const connected = searchParams.get('salesforce_connected');
     if (!error && !connected) return;
-    if (error) toast.error(ERROR_MESSAGES[error] ?? `Salesforce connection failed (${error}).`);
-    if (connected) toast.success('Salesforce connected.');
-    router.replace('/integrations/salesforce');
-  }, [searchParams, router]);
+    if (!pathname || buildUrl(pathname) !== pathname) return;
+    if (error) toast.error(ERROR_MESSAGES[error] ?? `Salesforce connection failed (${error}).`, { id: 'salesforce-oauth' });
+    if (connected) toast.success('Salesforce connected.', { id: 'salesforce-oauth' });
+    router.replace(pathname, { scroll: false });
+  }, [searchParams, pathname, buildUrl, router]);
 
   const run = async (action: () => Promise<void>, fallback: string) => {
     setBusy(true);

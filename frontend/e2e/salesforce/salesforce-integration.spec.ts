@@ -56,6 +56,17 @@ function opportunity(state: MockState) {
 }
 
 async function mockSalesforceApis(page: Page, state: MockState) {
+  await page.route('**/api/core/organizations/**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ...PROJECT.organization, current_organization_id: PROJECT.organization.id }),
+    })
+  );
+  await page.route(`**/api/core/projects/${PROJECT.slug}/**`, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(PROJECT) })
+  );
+
   await page.route(/\/api\/v1\/salesforce\//, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
