@@ -433,7 +433,6 @@ export interface ChatState {
   updatePendingAttachment: (chatId: number, attachmentId: string, updates: Partial<PendingAttachment>) => void;
   removePendingAttachment: (chatId: number, attachmentId: string) => void;
   clearPendingAttachments: (chatId: number) => void;
-  applyReactionUpdate: (messageId: number, emoji: string, action: 'added' | 'removed', user: ReactionUser, currentUserId: number | null) => void;
   applyReactionSnapshot: (messageId: number, reactions: Omit<Reaction, 'reacted_by_me'>[], version: number | undefined, currentUserId: number | null, chatId: number | undefined) => void;
   applyLinkPreview: (messageId: number, preview: MessageLinkPreview) => void;
   clearLinkPreview: (messageId: number) => void;

@@ -86,16 +86,6 @@ describe('chatStore presence updates', () => {
     expect(presence[replyUser.id]).toBe(false);
   });
 
-  it('seeds presence from a reaction actor when the payload carries is_online', () => {
-    useChatStore.getState().setMessages(3, [makeMessage({ id: 40 })]);
-
-    // ReactionUser has no is_online by type today; simulate a payload that grows it.
-    const reactor = { id: 200, username: 'reactor', is_online: true } as never;
-    useChatStore.getState().applyReactionUpdate(40, '👍', 'added', reactor, null);
-
-    expect(useChatStore.getState().presenceByUserId[200]).toBe(true);
-  });
-
   it('stores presence snapshots', () => {
     useChatStore.getState().setPresenceSnapshot([
       { user_id: user.id, is_online: true, version: 4 },

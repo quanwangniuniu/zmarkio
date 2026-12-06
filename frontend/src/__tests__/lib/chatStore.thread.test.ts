@@ -2,10 +2,9 @@
  * Phase 4 thread-panel unit tests
  * ─────────────────────────────────
  * Covers:
- *  1. applyReactionUpdate propagates to threadReplies as well as main messages
- *  2. updateThreadReply can edit content and clear rich_body
- *  3. updateThreadReply marks a reply deleted
- *  4. removeMessage removes from the main messages store (delete fix)
+ *  1. updateThreadReply can edit content and clear rich_body
+ *  2. updateThreadReply marks a reply deleted
+ *  3. removeMessage removes from the main messages store (delete fix)
  */
 
 import { useChatStore } from '@/lib/chatStore';
@@ -40,68 +39,7 @@ function resetStore() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 1. applyReactionUpdate propagates into threadReplies
-// ─────────────────────────────────────────────────────────────────────────────
-
-describe('applyReactionUpdate — thread replies', () => {
-  beforeEach(resetStore);
-
-  it('adds a reaction to a thread reply', () => {
-    const reply = makeReply({ id: 99, reactions: [] });
-    useChatStore.getState().setThreadReplies(10, [reply]);
-
-    const user = { id: 3, username: 'zenobia' };
-    useChatStore.getState().applyReactionUpdate(99, '🔥', 'added', user, 3);
-
-    const [updated] = useChatStore.getState().threadReplies[10];
-    expect(updated.reactions).toEqual([
-      { emoji: '🔥', count: 1, users: [user], reacted_by_me: true },
-    ]);
-  });
-
-  it('removes a reaction from a thread reply', () => {
-    const user = { id: 3, username: 'zenobia' };
-    const reply = makeReply({
-      id: 99,
-      reactions: [{ emoji: '🔥', count: 1, users: [user], reacted_by_me: true }],
-    });
-    useChatStore.getState().setThreadReplies(10, [reply]);
-
-    useChatStore.getState().applyReactionUpdate(99, '🔥', 'removed', user, 3);
-
-    const [updated] = useChatStore.getState().threadReplies[10];
-    expect(updated.reactions).toEqual([]);
-  });
-
-  it('does not affect other replies in the same thread', () => {
-    const user = { id: 3, username: 'zenobia' };
-    const reply1 = makeReply({ id: 99, reactions: [] });
-    const reply2 = makeReply({ id: 100, reactions: [] });
-    useChatStore.getState().setThreadReplies(10, [reply1, reply2]);
-
-    useChatStore.getState().applyReactionUpdate(99, '👍', 'added', user, 3);
-
-    const replies = useChatStore.getState().threadReplies[10];
-    expect(replies[0].reactions).toHaveLength(1); // reply 99 updated
-    expect(replies[1].reactions).toEqual([]);      // reply 100 untouched
-  });
-
-  it('also updates the main messages store for the same message id', () => {
-    const user = { id: 3, username: 'zenobia' };
-    const msg = makeMessage({ id: 10, reactions: [] });
-    useChatStore.getState().setMessages(2, [msg]);
-    // Put it in thread replies too (root message reaction case)
-    useChatStore.getState().setThreadReplies(5, [makeReply({ id: 10, reactions: [] })]);
-
-    useChatStore.getState().applyReactionUpdate(10, '❤️', 'added', user, 3);
-
-    const [mainMsg] = useChatStore.getState().messages[2];
-    expect(mainMsg.reactions?.[0].emoji).toBe('❤️');
-  });
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// 2. updateThreadReply — edit content + clear rich_body
+// 1. updateThreadReply — edit content + clear rich_body
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('updateThreadReply — edit', () => {
@@ -137,7 +75,7 @@ describe('updateThreadReply — edit', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 3. updateThreadReply — soft delete
+// 2. updateThreadReply — soft delete
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('updateThreadReply — delete', () => {
@@ -156,7 +94,7 @@ describe('updateThreadReply — delete', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 4. removeMessage — removes from main messages store (main chat delete fix)
+// 3. removeMessage — removes from main messages store (main chat delete fix)
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('removeMessage', () => {
