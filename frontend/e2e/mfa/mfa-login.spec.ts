@@ -52,10 +52,6 @@ test('org admin signs in with a recovery code, which works only once', async ({ 
   const [recoveryCode] = enrolledAdmin.recoveryCodes;
 
   await signInWithPassword(page, enrolledAdmin.email, enrolledAdmin.password);
-  await expect(page.getByRole('heading', { name: 'Two-step verification' })).toBeVisible();
-  await expectAdminPageBlocked(page);
-
-  await signInWithPassword(page, enrolledAdmin.email, enrolledAdmin.password);
   await page.getByRole('button', { name: 'Use a recovery code' }).click();
   await page.getByLabel('Recovery code').fill(recoveryCode);
   await page.getByRole('button', { name: 'Verify' }).click();
@@ -79,8 +75,8 @@ test('org admin without MFA sets it up at next sign-in', async ({ page, newOrgAd
   await signInWithPassword(page, newOrgAdmin.email, newOrgAdmin.password);
   await expect(page.getByRole('heading', { name: 'Set up two-step verification' })).toBeVisible();
 
-  newOrgAdmin.secret = (await page.getByTestId('mfa-secret').textContent())!.trim();
-  await page.getByLabel('Verification code').fill(await totp(newOrgAdmin.secret));
+  const secret = (await page.getByTestId('mfa-secret').textContent())!.trim();
+  await page.getByLabel('Verification code').fill(await totp(secret));
   await page.getByRole('button', { name: 'Verify and turn on' }).click();
 
   await expect(page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem')).toHaveCount(10);

@@ -3,7 +3,7 @@ import { test as base, expect, type PlaywrightWorkerArgs, type TestInfo } from '
 import { deleteTestData } from './cleanup.cjs';
 import { enrollMfaAfterLogin } from './mfa-api';
 
-// secret is set by the fixture (enrolledAdmin) or by the test after enrolling in the UI (newOrgAdmin).
+// secret and recoveryCodes are set only for enrolledAdmin.
 export type OrgAdmin = { email: string; password: string; secret: string; recoveryCodes: string[] };
 
 // Cleanup runs in the local backend container, so it needs no login or MFA.

@@ -77,6 +77,20 @@ class GoogleOAuthCallbackViewTest(TestCase):
         session['google_oauth_state'] = state
         session.save()
     
+    def _mock_google_user(self, mocks, sub, email):
+        """Make the patched Google token exchange and ID-token check return this user."""
+        mock_load_cert, mock_requests, mock_get_header, mock_jwt_decode, mock_oauth_session = mocks
+        mock_get_header.return_value = {'kid': 'key_id'}
+        mock_load_cert.return_value.public_key.return_value = Mock()
+        mock_jwt_decode.return_value = {'sub': sub, 'email': email, 'email_verified': True, 'name': 'Google User'}
+        mock_oauth_session.return_value.fetch_token.return_value = {
+            'id_token': 'fake_id_token',
+            'access_token': 'fake_access_token',
+        }
+        mock_requests.return_value.json.return_value = {
+            'key_id': '-----BEGIN CERTIFICATE-----\nfake_cert\n-----END CERTIFICATE-----'
+        }
+
     def test_callback_without_code(self):
         """Test callback without authorization code"""
         response = self.client.get('/auth/google/callback/')
@@ -138,7 +152,7 @@ class GoogleOAuthCallbackViewTest(TestCase):
     @patch('authentication.views.jwt.get_unverified_header')
     @patch('authentication.views.requests.get')
     @patch('cryptography.x509.load_pem_x509_certificate')
-    def test_callback_existing_user_login(self, mock_load_cert, mock_requests, mock_get_header, mock_jwt_decode, mock_oauth_session):
+    def test_callback_existing_user_login(self, *mocks):
         """Test existing user login flow"""
         # Create existing user (with password already set)
         user = User.objects.create_user(
@@ -151,35 +165,7 @@ class GoogleOAuthCallbackViewTest(TestCase):
             is_verified=True
         )
         
-        # Mock JWT header (for key ID lookup)
-        mock_get_header.return_value = {'kid': 'key_id_456'}
-        
-        # Mock certificate loading
-        mock_cert = Mock()
-        mock_public_key = Mock()
-        mock_cert.public_key.return_value = mock_public_key
-        mock_load_cert.return_value = mock_cert
-        
-        # Mock user info returned by Google
-        mock_jwt_decode.return_value = {
-            'sub': 'google_user_id_456',
-            'email': 'existing@gmail.com',
-            'email_verified': True,
-            'name': 'Existing User'
-        }
-        
-        # Mock token exchange
-        mock_session_instance = Mock()
-        mock_session_instance.fetch_token.return_value = {
-            'id_token': 'fake_id_token',
-            'access_token': 'fake_access_token'
-        }
-        mock_oauth_session.return_value = mock_session_instance
-        
-        # Mock certificate fetch
-        mock_requests.return_value.json.return_value = {
-            'key_id_456': '-----BEGIN CERTIFICATE-----\nfake_cert\n-----END CERTIFICATE-----'
-        }
+        self._mock_google_user(mocks, 'google_user_id_456', 'existing@gmail.com')
         
         response = self.client.get(self._callback_url(state=self._signed_state()))
         
@@ -193,7 +179,7 @@ class GoogleOAuthCallbackViewTest(TestCase):
     @patch('authentication.views.jwt.get_unverified_header')
     @patch('authentication.views.requests.get')
     @patch('cryptography.x509.load_pem_x509_certificate')
-    def test_callback_org_admin_gets_mfa_challenge_instead_of_tokens(self, mock_load_cert, mock_requests, mock_get_header, mock_jwt_decode, mock_oauth_session):
+    def test_callback_org_admin_gets_mfa_challenge_instead_of_tokens(self, *mocks):
         """Google sign-in must not let an org admin skip MFA."""
         organization = Organization.objects.create(name='Google MFA Org')
         user = User.objects.create_user(
@@ -208,25 +194,7 @@ class GoogleOAuthCallbackViewTest(TestCase):
         )
         assign_org_admin(user, organization)
 
-        mock_get_header.return_value = {'kid': 'key_id_admin'}
-        mock_cert = Mock()
-        mock_cert.public_key.return_value = Mock()
-        mock_load_cert.return_value = mock_cert
-        mock_jwt_decode.return_value = {
-            'sub': 'google_admin_id',
-            'email': 'admin@gmail.com',
-            'email_verified': True,
-            'name': 'Google Admin'
-        }
-        mock_session_instance = Mock()
-        mock_session_instance.fetch_token.return_value = {
-            'id_token': 'fake_id_token',
-            'access_token': 'fake_access_token'
-        }
-        mock_oauth_session.return_value = mock_session_instance
-        mock_requests.return_value.json.return_value = {
-            'key_id_admin': '-----BEGIN CERTIFICATE-----\nfake_cert\n-----END CERTIFICATE-----'
-        }
+        self._mock_google_user(mocks, 'google_admin_id', 'admin@gmail.com')
 
         response = self.client.get(self._callback_url(state=self._signed_state()))
 

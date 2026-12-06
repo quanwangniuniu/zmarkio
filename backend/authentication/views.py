@@ -867,11 +867,10 @@ class GoogleOAuthCallbackView(APIView):
                     
                     # Org admins still need MFA; the mfa_token goes in a cookie, not the URL.
                     if is_org_admin(user):
-                        setup = '1' if get_confirmed_device(user) is None else '0'
-                        response = redirect(
-                            f"{settings.FRONTEND_URL}/google/callback?mfa=required&setup={setup}"
-                        )
-                        set_mfa_cookie(response, create_mfa_token(user, 'enroll' if setup == '1' else 'verify'))
+                        challenge = mfa_challenge_payload(user)
+                        setup = '1' if challenge['mfa_enrollment_required'] else '0'
+                        response = redirect(f"{settings.FRONTEND_URL}/google/callback?mfa=required&setup={setup}")
+                        set_mfa_cookie(response, challenge['mfa_token'])
                         return response
 
                     # User exists and has password - log them in

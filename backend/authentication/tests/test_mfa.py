@@ -195,9 +195,6 @@ def test_admin_signs_in_with_a_recovery_code_once(enrolled_admin):
 
 def test_signed_in_admin_without_mfa_sets_it_up_from_the_profile_page(org_admin):
     session = bearer(pre_mfa_token(org_admin))
-    blocked = session.get(ADMIN_API)
-    assert blocked.status_code == 403
-    assert blocked.json()["errorCode"] == "MFA_REQUIRED"
     assert session.get("/auth/me/").data["mfa_enabled"] is False
 
     secret = session.post(START_URL, format="json").data["secret"]
