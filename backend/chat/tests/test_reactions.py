@@ -52,6 +52,55 @@ def test_aggregate_reactions_groups_by_emoji_and_counts_users(setup):
     assert result['🎉']['reacted_by_me'] is False
 
 
+def test_aggregate_reactions_in_created_at_id_sequence(setup):
+    alice, bob, message = setup
+    MessageReaction.objects.create(message=message, user=alice, emoji='👍')
+    MessageReaction.objects.create(message=message, user=bob, emoji='👍')
+    MessageReaction.objects.create(message=message, user=bob, emoji='🎉')
+
+    rows = MessageReaction.objects.filter(message=message).select_related('user').order_by('-id')
+    reverse_rows = list(reversed(rows))
+    result = aggregate_reactions(rows, current_user_id=alice.id)
+    reverse_result = aggregate_reactions(reverse_rows, current_user_id=alice.id)
+
+    # The reactions should be sorted by created_at and id
+    assert [r['emoji'] for r in result] == ['👍', '🎉']
+    assert [r['emoji'] for r in reverse_result] == ['👍', '🎉']
+    assert [u['id'] for u in result[0]['users']] == [alice.id, bob.id]
+
+
+def test_notify_reaction_update_skips_stale_snapshot_but_still_notifies(setup):
+    alice, bob, message = setup
+    Message.objects.filter(pk=message.id).update(reactions_version=5)
+    reactions = [{'emoji': '👍', 'count': 1, 'users': [{'id': bob.id}]}]
+
+    with (
+        patch('chat.tasks.OnlineStatusService.get_online_users', return_value=[alice.id, bob.id]),
+        patch('chat.tasks.broadcast_event_to_user_groups_sync', return_value=([alice.id, bob.id], {})) as broadcast,
+        patch('notifications.services.create_notification') as notify,
+    ):
+        notify_reaction_update(message.id, bob.id, '👍', 'added', reactions, 4)
+
+    broadcast.assert_not_called()
+    notify.assert_called_once()
+
+
+def test_notify_reaction_update_broadcasts_when_version_equals_current(setup):
+    alice, bob, message = setup
+    Message.objects.filter(pk=message.id).update(reactions_version=5)
+    reactions = [{'emoji': '👍', 'count': 1, 'users': [{'id': bob.id}]}]
+
+    with (
+        patch('chat.tasks.OnlineStatusService.get_online_users', return_value=[alice.id, bob.id]),
+        patch('chat.tasks.broadcast_event_to_user_groups_sync', return_value=([alice.id, bob.id], {})) as broadcast,
+        patch('notifications.services.create_notification') as notify,
+    ):
+        notify_reaction_update(message.id, bob.id, '👍', 'added', reactions, 5)
+
+    broadcast.assert_called_once()
+    notify.assert_called_once()
+
+
 def test_notify_reaction_update_broadcasts_full_snapshot_with_version(setup):
     alice, bob, message = setup
     # The service takes the snapshot under the lock and hands it to the task, so the task must pass it through unchanged.

@@ -165,6 +165,7 @@ class MessageStatusSerializer(serializers.ModelSerializer):
 
 def aggregate_reactions(reactions, current_user_id=None):
     """Group reaction rows by emoji: [{emoji, count, users, reacted_by_me}]."""
+    reactions = sorted(reactions, key=lambda r: (r.created_at, r.id))
     emoji_groups = {}
     for reaction in reactions:
         emoji = reaction.emoji

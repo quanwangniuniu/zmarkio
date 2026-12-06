@@ -945,42 +945,54 @@ def notify_reaction_update(
         message = Message.objects.select_related('chat', 'sender').get(id=message_id)
         user = User.objects.get(id=user_id)
 
-        # Build reaction update payload
-        reaction_payload = {
-            'message_id': message_id,
-            'chat_id': message.chat.id,
-            'reactions': reactions,
-            'reactions_version': reactions_version,
-        }
+        is_stale = message.reactions_version > reactions_version
+        if is_stale:
+            logger.info(
+                "notify_reaction_update: skipped stale snapshot: " \
+                "message=%s actor=%s action=%s stale reactions_version=%s current=%s",
+                message_id,
+                user_id,
+                action,
+                reactions_version,
+                message.reactions_version,
+            )
+        else:
+            # Build reaction update payload
+            reaction_payload = {
+                'message_id': message_id,
+                'chat_id': message.chat.id,
+                'reactions': reactions,
+                'reactions_version': reactions_version,
+            }
 
-        # Get all active participants
-        participant_ids = list(ChatParticipant.objects.filter(
-            chat=message.chat,
-            is_active=True
-        ).values_list('user_id', flat=True))
+            # Get all active participants
+            participant_ids = list(ChatParticipant.objects.filter(
+                chat=message.chat,
+                is_active=True
+            ).values_list('user_id', flat=True))
 
-        channel_layer = get_channel_layer()
-        online_user_ids = OnlineStatusService.get_online_users(participant_ids)
-        succeeded, failed = broadcast_event_to_user_groups_sync(
-            channel_layer,
-            online_user_ids,
-            {
-                'type': 'reaction_update',
-                'reaction': reaction_payload,
-            },
-        )
+            channel_layer = get_channel_layer()
+            online_user_ids = OnlineStatusService.get_online_users(participant_ids)
+            succeeded, failed = broadcast_event_to_user_groups_sync(
+                channel_layer,
+                online_user_ids,
+                {
+                    'type': 'reaction_update',
+                    'reaction': reaction_payload,
+                },
+            )
 
-        logger.info(
-            "notify_reaction_update: message=%s actor=%s action=%s recipients=%s "
-            "online=%s sent=%s failed=%s",
-            message_id,
-            user_id,
-            action,
-            len(participant_ids),
-            len(online_user_ids),
-            len(succeeded),
-            len(failed),
-        )
+            logger.info(
+                "notify_reaction_update: message=%s actor=%s action=%s recipients=%s "
+                "online=%s sent=%s failed=%s",
+                message_id,
+                user_id,
+                action,
+                len(participant_ids),
+                len(online_user_ids),
+                len(succeeded),
+                len(failed),
+            )
 
         # Persist an in-app notification for the message author when someone
         # adds (not removes) a reaction — skip self-reactions.
