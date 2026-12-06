@@ -97,15 +97,15 @@ it('blocks unready tenant states and recovers after the required migration, incl
   const baseline = await runMigrations({ command: 'apply', schemas: [schema], migrationsDir: baselineMigrationsDir });
   expect(baseline.results[0]).toMatchObject({ status: 'applied', appliedNow: ['001', '002'] });
 
-  // A real 001/002 ledger plus a higher version still cannot stand in for 003.
+  // A real 001/002 ledger plus a higher version still cannot stand in for 004.
   await observer.query(`INSERT INTO ${namespace}.${STUDIO_MIGRATIONS_TABLE} (version, checksum) VALUES ($1, $2)`,
     ['999', 'synthetic-history-for-readiness-test']);
   await expectNotReady();
-  // The runner refuses to apply 003 below a recorded 999, so remove it first.
+  // The runner refuses to apply 003 and 004 below a recorded 999, so remove it first.
   await observer.query(`DELETE FROM ${namespace}.${STUDIO_MIGRATIONS_TABLE} WHERE version = '999'`);
 
   const migrated = await runMigrations({ command: 'apply', schemas: [schema], migrationsDir });
-  expect(migrated.results[0]).toMatchObject({ status: 'applied', appliedNow: ['003'] });
+  expect(migrated.results[0]).toMatchObject({ status: 'applied', appliedNow: ['003', '004'] });
   await observer.query(`INSERT INTO ${namespace}.${STUDIO_MIGRATIONS_TABLE} (version, checksum) VALUES ($1, $2)`,
     ['999', 'synthetic-history-for-readiness-test']);
   // The required version now exists alongside a higher version; the next request works.
