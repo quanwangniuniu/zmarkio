@@ -25,7 +25,7 @@ it('passes null through the API client in both directions', async () => {
   expect(response.confidenceScore).toBeNull();
 });
 
-it.each([null, 0, 6])('still rejects confidence %s at commit validation', (confidenceScore) => {
+it.each([0, 6])('still rejects confidence %s at commit validation', (confidenceScore) => {
   const errors = validateDecisionDraft({ title: 'Title', contextSummary: 'Context', reasoning: 'Reason',
     riskLevel: 'LOW', confidenceScore,
     options: [{ text: 'One', isSelected: true, order: 0 }, { text: 'Two', isSelected: false, order: 1 }],

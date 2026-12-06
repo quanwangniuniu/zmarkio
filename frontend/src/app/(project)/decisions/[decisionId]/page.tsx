@@ -96,7 +96,7 @@ function DecisionDetailContent() {
     null;
   const commitRecord = (committed as any)?.commitRecord ?? null;
   const stateTransitions = ((committed as any)?.stateTransitions ?? []) as any[];
-  const plannedDecisionDate = (detail.draft ? draftFields.plannedDecisionDate : undefined) ?? null;
+  const plannedDecisionDate = detail.draft?.plannedDecisionDate ?? null;
 
   // ---- Load reviews once committed ----
   const loadReviews = useCallback(async () => {
@@ -132,11 +132,11 @@ function DecisionDetailContent() {
     toast.success('Saved');
   };
   const handleContextSave = async (next: string) => {
-    await detail.patchDraft({ contextSummary: next === '' ? null : next });
+    await detail.patchDraft({ contextSummary: next });
     clearFieldError('contextSummary');
   };
   const handleReasoningSave = async (next: string) => {
-    await detail.patchDraft({ reasoning: next === '' ? null : next });
+    await detail.patchDraft({ reasoning: next });
     clearFieldError('reasoning');
   };
   const handleRiskChange = async (next: DecisionRiskLevel | null) => {

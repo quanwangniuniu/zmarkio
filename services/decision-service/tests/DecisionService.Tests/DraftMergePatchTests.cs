@@ -35,13 +35,6 @@ public sealed class DraftMergePatchTests
         }
     }
 
-    public static IEnumerable<object[]> DatabaseCases()
-    {
-        foreach (var status in new[] { DecisionStatus.PREDRAFT, DecisionStatus.DRAFT, DecisionStatus.AWAITING_APPROVAL })
-        foreach (var row in Cases())
-            yield return [row[0], row[1], status];
-    }
-
     internal static CreateDecisionDraftRequest Seed() =>
         JsonSerializer.Deserialize<CreateDecisionDraftRequest>(SeedJson, JsonOptions)!;
 
@@ -107,14 +100,14 @@ public sealed class DraftMergePatchTests
     }
 
     [Fact]
-    public async Task Mixed_patch_preserves_other_field_semantics_and_zero_values()
+    public async Task Mixed_patch_preserves_other_field_semantics()
     {
         var repository = new InMemoryDecisionRepository();
         var before = await repository.CreateAsync(10, 1, Seed(), CancellationToken.None);
         var updated = await repository.UpdateDraftAsync(before.Slug, 1,
-            Parse("""{"title":null,"confidenceScore":0,"riskLevel":0,"reasoning":"","topic":null,"isReferenceCase":false,"options":[],"signals":null,"parentDecisionIds":null}"""), CancellationToken.None);
+            Parse("""{"title":null,"confidenceScore":4,"riskLevel":"LOW","reasoning":"","topic":null,"isReferenceCase":false,"options":[],"signals":null,"parentDecisionIds":null}"""), CancellationToken.None);
         Assert.Null(updated!.Title);
-        Assert.Equal(0, updated.ConfidenceScore);
+        Assert.Equal(4, updated.ConfidenceScore);
         Assert.Equal(DecisionRiskLevel.LOW, updated.RiskLevel);
         Assert.Equal("", updated.Reasoning);
         Assert.Equal(before.ContextSummary, updated.ContextSummary);

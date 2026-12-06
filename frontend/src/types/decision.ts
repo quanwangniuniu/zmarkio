@@ -101,7 +101,6 @@ export interface DecisionSignalDraft {
 
 export interface DecisionDraftResponse {
   id?: number;
-  status?: DecisionStatus;
   slug?: string | null;
   title?: string | null;
   topic?: string | null;

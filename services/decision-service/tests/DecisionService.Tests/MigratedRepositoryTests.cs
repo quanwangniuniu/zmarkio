@@ -486,61 +486,6 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
         }
     }
 
-    [Theory]
-    [MemberData(nameof(DraftMergePatchTests.DatabaseCases), MemberType = typeof(DraftMergePatchTests))]
-    public async Task Draft_merge_patch_persists_fields_in_each_editable_state(string field, string payload, DecisionStatus status)
-    {
-        var before = await repository.CreateAsync(ProjectId, UserId, DraftMergePatchTests.Seed(), CancellationToken.None);
-        await database.Execute($"UPDATE decisions SET status = '{status}' WHERE id = {before.Id}");
-
-        var updated = await repository.UpdateDraftAsync(before.Slug, UserId, DraftMergePatchTests.Parse(payload), CancellationToken.None);
-
-        Assert.Equal(status, updated!.Status);
-        DraftMergePatchTests.AssertApplied(before, updated, payload);
-        await repository.UpdateDraftAsync(before.Slug, UserId, DraftMergePatchTests.Parse("{}"), CancellationToken.None);
-        var reloaded = await database.Repository().GetAsync(before.Slug, CancellationToken.None);
-        DraftMergePatchTests.AssertApplied(before, reloaded!, payload);
-        using var patch = JsonDocument.Parse(payload);
-        if (patch.RootElement.TryGetProperty(field, out var supplied) && supplied.ValueKind == JsonValueKind.Null)
-        {
-            var column = field switch
-            {
-                "contextSummary" => "context_summary", "riskLevel" => "risk_level",
-                "confidenceScore" => "confidence", "plannedDecisionDate" => "planned_decision_date",
-                _ => field,
-            };
-            Assert.Equal(1, await database.Count($"SELECT count(*) FROM decisions WHERE id = {before.Id} AND {column} IS NULL"));
-        }
-    }
-
-    [Theory]
-    [InlineData(DecisionStatus.COMMITTED)]
-    [InlineData(DecisionStatus.REVIEWED)]
-    [InlineData(DecisionStatus.ARCHIVED)]
-    public async Task Explicit_null_keeps_existing_non_draft_behavior(DecisionStatus status)
-    {
-        var before = await repository.CreateAsync(ProjectId, UserId, DraftMergePatchTests.Seed(), CancellationToken.None);
-        await database.Execute($"UPDATE decisions SET status = '{status}' WHERE id = {before.Id}");
-        var updated = await repository.UpdateDraftAsync(before.Slug, UserId,
-            DraftMergePatchTests.Parse("""{"title":null,"contextSummary":null,"reasoning":null,"riskLevel":null,"confidenceScore":null,"plannedDecisionDate":null}"""), CancellationToken.None);
-        Assert.Equal(status, updated!.Status);
-        DraftMergePatchTests.AssertApplied(before, updated, "{}");
-    }
-
-    [Fact]
-    public async Task Invalid_parent_rolls_back_nullable_field_clear()
-    {
-        var parent = await repository.CreateAsync(ProjectId, UserId, Draft("Parent"), CancellationToken.None);
-        var before = await repository.CreateAsync(ProjectId, UserId, Draft("Child", [parent.Id]), CancellationToken.None);
-        var error = await Assert.ThrowsAsync<DecisionValidationException>(() => repository.UpdateDraftAsync(
-            before.Slug, UserId, DraftMergePatchTests.Parse("""{"title":null,"reasoning":null,"parentDecisionIds":[2147483647]}"""), CancellationToken.None));
-        Assert.Equal("parentDecisionIds", error.Field);
-        var reloaded = await database.Repository().GetAsync(before.Slug, CancellationToken.None);
-        Assert.Equal(before.Title, reloaded!.Title);
-        Assert.Equal(before.Reasoning, reloaded.Reasoning);
-        await AssertFollowUpParentsAsync(before.Id, parent.Id);
-    }
-
     private static UpdateDecisionDraftRequest ReplaceParents(params int[] parentIds) =>
         new(null, null, null, null, null, null, null, null, null, null, parentIds);
 

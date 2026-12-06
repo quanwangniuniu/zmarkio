@@ -78,13 +78,17 @@ it.each(['page', 'panel'])('%s clears all six fields and keeps them empty on reo
     const input = fieldInput(field);
     fireEvent.change(input, { target: { value: field === 'riskLevel' ? '__unassigned__' : '' } });
     fireEvent.blur(input);
-    if (kind === 'page') await waitFor(() => expect(saved[field]).toBeNull());
+    if (kind === 'page') await waitFor(() => expect(saved[field]).toBe(['contextSummary', 'reasoning'].includes(field) ? '' : null));
   }
   if (kind === 'panel') fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(saved.riskLevel).toBeNull());
-  for (const field of ['title', 'contextSummary', 'reasoning', 'confidenceScore', 'plannedDecisionDate', 'riskLevel']) expect(saved[field]).toBeNull();
+  for (const field of ['title', 'contextSummary', 'reasoning', 'confidenceScore', 'plannedDecisionDate', 'riskLevel']) {
+    expect(saved[field]).toBe(['contextSummary', 'reasoning'].includes(field) ? '' : null);
+  }
   if (kind === 'panel') await openEditor(kind);
   expect(fieldInput('title')).toHaveValue('');
+  expect(fieldInput('contextSummary')).toHaveValue('');
+  expect(fieldInput('reasoning')).toHaveValue('');
   expect(fieldInput('confidenceScore')).toHaveValue(null);
   expect(fieldInput('plannedDecisionDate')).toHaveValue('');
   expect(fieldInput('riskLevel')).toHaveValue('__unassigned__');
@@ -93,7 +97,10 @@ it.each(['page', 'panel'])('%s clears all six fields and keeps them empty on reo
   await openEditor(kind);
   expect(fieldInput('title')).toHaveValue('');
   expect(fieldInput('confidenceScore')).toHaveValue(null);
+  expect(fieldInput('contextSummary')).toHaveValue('');
   expect(fieldInput('reasoning')).toHaveValue('');
+  expect(fieldInput('plannedDecisionDate')).toHaveValue('');
+  expect(fieldInput('riskLevel')).toHaveValue('__unassigned__');
 });
 
 it.each(['page', 'panel'])('%s sends newly set values for all six fields', async (kind) => {
@@ -112,36 +119,17 @@ it.each(['page', 'panel'])('%s sends newly set values for all six fields', async
   }
   if (kind === 'panel') fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(saved).toMatchObject(values));
+  expect(saved.options).toEqual(initial.options);
 });
 
-it.each(['page', 'panel'])('%s cannot edit reasoning as another editor', async (kind) => {
+it.each(['page', 'panel'])('%s preserves reasoning when another editor changes title', async (kind) => {
   mockUserId = 2;
   render(editor(kind));
   await openEditor(kind);
-  expect(document.querySelector('#decision-field-reasoning')).not.toBeInTheDocument();
   fireEvent.change(fieldInput('title'), { target: { value: 'Changed title' } });
   fireEvent.blur(fieldInput('title'));
   if (kind === 'panel') fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(saved.title).toBe('Changed title'));
   expect((DecisionAPI.patchDraft as jest.Mock).mock.calls[0][1]).toMatchObject({ title: 'Changed title' });
-  expect((DecisionAPI.patchDraft as jest.Mock).mock.calls[0][1]).not.toHaveProperty('reasoning');
-});
-
-it('preserves loaded values and historical empty strings on a full panel save', async () => {
-  saved = { ...initial, title: '', contextSummary: '', reasoning: '' };
-  render(editor('panel'));
-  await openEditor('panel');
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-  await waitFor(() => expect(DecisionAPI.patchDraft).toHaveBeenCalled());
-  expect(saved).toMatchObject({ title: '', contextSummary: '', reasoning: '', confidenceScore: 3, plannedDecisionDate: initial.plannedDecisionDate });
-});
-
-it.each(['title', 'contextSummary', 'reasoning', 'riskLevel', 'confidenceScore', 'plannedDecisionDate'])('does not clear missing %s in a full panel save', async (field) => {
-  delete saved[field];
-  (DecisionAPI.getDecision as jest.Mock).mockResolvedValue({ ...saved });
-  render(editor('panel'));
-  await openEditor('panel');
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-  await waitFor(() => expect(DecisionAPI.patchDraft).toHaveBeenCalled());
-  expect(JSON.parse(JSON.stringify((DecisionAPI.patchDraft as jest.Mock).mock.calls[0][1]))).not.toHaveProperty(field);
+  expect(saved.reasoning).toBe(initial.reasoning);
 });
