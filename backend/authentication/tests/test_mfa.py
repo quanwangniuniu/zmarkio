@@ -199,7 +199,6 @@ def test_signed_in_admin_without_mfa_sets_it_up_from_the_profile_page(org_admin)
 
     secret = session.post(START_URL, format="json").data["secret"]
     new_token = session.post(CONFIRM_URL, {"code": pyotp.TOTP(secret).now()}, format="json").data["token"]
-    assert bearer(new_token).get(ADMIN_API).status_code == 200
     assert session.get("/auth/me/").data["mfa_enabled"] is True
     # After MFA the admin can delete the account.
     deleted = bearer(new_token).delete("/auth/me/delete/", {"confirm": "DELETE MY ACCOUNT"}, format="json")

@@ -8,6 +8,7 @@ import { authAPI } from '@/lib/api';
 import { useDispatch } from 'react-redux';
 import type { AppDispatch } from '@/store';
 import { completeLogin } from '@/store/modules/auth';
+import { downloadBlob } from '@/lib/downloadBlob';
 import { LoginResponse, MfaEnrollConfirmResponse } from '@/types/auth';
 
 type MfaStepProps = {
@@ -96,12 +97,7 @@ export default function MfaStep({ enroll, mfaToken, onDone, onExpired }: MfaStep
   const downloadCodes = () => {
     if (!enrolled) return;
     const text = `MediaJira recovery codes\nEach code can be used once.\n\n${enrolled.recovery_codes.join('\n')}\n`;
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = RECOVERY_CODES_FILENAME;
-    link.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(new Blob([text], { type: 'text/plain' }), RECOVERY_CODES_FILENAME);
   };
 
   if (enrolled) {

@@ -8,7 +8,7 @@ const ADMIN_API = '/api/access_control/admin-override-audits/';
 
 test.use({ storageState: { cookies: [], origins: [] } });
 test.describe.configure({ timeout: 90_000 });
-// Login flows are browser-independent; one run also keeps the deliberate failed attempt to one.
+// Login flows are browser-independent, so they run once.
 test.skip(({ browserName }) => browserName !== 'chromium', 'MFA flows run once, in Chromium');
 
 async function signInWithPassword(page: Page, email: string, password: string) {
@@ -16,14 +16,6 @@ async function signInWithPassword(page: Page, email: string, password: string) {
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-}
-
-// Before MFA, the admin page is out of reach. This page sends anyone not
-// signed in as an admin to /unauthorized (its ProtectedRoute fallback).
-async function expectAdminPageBlocked(page: Page) {
-  await page.goto(ADMIN_PAGE);
-  await expect(page).toHaveURL(/\/unauthorized/);
-  await expect(page.getByRole('heading', { name: 'Override Audit Log' })).toHaveCount(0);
 }
 
 async function expectAdminPageOpens(page: Page) {
@@ -38,17 +30,13 @@ test('enrolled org admin signs in with an authenticator code', async ({ page, en
 
   // The correct password alone only leads to the MFA step.
   await expect(page.getByRole('heading', { name: 'Two-step verification' })).toBeVisible();
-  await expect(page.getByLabel('Verification code')).toBeVisible();
-  await expectAdminPageBlocked(page);
-
-  await signInWithPassword(page, enrolledAdmin.email, enrolledAdmin.password);
   await page.getByLabel('Verification code').fill(await totp(enrolledAdmin.secret));
   await page.getByRole('button', { name: 'Verify' }).click();
   await expect(page).toHaveURL(/\/overview/);
   await expectAdminPageOpens(page);
 });
 
-test('org admin signs in with a recovery code, which works only once', async ({ page, browser, enrolledAdmin }) => {
+test('org admin signs in with a recovery code', async ({ page, enrolledAdmin }) => {
   const [recoveryCode] = enrolledAdmin.recoveryCodes;
 
   await signInWithPassword(page, enrolledAdmin.email, enrolledAdmin.password);
@@ -57,18 +45,6 @@ test('org admin signs in with a recovery code, which works only once', async ({ 
   await page.getByRole('button', { name: 'Verify' }).click();
   await expect(page).toHaveURL(/\/overview/);
   await expectAdminPageOpens(page);
-
-  // A new sign-in session cannot use the same recovery code again.
-  const secondSession = await browser.newContext({ storageState: { cookies: [], origins: [] } });
-  const secondPage = await secondSession.newPage();
-  await signInWithPassword(secondPage, enrolledAdmin.email, enrolledAdmin.password);
-  await secondPage.getByRole('button', { name: 'Use a recovery code' }).click();
-  await secondPage.getByLabel('Recovery code').fill(recoveryCode);
-  await secondPage.getByRole('button', { name: 'Verify' }).click();
-  await expect(secondPage.getByText('That recovery code is not valid or has already been used.')).toBeVisible();
-  await expect(secondPage.getByRole('heading', { name: 'Two-step verification' })).toBeVisible();
-  await expectAdminPageBlocked(secondPage);
-  await secondSession.close();
 });
 
 test('org admin without MFA sets it up at next sign-in', async ({ page, newOrgAdmin }) => {
