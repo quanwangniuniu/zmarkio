@@ -42,7 +42,7 @@ test('enrolled org admin signs in with an authenticator code', async ({ page, en
   await expectAdminPageBlocked(page);
 
   await signInWithPassword(page, enrolledAdmin.email, enrolledAdmin.password);
-  await page.getByLabel('Verification code').fill(totp(enrolledAdmin.secret));
+  await page.getByLabel('Verification code').fill(await totp(enrolledAdmin.secret));
   await page.getByRole('button', { name: 'Verify' }).click();
   await expect(page).toHaveURL(/\/overview/);
   await expectAdminPageOpens(page);
@@ -80,7 +80,7 @@ test('org admin without MFA sets it up at next sign-in', async ({ page, newOrgAd
   await expect(page.getByRole('heading', { name: 'Set up two-step verification' })).toBeVisible();
 
   newOrgAdmin.secret = (await page.getByTestId('mfa-secret').textContent())!.trim();
-  await page.getByLabel('Verification code').fill(totp(newOrgAdmin.secret));
+  await page.getByLabel('Verification code').fill(await totp(newOrgAdmin.secret));
   await page.getByRole('button', { name: 'Verify and turn on' }).click();
 
   await expect(page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem')).toHaveCount(10);

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import re
 import secrets
 
@@ -9,6 +10,7 @@ from django.contrib.auth import get_user_model
 from django.core import signing
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
 
@@ -58,11 +60,26 @@ def generate_secret() -> str:
     return pyotp.random_base32()
 
 
-def verify_totp(secret: str, code) -> bool:
+def matching_totp_step(secret: str, code) -> int | None:
+    """The 30-second step the code belongs to, within the drift window, or None."""
     code = str(code)
     if not TOTP_CODE_RE.fullmatch(code):
+        return None
+    totp = pyotp.TOTP(secret)
+    now_step = totp.timecode(timezone.now())
+    for step in range(now_step - TOTP_VALID_WINDOW, now_step + TOTP_VALID_WINDOW + 1):
+        if hmac.compare_digest(totp.generate_otp(step), code):
+            return step
+    return None
+
+
+def use_totp(device, code) -> bool:
+    """Accept each step's code once per device, in one conditional UPDATE so concurrent requests cannot both pass."""
+    step = matching_totp_step(device.get_secret(), code)
+    if step is None:
         return False
-    return pyotp.TOTP(secret).verify(code, valid_window=TOTP_VALID_WINDOW)
+    unused = Q(last_used_totp_step__isnull=True) | Q(last_used_totp_step__lt=step)
+    return MfaDevice.objects.filter(unused, pk=device.pk).update(last_used_totp_step=step) == 1
 
 
 def _normalize_recovery_code(code) -> str:

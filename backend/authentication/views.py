@@ -36,7 +36,7 @@ from .services import (
     read_mfa_token,
     set_mfa_cookie,
     spend_mfa_token,
-    verify_totp,
+    use_totp,
     refresh_organization_access_token,
 )
 from .throttles import LoginIPThrottle, LoginUsernameThrottle
@@ -1511,7 +1511,7 @@ class MfaEnrollConfirmView(APIView):
                 )
             if device.is_confirmed:
                 return _already_enrolled_response()
-            if not verify_totp(device.get_secret(), serializer.validated_data['code']):
+            if not use_totp(device, serializer.validated_data['code']):
                 return Response(
                     {'error': 'Invalid verification code.', 'errorCode': 'MFA_INVALID_CODE'},
                     status=status.HTTP_400_BAD_REQUEST,
@@ -1562,7 +1562,7 @@ class MfaVerifyView(APIView):
 
         with transaction.atomic():
             if data.get('code'):
-                verified = verify_totp(device.get_secret(), data['code'])
+                verified = use_totp(device, data['code'])
             else:
                 verified = consume_recovery_code(user, data['recovery_code'])
             # Spend the token only after a correct code; a replay rolls back the recovery code.

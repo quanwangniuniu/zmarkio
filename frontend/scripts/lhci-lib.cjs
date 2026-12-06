@@ -165,9 +165,9 @@ async function completeMfa(baseUrl, email, { mfa_token, mfa_enrollment_required 
   if (mfa_enrollment_required) {
     const { secret } = await postMfa(`${baseUrl}/auth/mfa/enroll/start/`, { mfa_token });
     process.env.LHCI_MFA_SECRET = secret;
-    return (await postMfa(`${baseUrl}/auth/mfa/enroll/confirm/`, { mfa_token, code: totp(secret) })).token;
+    return (await postMfa(`${baseUrl}/auth/mfa/enroll/confirm/`, { mfa_token, code: await totp(secret) })).token;
   }
-  return (await postMfa(`${baseUrl}/auth/mfa/verify/`, { mfa_token, code: totp(requireMfaSecret(email)) })).token;
+  return (await postMfa(`${baseUrl}/auth/mfa/verify/`, { mfa_token, code: await totp(requireMfaSecret(email)) })).token;
 }
 
 /** @param {string} email */

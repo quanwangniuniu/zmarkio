@@ -128,14 +128,18 @@ def test_admin_first_login_sets_up_mfa_and_signs_in(org_admin):
     assert (wrong.status_code, wrong.data["errorCode"]) == (400, "MFA_INVALID_CODE")
     assert not RecoveryCode.objects.filter(user=org_admin).exists()
 
-    confirmed = post(CONFIRM_URL, {"mfa_token": mfa_token, "code": pyotp.TOTP(secret).now()})
+    setup_code = pyotp.TOTP(secret).now()
+    confirmed = post(CONFIRM_URL, {"mfa_token": mfa_token, "code": setup_code})
     assert confirmed.status_code == 200
     assert len(confirmed.data["recovery_codes"]) == services.RECOVERY_CODE_COUNT
     session = bearer(confirmed.data["token"])
     assert session.get(ADMIN_API).status_code == 200
     assert session.post(START_URL, format="json").status_code == 409
     assert session.post(CONFIRM_URL, {"code": pyotp.TOTP(secret).now()}, format="json").status_code == 409
-    assert login(org_admin).data["mfa_enrollment_required"] is False
+    challenge = login(org_admin).data
+    assert challenge["mfa_enrollment_required"] is False
+    # Setup used up that code's step, so it cannot also sign in.
+    assert post(VERIFY_URL, {"mfa_token": challenge["mfa_token"], "code": setup_code}).status_code == 400
 
 
 def test_admin_signs_in_with_a_code_and_a_password_change_ends_every_session(enrolled_admin):
@@ -148,7 +152,8 @@ def test_admin_signs_in_with_a_code_and_a_password_change_ends_every_session(enr
     pending_mfa_token = login(user).data["mfa_token"]
     wrong = post(VERIFY_URL, {"mfa_token": challenge["mfa_token"], "code": wrong_code(secret)})
     signed_in = post(VERIFY_URL, {"mfa_token": challenge["mfa_token"], "code": pyotp.TOTP(secret).now()})
-    replayed = post(VERIFY_URL, {"mfa_token": challenge["mfa_token"], "code": pyotp.TOTP(secret).now()})
+    next_step_code = pyotp.TOTP(secret).at(timezone.now() + timedelta(seconds=30))
+    replayed = post(VERIFY_URL, {"mfa_token": challenge["mfa_token"], "code": next_step_code})
     assert (wrong.status_code, signed_in.status_code, replayed.status_code) == (400, 200, 401)
     session = bearer(signed_in.data["token"])
     assert session.get(ADMIN_API).status_code == 200
@@ -298,14 +303,14 @@ def test_only_well_formed_codes_are_accepted(org_admin, member):
     secret = services.generate_secret()
     totp = pyotp.TOTP(secret)
     valid = totp.at(NOW_TS)
-    assert all(services.verify_totp(secret, totp.at(NOW_TS + offset)) for offset in (-30, 0, 30))
+    assert all(services.matching_totp_step(secret, totp.at(NOW_TS + offset)) for offset in (-30, 0, 30))
     rejected = [
         totp.at(NOW_TS - 60),
         totp.at(NOW_TS + 60),
         valid[:3] + " " + valid[3:],
         valid.translate(str.maketrans("0123456789", "０１２３４５６７８９")),
     ]
-    assert not any(services.verify_totp(secret, code) for code in rejected)
+    assert not any(services.matching_totp_step(secret, code) for code in rejected)
 
     code = services.generate_recovery_codes(org_admin)[0]
     assert len(code.replace("-", "")) == 20
@@ -315,6 +320,18 @@ def test_only_well_formed_codes_are_accepted(org_admin, member):
     # Codes issued in the older 10-character format still work once.
     RecoveryCode.objects.create(user=org_admin, code_hash=services.hash_recovery_code("abcde-12345"))
     assert services.consume_recovery_code(org_admin, "ABCDE-12345") is True
+
+
+@freeze_time(NOW)
+def test_each_totp_step_signs_in_once(enrolled_admin):
+    user, secret, _ = enrolled_admin
+    totp = pyotp.TOTP(secret)
+
+    def sign_in(code):
+        return post(VERIFY_URL, {"mfa_token": login(user).data["mfa_token"], "code": code}).status_code
+
+    # Two sign-in challenges, same step: only the first succeeds; the next step's code still works.
+    assert [sign_in(totp.at(NOW_TS)), sign_in(totp.at(NOW_TS)), sign_in(totp.at(NOW_TS + 30))] == [200, 400, 200]
 
 
 def test_secret_and_recovery_codes_are_not_stored_in_plain_form(enrolled_admin):

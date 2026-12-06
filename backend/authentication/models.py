@@ -56,6 +56,8 @@ class MfaDevice(models.Model):
     )
     encrypted_secret = models.TextField()
     confirmed_at = models.DateTimeField(null=True, blank=True)
+    # The last 30-second TOTP step that signed in; each step's code works once.
+    last_used_totp_step = models.BigIntegerField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

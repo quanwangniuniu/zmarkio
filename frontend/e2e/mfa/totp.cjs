@@ -5,6 +5,7 @@ const { createHmac } = require('crypto');
 // the backend (RFC 6238: HMAC-SHA1, 30-second steps, 6 digits).
 
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const STEP_MS = 30_000;
 
 /** @param {string} secret */
 function base32Decode(secret) {
@@ -26,13 +27,12 @@ function base32Decode(secret) {
 
 /**
  * @param {string} secret
- * @param {number} [timeMs]
- * @param {number} [digits]
+ * @param {number} step
  * @returns {string}
  */
-function totp(secret, timeMs = Date.now(), digits = 6) {
+function codeAt(secret, step) {
   const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(timeMs / 1000 / 30)));
+  counter.writeBigUInt64BE(BigInt(step));
   const hmac = createHmac('sha1', base32Decode(secret)).update(counter).digest();
   const offset = hmac[hmac.length - 1] & 0x0f;
   const binary =
@@ -40,7 +40,24 @@ function totp(secret, timeMs = Date.now(), digits = 6) {
     (hmac[offset + 1] << 16) |
     (hmac[offset + 2] << 8) |
     hmac[offset + 3];
-  return String(binary % 10 ** digits).padStart(digits, '0');
+  return String(binary % 1_000_000).padStart(6, '0');
+}
+
+/**
+ * A code for a step this process (or the one that started it) has not used yet. The backend
+ * accepts each step once per device and allows one step of drift, so a second sign-in in the
+ * same step uses the next step's code and only a third one waits.
+ * @param {string} secret
+ * @returns {Promise<string>}
+ */
+async function totp(secret) {
+  const used = Number(process.env.E2E_TOTP_LAST_STEP ?? -1);
+  const step = Math.max(Math.floor(Date.now() / STEP_MS), used + 1);
+  // Kept in the environment so the Lighthouse child process continues from the parent's step.
+  process.env.E2E_TOTP_LAST_STEP = String(step);
+  const waitMs = (step - 1) * STEP_MS - Date.now();
+  if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs + 1000));
+  return codeAt(secret, step);
 }
 
 module.exports = { totp };

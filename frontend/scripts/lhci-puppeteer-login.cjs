@@ -100,7 +100,7 @@ module.exports = async function lhciPuppeteerLogin(browser, _context) {
       page.waitForFunction(hasAuthToken, { timeout: 90_000 }).then(() => null, () => null),
     ]);
     if (codeInput) {
-      await page.type('input[name="code"]', totp(requireMfaSecret(creds.email)), { delay: 5 });
+      await page.type('input[name="code"]', await totp(requireMfaSecret(creds.email)), { delay: 5 });
       await page.click('form button[type="submit"]');
     }
 

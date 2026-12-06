@@ -25,7 +25,7 @@ export async function enrollMfaAfterLogin(
   expect(started.status(), 'Start MFA setup').toBe(200);
   const { secret } = await started.json();
   const confirmed = await request.post('/auth/mfa/enroll/confirm/', {
-    data: { mfa_token: challenge.mfa_token, code: totp(secret) },
+    data: { mfa_token: challenge.mfa_token, code: await totp(secret) },
   });
   expect(confirmed.status(), 'Confirm MFA setup').toBe(200);
   return { ...(await confirmed.json()), secret };
@@ -39,7 +39,7 @@ export async function verifyMfaAfterLogin(
   origin = '',
 ): Promise<MfaSignIn> {
   const verified = await request.post(`${origin}/auth/mfa/verify/`, {
-    data: { mfa_token: challenge.mfa_token, code: totp(secret) },
+    data: { mfa_token: challenge.mfa_token, code: await totp(secret) },
   });
   expect(verified.status(), 'Verify the MFA code').toBe(200);
   return verified.json();
