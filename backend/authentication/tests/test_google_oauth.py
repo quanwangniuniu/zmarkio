@@ -231,6 +231,8 @@ class GoogleOAuthCallbackViewTest(TestCase):
         response = self.client.get(self._callback_url(state=self._signed_state()))
 
         self.assertEqual(response.status_code, 302)
+        # A frontend page: behind Nginx, /auth/ paths go to the backend.
+        self.assertEqual(urlparse(response.url).path, '/google/callback')
         # No token in the redirect URL; the mfa_token travels in an HttpOnly cookie.
         self.assertEqual(parse_qs(urlparse(response.url).query), {'mfa': ['required'], 'setup': ['1']})
         cookie = response.cookies[services.MFA_TOKEN_COOKIE]

@@ -869,7 +869,7 @@ class GoogleOAuthCallbackView(APIView):
                     if is_org_admin(user):
                         setup = '1' if get_confirmed_device(user) is None else '0'
                         response = redirect(
-                            f"{settings.FRONTEND_URL}/auth/google/callback?mfa=required&setup={setup}"
+                            f"{settings.FRONTEND_URL}/google/callback?mfa=required&setup={setup}"
                         )
                         set_mfa_cookie(response, create_mfa_token(user, 'enroll' if setup == '1' else 'verify'))
                         return response
