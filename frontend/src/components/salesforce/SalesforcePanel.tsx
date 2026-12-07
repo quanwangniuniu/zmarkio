@@ -73,7 +73,7 @@ export default function SalesforcePanel() {
   const [records, setRecords] = useState<SalesforceRecordPage | null>(null);
   const [busy, setBusy] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [draft, setDraft] = useState<OpportunityUpdate>({});
+  const [draft, setDraft] = useState<Record<keyof OpportunityUpdate, string>>({ Name: '', StageName: '', Amount: '', CloseDate: '' });
 
   const loadStatus = useCallback(async () => {
     try {
@@ -149,18 +149,24 @@ export default function SalesforcePanel() {
     setDraft({
       Name: String(record.data.Name ?? ''),
       StageName: String(record.data.StageName ?? ''),
-      Amount: record.data.Amount == null ? null : Number(record.data.Amount),
+      Amount: String(record.data.Amount ?? ''),
       CloseDate: String(record.data.CloseDate ?? ''),
     });
   };
 
-  const handleSave = (id: number) =>
-    run(async () => {
-      await salesforceApi.updateOpportunity(id, draft);
+  const handleSave = (id: number) => {
+    const amount = draft.Amount === '' ? null : Number(draft.Amount);
+    if (amount !== null && !Number.isFinite(amount)) {
+      toast.error('Amount is not a valid number.');
+      return;
+    }
+    return run(async () => {
+      await salesforceApi.updateOpportunity(id, { ...draft, Amount: amount });
       setEditingId(null);
       await loadRecords();
       toast.success('Opportunity updated in Salesforce.');
     }, 'Failed to update the opportunity.');
+  };
 
   if (!status) {
     return (
@@ -253,16 +259,8 @@ export default function SalesforcePanel() {
                           <Input
                             aria-label={column.label}
                             type={column.field === 'Amount' ? 'number' : column.field === 'CloseDate' ? 'date' : 'text'}
-                            value={String(draft[column.field as keyof OpportunityUpdate] ?? '')}
-                            onChange={(e) =>
-                              setDraft({
-                                ...draft,
-                                [column.field]:
-                                  column.field === 'Amount'
-                                    ? e.target.value === '' ? null : Number(e.target.value)
-                                    : e.target.value,
-                              })
-                            }
+                            value={draft[column.field as keyof OpportunityUpdate]}
+                            onChange={(e) => setDraft({ ...draft, [column.field]: e.target.value })}
                           />
                         ) : (
                           String(record.data[column.field] ?? '')
