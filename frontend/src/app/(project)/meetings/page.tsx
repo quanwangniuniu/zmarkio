@@ -20,13 +20,21 @@ import MeetingsHeader from '@/components/meetings/MeetingsHeader';
 import MeetingsFilterBar from '@/components/meetings/MeetingsFilterBar';
 import MeetingsHubColumns from '@/components/meetings/MeetingsHubColumns';
 import CreateMeetingDialog from '@/components/meetings/CreateMeetingDialog';
-import { useMeetingTypes } from '@/store/modules/orgCustomization';
-import { isSystemMeetingType, meetingTypeChoices } from '@/utils/meetings/meetingTypeChoices';
+import { useSelector } from 'react-redux';
+import type { RootState } from '@/store';
+import { selectMeetingTypeChoices } from '@/store/modules/orgCustomization';
 import {
   EMPTY_ADVANCED_FILTER,
   advancedFilterToParams,
   type AdvancedFilterState,
 } from '@/components/meetings/AdvancedFilterDialog';
+
+const DEFAULT_TYPE_FALLBACKS = [
+  'Planning',
+  'Client Meeting',
+  'Stand-up',
+  'Review & Retrospective',
+];
 
 function dedupeByKey<T>(rows: T[], key: (row: T) => string): T[] {
   const seen = new Set<string>();
@@ -122,15 +130,18 @@ export default function MeetingsV2Page() {
     );
   }, [rows]);
 
-  // Built-in types follow the project's config; custom types already used stay available.
-  const meetingTypes = useMeetingTypes(projectId);
-  const typeChoices = useMemo(() => meetingTypeChoices(meetingTypes), [meetingTypes]);
+  const typeChoices = useSelector((state: RootState) => selectMeetingTypeChoices(state, projectId ?? undefined));
   const typeSuggestions = useMemo(() => {
-    const customLabels = typeOptions
-      .filter((t) => !isSystemMeetingType(t.slug))
-      .map((t) => t.label)
-      .sort((a, b) => a.localeCompare(b));
-    return [...new Set([...typeChoices.map((c) => c.label), ...customLabels])];
+    const labels = typeOptions.map((t) => t.label);
+    const merged = [...new Set([...labels, ...DEFAULT_TYPE_FALLBACKS])];
+    // The project's config hides disabled default types and applies renamed labels.
+    return merged
+      .sort((a, b) => a.localeCompare(b))
+      .flatMap((label) => {
+        if (!DEFAULT_TYPE_FALLBACKS.includes(label)) return [label];
+        const choice = typeChoices.find((c) => c.value === label);
+        return choice ? [choice.label] : [];
+      });
   }, [typeChoices, typeOptions]);
 
   const tagOptions = useMemo(() => {
@@ -221,7 +232,6 @@ export default function MeetingsV2Page() {
             onOpenChange={setCreateOpen}
             projectId={projectId}
             typeSuggestions={typeSuggestions}
-            typeChoices={typeChoices}
             onCreated={() => {
               handleCreated();
               toast.dismiss();

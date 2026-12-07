@@ -50,7 +50,6 @@ class MeetingTypeDefinition(models.Model):
         ("client-meeting", "Client Meeting"),
         ("stand-up", "Stand-up"),
         ("review-retrospective", "Review & Retrospective"),
-        ("deployment-sync", "Deployment Sync"),
     ]
 
     project = models.ForeignKey(

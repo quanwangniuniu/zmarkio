@@ -42,11 +42,10 @@ import { replaceAgendaAndLayoutFromNested } from '@/lib/meetings/replaceMeetingA
 import { MeetingLifecyclePanel } from '@/components/meetings/MeetingLifecyclePanel';
 import { hasVisibleText, sanitizeDocumentPreviewHtml } from '@/lib/meetings/documentPreview';
 
-import { useDispatch } from 'react-redux';
-import type { AppDispatch } from '@/store';
-import { patchMeeting } from '@/store/modules/meetings/requests';
-import { useMeetingTypes } from '@/store/modules/orgCustomization';
-import { meetingTypeChoices } from '@/utils/meetings/meetingTypeChoices';
+import { useDispatch, useSelector } from 'react-redux';
+import type { AppDispatch, RootState } from '@/store';
+import { patchMeeting } from '@/store/modules/meetings';
+import { selectMeetingTypeChoices } from '@/store/modules/orgCustomization';
 import { Id } from '@/types/common';
 import type { Meeting, MeetingDocument, MeetingPartialUpdateRequest, ParticipantLink, MeetingStatus } from '@/types/meeting';
 function PanelSection({
@@ -183,9 +182,11 @@ export function MeetingSummaryPanel({
 
   // Built-in types follow the project's config; the meeting's current type is always kept.
   const dispatch = useDispatch<AppDispatch>();
-  const meetingTypes = useMeetingTypes(projectId);
+  const meetingTypeChoices = useSelector((state: RootState) =>
+    selectMeetingTypeChoices(state, projectId, meeting?.meeting_type_slug),
+  );
   const templateSelectOptions = useMemo(() => {
-    const system = meetingTypeChoices(meetingTypes, meeting?.meeting_type_slug).flatMap((choice) => {
+    const system = meetingTypeChoices.flatMap((choice) => {
       const option = unifiedTemplateOptions.find((o) => o.is_system && o.value === choice.value);
       return option ? [{ ...option, label: choice.label }] : [];
     });
@@ -199,7 +200,7 @@ export function MeetingSummaryPanel({
       });
     }
     return opts;
-  }, [unifiedTemplateOptions, meetingTypes, meetingTypeDraft, meeting?.meeting_type, meeting?.meeting_type_slug]);
+  }, [unifiedTemplateOptions, meetingTypeChoices, meetingTypeDraft, meeting?.meeting_type]);
 
   const saveMeta = async () => {
     if (!meeting || savingMeta) return;
@@ -240,13 +241,13 @@ export function MeetingSummaryPanel({
         patchPayload.layout_config = layoutSynced;
       }
 
-      const updated = await dispatch(patchMeeting([projectId, meetingId, patchPayload])).unwrap();
+      const updated = await dispatch(patchMeeting({ projectId, meetingId, payload: patchPayload })).unwrap();
       setMeeting(updated);
       onMeetingUpdated?.(updated);
       toast.success(typeChanged ? 'Meeting saved with new template layout' : 'Meeting saved');
     } catch (e: unknown) {
       console.error(e);
-      toast.error(formatMeetingsApiError(e, 'Failed to save meeting'));
+      toast.error(typeof e === 'string' ? e : formatMeetingsApiError(e, 'Failed to save meeting'));
     } finally {
       setSavingMeta(false);
     }
@@ -309,9 +310,9 @@ export function MeetingSummaryPanel({
         zoom_uuid: zoomMeeting.uuid,
       });
       setExtRefDraft(zoomMeeting.join_url);
-      const updated = await MeetingsAPI.patchMeeting(projectId, meetingId, {
-        external_reference: zoomMeeting.join_url,
-      });
+      const updated = await dispatch(
+        patchMeeting({ projectId, meetingId, payload: { external_reference: zoomMeeting.join_url } }),
+      ).unwrap();
       setMeeting(updated);
       onMeetingUpdated?.(updated);
       toast.success('Zoom meeting created and saved.');

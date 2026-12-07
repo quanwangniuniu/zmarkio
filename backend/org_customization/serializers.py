@@ -61,7 +61,7 @@ class TaskConfigSerializer(serializers.Serializer):
 class MeetingTypeConfigItemSerializer(serializers.Serializer):
     key = serializers.ChoiceField(choices=MeetingTypeDefinition.SYSTEM_TYPES)
     label = label_field()
-    enabled = serializers.BooleanField(required=False, default=True)
+    enabled = serializers.BooleanField(default=True)
     order = order_field()
 
 

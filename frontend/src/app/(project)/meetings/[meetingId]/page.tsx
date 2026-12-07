@@ -42,7 +42,6 @@ const DEFAULT_TYPE_FALLBACKS = [
   'Client Meeting',
   'Stand-up',
   'Review & Retrospective',
-  'Deployment Sync',
 ];
 
 function getErrorMessage(err: unknown, fallback: string): string {

@@ -85,6 +85,12 @@ class MeetingTypeConfig(models.Model):
             models.UniqueConstraint(fields=['organization', 'project', 'key'], name='uniq_config_meeting_type_project_key'),
         ]
 
+    @staticmethod
+    def is_enabled(project, key):
+        return not MeetingTypeConfig.objects.filter(
+            organization_id=project.organization_id, project_id=project.id, key=key, enabled=False,
+        ).exists()
+
 
 class OptionConfig(models.Model):
     organization = models.ForeignKey(Organization, on_delete=models.CASCADE)

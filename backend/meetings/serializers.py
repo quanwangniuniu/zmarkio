@@ -29,7 +29,7 @@ from meetings.services import (
     ensure_meeting_type_definition,
     MEETING_LIST_ORDERING_MAP,
 )
-from org_customization.services import is_meeting_type_enabled
+from org_customization.models import MeetingTypeConfig
 from zoom_integration.post_meeting_payload import build_zoom_post_meeting_payload
 
 
@@ -185,7 +185,7 @@ class MeetingSerializer(serializers.ModelSerializer):
         if slug not in dict(MeetingTypeDefinition.SYSTEM_TYPES):
             return
         project = self.instance.project if self.instance is not None else self.context["view"].get_project()
-        if not is_meeting_type_enabled(project, slug):
+        if not MeetingTypeConfig.is_enabled(project, slug):
             raise serializers.ValidationError(
                 {"meeting_type": "This meeting type is disabled for this project."}
             )

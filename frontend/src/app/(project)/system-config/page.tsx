@@ -17,7 +17,14 @@ import { useProjectStore } from '@/lib/projectStore';
 import { storeTaskConfig } from '@/lib/tasks/taskConfig';
 import { storeTasksModuleConfig } from '@/lib/tasks/tasksModuleConfig';
 import type { AppDispatch, RootState } from '@/store';
-import { loadSystemConfig, saveSystemConfig, selectSystemConfig, selectSystemConfigSaving } from '@/store/modules/orgCustomization';
+import {
+  loadSystemConfig,
+  saveSystemConfig,
+  selectMeetingTypeDraft,
+  selectSystemConfig,
+  selectSystemConfigSaving,
+  updateMeetingTypeDraft,
+} from '@/store/modules/orgCustomization';
 import { getTaskTypeDefinition } from '@/lib/tasks/taskTypes';
 import { getDefaultFieldOptions } from '@/lib/tasks/typeFieldSchemas';
 import type {
@@ -256,7 +263,6 @@ export default function SystemConfigPage() {
   const [config, setConfig] = useState<TaskConfig | null>(null);
   const [optionRows, setOptionRows] = useState<OptionRow[]>([]);
   const [optionType, setOptionType] = useState('');
-  const [meetingTypes, setMeetingTypes] = useState<MeetingTypeConfig[]>([]);
   const [moduleOptions, setModuleOptions] = useState<Record<ModuleKey, OptionConfig[]>>({ csm: [], decisions: [], campaigns: [], navigation: [], tasks: [] });
   const [activePage, setActivePage] = useState<ConfigPage | 'all'>('all');
   const [scrollTarget, setScrollTarget] = useState<string | null>(null);
@@ -295,14 +301,13 @@ export default function SystemConfigPage() {
   const loadConfig = (next: SystemConfig) => {
     setConfig({ ...next.task, can_edit: next.can_edit });
     setOptionRows(buildOptionRows(next.task.task_field_options));
-    // A config cached before this section existed has no `meeting` yet; it fills in on the next load.
-    setMeetingTypes(next.meeting?.meeting_types ?? []);
     setModuleOptions({ csm: next.csm.options, decisions: next.decisions.options, campaigns: next.campaigns.options, navigation: next.navigation.options, tasks: next.tasks.options });
   };
 
   const dispatch = useDispatch<AppDispatch>();
   const systemConfig = useSelector((state: RootState) => selectSystemConfig(state, projectId));
   const saving = useSelector(selectSystemConfigSaving);
+  const meetingTypes = useSelector((state: RootState) => selectMeetingTypeDraft(state, projectId)) ?? [];
 
   useEffect(() => {
     if (!projectId) return;
@@ -335,8 +340,9 @@ export default function SystemConfigPage() {
       [list]: (prev[list] as { key: string }[]).map((item) => (item.key === key ? { ...item, ...patch } : item)),
     });
 
-  const updateMeetingType = (key: string, patch: Partial<MeetingTypeConfig>) =>
-    setMeetingTypes((prev) => prev.map((item) => (item.key === key ? { ...item, ...patch } : item)));
+  const updateMeetingType = (key: string, patch: Partial<MeetingTypeConfig>) => {
+    if (projectId !== undefined) dispatch(updateMeetingTypeDraft({ projectId, key, patch }));
+  };
 
   const updateOption = (target: OptionRow, patch: Partial<OptionRow>) =>
     setOptionRows((prev) => prev.map((row) => (row === target ? { ...row, ...patch } : row)));

@@ -47,6 +47,9 @@ import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
 import type { OptionTarget } from '@/lib/orgCustomization/optionConfig';
 import { loadTaskConfig } from '@/lib/tasks/taskConfig';
 import { loadTasksModuleConfig } from '@/lib/tasks/tasksModuleConfig';
+import { useDispatch, useSelector } from 'react-redux';
+import type { AppDispatch, RootState } from '@/store';
+import { loadSystemConfig, selectSystemConfig } from '@/store/modules/orgCustomization';
 
 const getInitials = (name?: string | null): string => {
   if (!name) return '?';
@@ -183,8 +186,10 @@ export default function DashboardSidebar() {
   const [expanded, setExpanded] = useState<string[]>([]);
   const [projectHeaderChecking, setProjectHeaderChecking] = useState(true);
   const [canEditConfig, setCanEditConfig] = useState(false);
+  const dispatch = useDispatch<AppDispatch>();
   const { projects, loading, fetchProjects } = useProjects();
   const activeProject = useProjectStore((state) => state.activeProject);
+  const hasSystemConfig = useSelector((state: RootState) => Boolean(selectSystemConfig(state, activeProject?.id)));
   const hasProjectStoreHydrated = useProjectStore((state) => state.hasHydrated);
   const user = useAuthStore((state) => state.user);
   const authLoading = useAuthStore((state) => state.loading);
@@ -255,6 +260,11 @@ export default function DashboardSidebar() {
       cancelled = true;
     };
   }, [activeProject?.id]);
+
+  // The sidebar remounts on every page, so only load the system config once per project.
+  useEffect(() => {
+    if (activeProject?.id && !hasSystemConfig) dispatch(loadSystemConfig(activeProject.id));
+  }, [activeProject?.id, hasSystemConfig, dispatch]);
 
   const toggle = (label: string) => {
     setExpanded((prev) =>

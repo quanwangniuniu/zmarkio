@@ -7,9 +7,8 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { useDispatch } from 'react-redux';
 import type { AppDispatch } from '@/store';
-import { createMeeting } from '@/store/modules/meetings/requests';
+import { createMeeting } from '@/store/modules/meetings';
 import type { Meeting, MeetingCreateRequest } from '@/types/meeting';
-import { meetingTypeValue, type MeetingTypeChoice } from '@/utils/meetings/meetingTypeChoices';
 import MeetingTypeCombobox from './MeetingTypeCombobox';
 
 interface Props {
@@ -17,8 +16,6 @@ interface Props {
   onOpenChange: (open: boolean) => void;
   projectId: number | string;
   typeSuggestions: string[];
-  /** Built-in types, so a renamed one is still sent with its built-in value. */
-  typeChoices?: MeetingTypeChoice[];
   onCreated?: (meeting: Meeting) => void | Promise<void>;
 }
 
@@ -38,34 +35,11 @@ const initialForm: FormState = {
   scheduled_time: '',
 };
 
-function getErrorMessage(err: unknown): string {
-  const anyErr = err as {
-    response?: { data?: Record<string, unknown> };
-    message?: string;
-  };
-  const data = anyErr?.response?.data || {};
-  const pickString = (v: unknown): string | undefined => {
-    if (typeof v === 'string') return v;
-    if (Array.isArray(v) && typeof v[0] === 'string') return v[0];
-    return undefined;
-  };
-  return (
-    pickString(data.detail) ||
-    pickString(data.title) ||
-    pickString(data.meeting_type) ||
-    pickString(data.objective) ||
-    pickString(data.non_field_errors) ||
-    anyErr?.message ||
-    'Could not create meeting.'
-  );
-}
-
 export default function CreateMeetingDialog({
   open,
   onOpenChange,
   projectId,
   typeSuggestions,
-  typeChoices = [],
   onCreated,
 }: Props) {
   const dispatch = useDispatch<AppDispatch>();
@@ -96,7 +70,7 @@ export default function CreateMeetingDialog({
     if (!isValid || submitting) return;
     const payload: MeetingCreateRequest = {
       title: form.title.trim(),
-      meeting_type: meetingTypeValue(typeChoices, form.meeting_type.trim()),
+      meeting_type: form.meeting_type.trim(),
       objective: form.objective.trim(),
     };
     const date = form.scheduled_date.trim();
@@ -109,12 +83,12 @@ export default function CreateMeetingDialog({
     setSubmitting(true);
     setError(null);
     try {
-      const meeting = await dispatch(createMeeting([projectId, payload])).unwrap();
+      const meeting = await dispatch(createMeeting({ projectId, payload })).unwrap();
       toast.success('Meeting created');
       if (onCreated) await onCreated(meeting);
       onOpenChange(false);
     } catch (err) {
-      const message = getErrorMessage(err);
+      const message = typeof err === 'string' ? err : 'Could not create meeting.';
       setError(message);
       toast.error(message);
     } finally {

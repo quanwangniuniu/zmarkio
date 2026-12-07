@@ -293,10 +293,6 @@ def get_meeting_config(project):
     return {'meeting_types': meeting_types}
 
 
-def is_meeting_type_enabled(project, key):
-    return not _project_rows(MeetingTypeConfig, project).filter(key=key, enabled=False).exists()
-
-
 @transaction.atomic
 def save_meeting_config(project, data):
     clear_config_cache(project)
