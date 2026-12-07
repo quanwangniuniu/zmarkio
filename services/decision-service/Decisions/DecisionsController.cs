@@ -10,6 +10,10 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
     public async Task<ActionResult<DecisionListResponse>> List(
         [FromQuery] int? projectId,
         [FromQuery] DecisionStatus? status,
+        [FromQuery(Name = "risk_level")] DecisionRiskLevel? riskLevel = null,
+        [FromQuery(Name = "riskLevel")] DecisionRiskLevel? legacyRiskLevel = null,
+        [FromQuery(Name = "committed_from")] DateTimeOffset? committedFrom = null,
+        [FromQuery(Name = "committed_to")] DateTimeOffset? committedTo = null,
         [FromQuery] int pageSize = 20,
         [FromQuery] int pageToken = 0,
         CancellationToken cancellationToken = default
@@ -22,9 +26,14 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
         projectId = access.ProjectId ?? projectId;
+        if (committedFrom is { } from && committedTo is { } to && from > to)
+        {
+            return BadRequest(new { committed_to = "Must be on or after committed_from." });
+        }
         var boundedPageSize = Math.Clamp(pageSize, 1, 100);
         var boundedPageToken = Math.Max(pageToken, 0);
-        return Ok(await repository.ListAsync(projectId, status, boundedPageSize, boundedPageToken, cancellationToken));
+        return Ok(await repository.ListAsync(projectId, status, boundedPageSize, boundedPageToken, cancellationToken,
+        riskLevel: riskLevel ?? legacyRiskLevel, committedFrom: committedFrom, committedTo: committedTo));
     }
 
     [HttpGet("graph")]

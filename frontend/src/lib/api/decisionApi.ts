@@ -171,6 +171,14 @@ export const DecisionAPI = {
 
     return { items: accumulated };
   },
+  exportCsv: async (projectId: number | string): Promise<Blob> => {
+    const response = await api.get<Blob>('/api/decisions/export', {
+      ...withProject(projectId),
+      responseType: 'blob',
+    });
+
+    return response.data;
+  },
   listSignals: async (decisionId: number | string, projectId?: number | string | null) => {
     const response = await api.get<DecisionSignalListResponse>(
       `/api/decisions/${decisionId}/signals/`,

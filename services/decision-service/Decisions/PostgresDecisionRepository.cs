@@ -8,12 +8,13 @@ namespace DecisionService.Decisions;
 public sealed class PostgresDecisionRepository(
     TenantConnectionFactory connections, DecisionRelationshipService relationships) : IDecisionRepository
 {
-    public async Task<DecisionListResponse> ListAsync(int? projectId, DecisionStatus? status, int pageSize, int pageToken, CancellationToken ct)
+    public async Task<DecisionListResponse> ListAsync(int? projectId, DecisionStatus? status, int pageSize, int pageToken, CancellationToken ct,
+    DecisionRiskLevel? riskLevel = null, DateTimeOffset? committedFrom = null, DateTimeOffset? committedTo = null)
     {
         await using var session = await connections.OpenAsync(ct);
         var connection = session.Connection;
         using var command = connection.CreateCommand();
-        command.CommandText = """
+        command.CommandText = $"""
             SELECT
                 d.id,
                 d.slug,
@@ -44,15 +45,13 @@ public sealed class PostgresDecisionRepository(
                 ORDER BY o."order", o.created_at
                 LIMIT 1
             ) selected_option ON true
-            WHERE d.is_deleted = false
-              AND (@project_id IS NULL OR d.project_id = @project_id)
-              AND (@status IS NULL OR d.status = @status)
+            {DecisionFilterSql.WhereClause}
             ORDER BY d.updated_at DESC, d.id DESC
             OFFSET @offset
             LIMIT @limit
             """;
-        AddNullableInteger(command, "project_id", projectId);
-        AddNullableText(command, "status", status?.ToString());
+        var filters = new DecisionFilters(status, riskLevel, committedFrom, committedTo);
+        DecisionFilterSql.Bind(command, projectId, filters);
         command.Parameters.AddWithValue("offset", pageToken);
         command.Parameters.AddWithValue("limit", pageSize + 1);
 

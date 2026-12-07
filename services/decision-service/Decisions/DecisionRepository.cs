@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using DecisionService.Decisions.Relationships;
 
 namespace DecisionService.Decisions;
@@ -14,7 +15,8 @@ public enum DecisionTransitionAction
 public interface IDecisionRepository
 {
 
-    Task<DecisionListResponse> ListAsync(int? projectId, DecisionStatus? status, int pageSize, int pageToken, CancellationToken ct);
+    Task<DecisionListResponse> ListAsync(int? projectId, DecisionStatus? status, int pageSize, int pageToken, CancellationToken ct,
+    DecisionRiskLevel? riskLevel = null, DateTimeOffset? committedFrom = null, DateTimeOffset? committedTo = null);
     Task<DecisionDetailDto?> GetAsync(string lookup, CancellationToken ct);
     Task<DecisionDetailDto> CreateAsync(int? projectId, int? actorId, CreateDecisionDraftRequest request, CancellationToken ct);
     Task<DecisionDetailDto?> UpdateDraftAsync(string lookup, int? actorId, UpdateDecisionDraftRequest request, CancellationToken ct);
@@ -59,20 +61,20 @@ public sealed class DecisionConnectionsNotSupportedException()
 {
 }
 
-public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionConnectionsOperations
+public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionConnectionsOperations, IDecisionExportRepository
 {
     private readonly ConcurrentDictionary<int, DecisionRecord> _decisions = new();
     private int _nextDecisionId = 1;
     private int _nextOptionId = 1;
     private int _nextSignalId = 1;
 
-    public Task<DecisionListResponse> ListAsync(int? projectId, DecisionStatus? status, int pageSize, int pageToken, CancellationToken ct)
+    public Task<DecisionListResponse> ListAsync(int? projectId, DecisionStatus? status,
+     int pageSize, int pageToken, CancellationToken ct, DecisionRiskLevel? riskLevel = null,
+        DateTimeOffset? committedFrom = null,
+        DateTimeOffset? committedTo = null)
     {
-        var query = _decisions.Values
-            .Where(decision => !projectId.HasValue || decision.ProjectId == projectId)
-            .Where(decision => !status.HasValue || decision.Status == status)
-            .OrderByDescending(decision => decision.LastEditedAt)
-            .ToList();
+        var filters = new DecisionFilters(status, riskLevel, committedFrom, committedTo);
+        var query = QueryDecisions(projectId, filters).ToList();
 
         var items = query.Skip(pageToken).Take(pageSize + 1).ToList();
         var hasMore = items.Count > pageSize;
@@ -82,6 +84,31 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
             page,
             hasMore ? (pageToken + pageSize).ToString() : null
         ));
+    }
+    private IEnumerable<DecisionRecord> QueryDecisions(int? projectId, DecisionFilters filters)
+    {
+        return _decisions.Values
+            .Where(decision => projectId is null || decision.ProjectId == projectId)
+            .Where(decision => filters.Status is null || decision.Status == filters.Status)
+            .Where(decision => filters.RiskLevel is null || decision.RiskLevel == filters.RiskLevel)
+            .Where(decision => filters.CommittedFrom is null || decision.CommittedAt >= filters.CommittedFrom)
+            .Where(decision => filters.CommittedTo is null || decision.CommittedAt < filters.CommittedTo)
+            .OrderByDescending(decision => decision.LastEditedAt)
+            .ThenByDescending(decision => decision.Id);
+    }
+
+    async IAsyncEnumerable<DecisionExportRow> IDecisionExportRepository.ExportAsync(
+        int projectId, DecisionFilters filters, [EnumeratorCancellation] CancellationToken ct)
+    {
+        await Task.CompletedTask;
+        ct.ThrowIfCancellationRequested();
+
+        foreach (var decision in QueryDecisions(projectId, filters))
+        {
+            ct.ThrowIfCancellationRequested();
+            yield return InMemoryDecisionExportRowMapper.FromSummary(
+                ToSummary(decision), decision.ApprovedAt);
+        }
     }
 
     public Task<DecisionDetailDto?> GetAsync(string lookup, CancellationToken ct)
