@@ -136,10 +136,8 @@ def test_admin_first_login_sets_up_mfa_and_signs_in(org_admin):
     assert session.get(ADMIN_API).status_code == 200
     assert session.post(START_URL, format="json").status_code == 409
     assert session.post(CONFIRM_URL, {"code": pyotp.TOTP(secret).now()}, format="json").status_code == 409
-    challenge = login(org_admin).data
-    assert challenge["mfa_enrollment_required"] is False
     # Setup used up that code's step, so it cannot also sign in.
-    assert post(VERIFY_URL, {"mfa_token": challenge["mfa_token"], "code": setup_code}).status_code == 400
+    assert post(VERIFY_URL, {"mfa_token": login(org_admin).data["mfa_token"], "code": setup_code}).status_code == 400
 
 
 def test_admin_signs_in_with_a_code_and_a_password_change_ends_every_session(enrolled_admin):

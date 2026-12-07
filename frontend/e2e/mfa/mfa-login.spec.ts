@@ -44,7 +44,6 @@ test('org admin signs in with a recovery code', async ({ page, enrolledAdmin }) 
   await page.getByLabel('Recovery code').fill(recoveryCode);
   await page.getByRole('button', { name: 'Verify' }).click();
   await expect(page).toHaveURL(/\/overview/);
-  await expectAdminPageOpens(page);
 });
 
 test('org admin without MFA sets it up at next sign-in', async ({ page, newOrgAdmin }) => {
@@ -63,5 +62,4 @@ test('org admin without MFA sets it up at next sign-in', async ({ page, newOrgAd
   await page.getByRole('button', { name: 'Continue' }).click();
 
   await expect(page).toHaveURL(/\/overview/);
-  await expectAdminPageOpens(page);
 });

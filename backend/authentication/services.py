@@ -33,8 +33,6 @@ def refresh_organization_access_token(user):
     return token
 
 
-# TOTP MFA for org admins
-
 # Accept one 30-second step either side for clock drift.
 TOTP_VALID_WINDOW = 1
 RECOVERY_CODE_COUNT = 10
@@ -187,5 +185,3 @@ def request_has_mfa(request) -> bool:
 
 def is_mfa_exempt_path(path: str) -> bool:
     return path.startswith(MFA_EXEMPT_PREFIXES) and not path.startswith(MFA_REQUIRED_ACCOUNT_PATHS)
-
-
