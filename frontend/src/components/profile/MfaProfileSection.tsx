@@ -1,14 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
-import toast from 'react-hot-toast';
-import MfaStep from '@/components/auth/MfaStep';
+import { endSession } from '@/lib/api';
 import { useAuthStore } from '@/lib/authStore';
 
 // "Security" tab of the profile page, shown to org admins.
 export default function MfaProfileSection() {
   const user = useAuthStore((state) => state.user);
-  const [settingUp, setSettingUp] = useState(false);
 
   return (
     <section className="space-y-4">
@@ -16,18 +13,14 @@ export default function MfaProfileSection() {
 
       {user?.mfa_enabled ? (
         <p className="text-sm text-gray-600">Two-step verification is on for this account.</p>
-      ) : settingUp ? (
-        <div className="max-w-md">
-          <MfaStep enroll onDone={() => toast.success('Two-step verification is on.')} />
-        </div>
       ) : (
         <>
           <p className="text-sm text-gray-600">
-            Organization admins must use an authenticator app as a second step when signing in.
+            Sign in again to set up two-step verification.
           </p>
           <button
             type="button"
-            onClick={() => setSettingUp(true)}
+            onClick={endSession}
             className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
           >
             Set up two-step verification

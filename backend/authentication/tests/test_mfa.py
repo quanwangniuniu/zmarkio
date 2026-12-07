@@ -133,9 +133,8 @@ def test_admin_first_login_sets_up_mfa_and_signs_in(org_admin):
     confirmed = post(CONFIRM_URL, {"mfa_token": mfa_token, "code": setup_code})
     assert confirmed.status_code == 200
     assert len(confirmed.data["recovery_codes"]) == services.RECOVERY_CODE_COUNT
-    session = bearer(confirmed.data["token"])
-    assert session.post(START_URL, format="json").status_code == 409
-    assert session.post(CONFIRM_URL, {"code": pyotp.TOTP(secret).now()}, format="json").status_code == 409
+    assert post(START_URL, {"mfa_token": mfa_token}).status_code == 409
+    assert post(CONFIRM_URL, {"mfa_token": mfa_token, "code": setup_code}).status_code == 409
     # Setup used up that code's step, so it cannot also sign in.
     assert post(VERIFY_URL, {"mfa_token": login(org_admin).data["mfa_token"], "code": setup_code}).status_code == 400
 
@@ -197,15 +196,21 @@ def test_admin_signs_in_with_a_recovery_code_once(enrolled_admin):
     assert unused == services.RECOVERY_CODE_COUNT - 1
 
 
-def test_signed_in_admin_without_mfa_sets_it_up_from_the_profile_page(org_admin):
+def test_signed_in_admin_must_sign_in_again_to_enroll(org_admin):
     session = bearer(pre_mfa_token(org_admin))
     assert session.get("/auth/me/").data["mfa_enabled"] is False
+    assert session.post(START_URL, format="json").status_code == 403
 
-    secret = session.post(START_URL, format="json").data["secret"]
-    new_token = session.post(CONFIRM_URL, {"code": pyotp.TOTP(secret).now()}, format="json").data["token"]
+    mfa_token = login(org_admin).data["mfa_token"]
+    secret = post(START_URL, {"mfa_token": mfa_token}).data["secret"]
+    code = pyotp.TOTP(secret).now()
+    assert session.post(CONFIRM_URL, {"code": code}, format="json").status_code == 403
+
+    confirmed = post(CONFIRM_URL, {"mfa_token": mfa_token, "code": code})
+    session = bearer(confirmed.data["token"])
     assert session.get("/auth/me/").data["mfa_enabled"] is True
     # After MFA the admin can delete the account.
-    deleted = bearer(new_token).delete("/auth/me/delete/", {"confirm": "DELETE MY ACCOUNT"}, format="json")
+    deleted = session.delete("/auth/me/delete/", {"confirm": "DELETE MY ACCOUNT"}, format="json")
     assert deleted.status_code == 200
 
 

@@ -1444,13 +1444,10 @@ class SessionRevokeView(APIView):
 
 
 class CanEnrollMfa(BasePermission):
-    """Org admins enroll with a signed-in JWT or an "enroll" mfa_token."""
+    """Org admins need an enrollment challenge from a fresh sign-in."""
 
     def has_permission(self, request, view):
-        if request.user and request.user.is_authenticated:
-            user = request.user
-        else:
-            user = read_mfa_token(mfa_token_from_request(request), 'enroll')
+        user = read_mfa_token(mfa_token_from_request(request), 'enroll')
         if user is None or not is_org_admin(user):
             return False
         request.mfa_user = user
