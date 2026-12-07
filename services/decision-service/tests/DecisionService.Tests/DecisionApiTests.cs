@@ -204,6 +204,50 @@ public sealed class DecisionApiTests
         Assert.Equal("Updated", (await repository.GetAsync(draft.Slug, CancellationToken.None))!.Title);
     }
 
+    [Theory]
+    [MemberData(nameof(DraftMergePatchTests.Cases), MemberType = typeof(DraftMergePatchTests))]
+    public async Task Draft_patch_preserves_clears_and_sets_fields_through_json(string _, string payload)
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+        var create = await client.PostAsJsonAsync("/api/decisions/drafts", DraftMergePatchTests.Seed(), JsonOptions);
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var before = (await create.Content.ReadFromJsonAsync<DecisionDetailDto>(JsonOptions))!;
+
+        var response = await client.PatchAsync($"/api/decisions/drafts/{before.Slug}",
+            new StringContent(payload, System.Text.Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = (await response.Content.ReadFromJsonAsync<DecisionDetailDto>(JsonOptions))!;
+        DraftMergePatchTests.AssertApplied(before, updated, payload);
+        var reloaded = (await client.GetFromJsonAsync<DecisionDetailDto>($"/api/decisions/drafts/{before.Slug}", JsonOptions))!;
+        DraftMergePatchTests.AssertApplied(before, reloaded, payload);
+    }
+
+    [Theory]
+    [InlineData("{\"title\":[]}")]
+    [InlineData("{\"contextSummary\":false}")]
+    [InlineData("{\"reasoning\":{}}")]
+    [InlineData("{\"riskLevel\":\"INVALID\"}")]
+    [InlineData("{\"confidenceScore\":1.5}")]
+    [InlineData("{\"plannedDecisionDate\":\"bad-date\"}")]
+    public async Task Draft_patch_still_rejects_invalid_field_types(string payload)
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+        var create = await client.PostAsJsonAsync("/api/decisions/drafts", DraftMergePatchTests.Seed(), JsonOptions);
+        var before = (await create.Content.ReadFromJsonAsync<DecisionDetailDto>(JsonOptions))!;
+        var response = await client.PatchAsync($"/api/decisions/drafts/{before.Slug}",
+            new StringContent(payload, System.Text.Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var reloaded = (await client.GetFromJsonAsync<DecisionDetailDto>($"/api/decisions/drafts/{before.Slug}", JsonOptions))!;
+        DraftMergePatchTests.AssertApplied(before, reloaded, "{}");
+    }
+
     private sealed class DecisionApiFactory(bool authenticated) : WebApplicationFactory<Program>
     {
         protected override IHost CreateHost(IHostBuilder builder)

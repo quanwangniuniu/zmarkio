@@ -22,6 +22,7 @@ import { useDecisionDetail } from '@/components/decisions/detail/hooks/useDecisi
 import { OWNER_ONLY_STATUSES, useDraftOwnerLock } from '@/components/decisions/detail/hooks/useDraftOwnerLock';
 import { useProjectRole } from '@/components/decisions/detail/hooks/useProjectRole';
 import { DecisionAPI } from '@/lib/api/decisionApi';
+import { resolveDraftFields } from '@/lib/decisions/decisionDraftPatch';
 import ConfirmDialog from '@/components/tasks/detail/ConfirmDialog';
 import type {
   DecisionGraphNode,
@@ -95,11 +96,12 @@ export default function DecisionTreeDetailPanel({
   const [pendingSignalDelete, setPendingSignalDelete] = useState<DecisionSignal | null>(null);
   const [signalDeleting, setSignalDeleting] = useState(false);
 
-  const title = detail.draft?.title ?? committed?.title ?? '';
-  const contextSummary = detail.draft?.contextSummary ?? committed?.contextSummary ?? '';
-  const reasoning = detail.draft?.reasoning ?? committed?.reasoning ?? '';
-  const riskLevel = (detail.draft?.riskLevel ?? committed?.riskLevel ?? null) as DecisionRiskLevel | null;
-  const confidenceScore = detail.draft?.confidenceScore ?? committed?.confidenceScore ?? null;
+  const draftFields = resolveDraftFields(detail.draft, committed);
+  const title = draftFields.title;
+  const contextSummary = draftFields.contextSummary;
+  const reasoning = draftFields.reasoning;
+  const riskLevel = (draftFields.riskLevel ?? null) as DecisionRiskLevel | null;
+  const confidenceScore = draftFields.confidenceScore ?? null;
   const options: DecisionOptionDraft[] = useMemo(
     () =>
       (detail.draft?.options as DecisionOptionDraft[] | undefined) ??

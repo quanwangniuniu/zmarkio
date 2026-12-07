@@ -12,6 +12,7 @@ import io
 import re
 from copy import copy
 from typing import Any, List, Optional
+from unicodedata import east_asian_width
 
 from django.db.models import Q
 from openpyxl import Workbook, load_workbook
@@ -26,6 +27,7 @@ from .models import (
     Cell,
     ComputedCellType,
     SheetColumn,
+    SheetKind,
     SheetRow,
     SpreadsheetCellFormat,
     SpreadsheetHighlight,
@@ -41,6 +43,10 @@ from .cell_format import (
 
 # Excel forbids these characters in a worksheet title, and caps it at 31 chars.
 _INVALID_TITLE_CHARS = re.compile(r'[\\/?*\[\]:]')
+_DEFAULT_COLUMN_WIDTH = 16
+_DEFAULT_ROW_HEIGHT = 18
+_PIVOT_HEADER_PADDING = 2
+_PIVOT_MAX_COLUMN_WIDTH = _DEFAULT_COLUMN_WIDTH * 4
 
 
 def _safe_sheet_title(name: Optional[str]) -> str:
@@ -161,6 +167,74 @@ def _used_bounds(cells, formats, highlights) -> tuple[int, int]:
     return max(rows), max(cols)
 
 
+def _pivot_header_width(label: str) -> Optional[int]:
+    """Estimate a two-line width for a label that overflows the default column."""
+    widths = [2 if east_asian_width(char) in ('W', 'F') else 1 for char in label]
+    total = sum(widths)
+    if total + _PIVOT_HEADER_PADDING <= _DEFAULT_COLUMN_WIDTH:
+        return None
+
+    # Match the grid's hyphen breaks, keeping closing punctuation and numeric signs together.
+    hyphen_breaks = set()
+    for match in re.finditer(r'([^\W_])?-(?=([!-~]|[^\W_]))', label):
+        preceding_alnum, following = match.groups()
+        if following in '!$),./:;?]}' or (following.isdecimal() and not preceding_alnum):
+            continue
+        hyphen_breaks.add(match.end() - 1)
+    left = 0
+    best_word = best_character = total
+    for index, width in enumerate(widths[:-1]):
+        left += width
+        right = total - left
+        wider_line = max(left, right)
+        best_character = min(best_character, wider_line)
+        if label[index] == ' ':
+            best_word = min(best_word, max(left - width, right))
+        elif width == 2 or widths[index + 1] == 2 or index in hyphen_breaks:
+            best_word = min(best_word, wider_line)
+    preferred = best_word if best_word < total else best_character
+    return min(_PIVOT_MAX_COLUMN_WIDTH, preferred + _PIVOT_HEADER_PADDING)
+
+
+def _wrap_pivot_headers(worksheet, config, row_count, column_count) -> set[int]:
+    """Apply wrapping to materialized header cells and return their auto-height rows."""
+    auto_height_rows = set()
+    if (
+        not config or not config.rows_config or not config.values_config
+        or worksheet['A1'].value in (None, '')
+    ):
+        return auto_height_rows
+
+    header_rows = 1
+    metric_column = len(config.rows_config) + 1
+    if (
+        config.columns_config and row_count >= 2 and metric_column <= column_count
+        and worksheet['A2'].value in (None, '')
+    ):
+        first_metric = worksheet.cell(2, metric_column).value
+        if any(
+            first_metric == f"{value.get('aggregation', 'SUM')}({value['field']})"
+            for value in config.values_config if isinstance(value, dict) and value.get('field')
+        ):
+            header_rows = 2
+
+    for column in worksheet.iter_cols(min_row=1, max_row=header_rows, min_col=1, max_col=column_count):
+        for cell in column:
+            if not isinstance(cell.value, str):
+                continue
+            width = _pivot_header_width(cell.value)
+            if width is None:
+                continue
+            dimension = worksheet.column_dimensions[cell.column_letter]
+            dimension.width = max(dimension.width, width)
+            # Excel measures the real font at the final (shared) column width.
+            alignment = copy(cell.alignment)
+            alignment.wrap_text = True
+            cell.alignment = alignment
+            auto_height_rows.add(cell.row)
+    return auto_height_rows
+
+
 def build_sheet_workbook(sheet) -> bytes:
     """Serialize a sheet to .xlsx bytes: cell values + native charts for sparklines."""
     workbook = Workbook()
@@ -193,10 +267,7 @@ def build_sheet_workbook(sheet) -> bytes:
     max_row, max_col = _used_bounds(cells, formats, highlights)
     if max_col >= 0:
         for col_index in range(max_col + 1):
-            worksheet.column_dimensions[get_column_letter(col_index + 1)].width = 16
-    if max_row >= 0:
-        for row_index in range(max_row + 1):
-            worksheet.row_dimensions[row_index + 1].height = 18
+            worksheet.column_dimensions[get_column_letter(col_index + 1)].width = _DEFAULT_COLUMN_WIDTH
     
     # COLUMN, then ROW, then CELL, so the more specific fill wins
     for scope, targets in _HIGHLIGHT_TARGETS.items():
@@ -218,6 +289,15 @@ def build_sheet_workbook(sheet) -> bytes:
         number_format = _excel_number_format(fmt.number_format)
         if number_format:
             cell.number_format = number_format
+
+    auto_height_rows = set()
+    if sheet.kind == SheetKind.PIVOT and max_col >= 0:
+        auto_height_rows = _wrap_pivot_headers(
+            worksheet, getattr(sheet, 'pivot_config', None), max_row + 1, max_col + 1
+        )
+    for row_number in range(1, max_row + 2):
+        if row_number not in auto_height_rows:
+            worksheet.row_dimensions[row_number].height = _DEFAULT_ROW_HEIGHT
 
     for cell in sparkline_cells:
         try:

@@ -27,6 +27,7 @@ export {
   markReviewed,
   markBatchReviewed,
   deleteUnselectedBatchDrafts,
+  lockNextBatchPosition,
 } from './batch.repo';
 
 export type { VariationListFilter } from './list.repo';
