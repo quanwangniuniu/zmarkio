@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone as dt_timezone
 
 import pyotp
 import pytest
+from django.core import signing
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.test import override_settings
@@ -274,6 +275,10 @@ def test_mfa_tokens_only_work_for_their_own_step(org_admin):
     verify_token = login(org_admin).data["mfa_token"]
     assert post(START_URL, {"mfa_token": verify_token}).status_code == 401
     assert MfaDevice.objects.get(user=org_admin).get_secret() == secret
+
+    # A validly signed token with the wrong payload shape is refused, not an error.
+    for payload in (["not", "a", "dict"], {"uid": str(org_admin.pk), "v": 0, "p": "verify", "n": "x"}):
+        assert services.read_mfa_token(signing.dumps(payload, salt=services.MFA_TOKEN_SALT), "verify") is None
 
     # A token expires after 5 minutes.
     with freeze_time(timezone.now() + timedelta(seconds=services.MFA_TOKEN_MAX_AGE_SECONDS + 1)):

@@ -69,7 +69,8 @@ class AuthorizationMiddleware:
 
         # Org admins (role level == 2) bypass module-level permission checks.
         # Level 2 is the Organization Admin level created by assign_org_admin().
-        # This matches the criterion used by is_org_admin() in admin_utils.py.
+        # Unlike is_org_admin() (used for the MFA check above), this checks only current, unexpired
+        # level-2 roles in the active schema, not admin memberships.
         # TenantSchemaMiddleware has already set the correct search_path, so
         # querying UserRole here hits the right tenant schema directly.
         # Temporal validity is enforced: expired admin roles do not grant bypass.

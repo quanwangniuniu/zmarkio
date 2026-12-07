@@ -121,6 +121,19 @@ describe('single-flight token refresh', () => {
       expect(readPersistedAuthState()).toBeNull();
     });
 
+    // Scenario: an org admin's token has not passed MFA. The request still fails with
+    // its own error, and the session ends so the admin signs in again through MFA.
+    it('a 403 MFA_REQUIRED rejects the request and ends the session', async () => {
+      api.defaults.adapter = jest.fn().mockImplementationOnce((config: RetriableRequestConfig) =>
+        Promise.reject({ response: { status: 403, data: { errorCode: 'MFA_REQUIRED' } }, config } as AxiosError),
+      ) as unknown as AxiosAdapter;
+
+      await expect(api.get('/api/core/admin/organizations/')).rejects.toMatchObject({ response: { status: 403 } });
+
+      expect(onSessionEnded).toHaveBeenCalledTimes(1);
+      expect(readPersistedAuthState()).toBeNull();
+    });
+
     // Scenario: the refresh endpoint is erroring (5xx) or unreachable. That can
     // recover, so the user must stay signed in.
     it('when refresh fails with a server error, the session is kept', async () => {
