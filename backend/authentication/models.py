@@ -64,10 +64,6 @@ class MfaDevice(models.Model):
     class Meta:
         db_table = 'authentication_mfa_devices'
 
-    def __str__(self):
-        state = 'confirmed' if self.is_confirmed else 'pending'
-        return f'MFA device for user {self.user_id} ({state})'
-
     @property
     def is_confirmed(self):
         return self.confirmed_at is not None
@@ -101,7 +97,3 @@ class RecoveryCode(models.Model):
         constraints = [
             models.UniqueConstraint(fields=['user', 'code_hash'], name='unique_mfa_recovery_code_per_user'),
         ]
-
-    def __str__(self):
-        state = 'used' if self.used_at else 'unused'
-        return f'Recovery code for user {self.user_id} ({state})'

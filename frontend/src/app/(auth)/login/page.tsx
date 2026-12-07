@@ -290,11 +290,6 @@ function LoginPageContent() {
     return (
       <AuthFormWrapper title={enroll ? 'Set up two-step verification' : 'Two-step verification'}>
         <div className="space-y-6">
-          {enroll && (
-            <p className="text-sm text-gray-600">
-              Organization admins must set up two-step verification before signing in.
-            </p>
-          )}
           <MfaStep
             enroll={enroll}
             mfaToken={mfaChallenge.mfaToken}

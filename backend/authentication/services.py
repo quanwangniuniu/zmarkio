@@ -80,14 +80,10 @@ def use_totp(device, code) -> bool:
     return MfaDevice.objects.filter(unused, pk=device.pk).update(last_used_totp_step=step) == 1
 
 
-def _normalize_recovery_code(code) -> str:
-    return str(code).lower().replace("-", "")
-
-
 def hash_recovery_code(code) -> str:
     # Keyed with SECRET_KEY, so a leaked database alone is not enough to brute-force the codes.
     return salted_hmac(
-        "authentication.mfa.recovery_code", _normalize_recovery_code(code), algorithm="sha256"
+        "authentication.mfa.recovery_code", str(code).lower().replace("-", ""), algorithm="sha256"
     ).hexdigest()
 
 

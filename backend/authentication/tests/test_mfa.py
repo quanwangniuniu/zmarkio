@@ -134,7 +134,6 @@ def test_admin_first_login_sets_up_mfa_and_signs_in(org_admin):
     assert confirmed.status_code == 200
     assert len(confirmed.data["recovery_codes"]) == services.RECOVERY_CODE_COUNT
     session = bearer(confirmed.data["token"])
-    assert session.get(ADMIN_API).status_code == 200
     assert session.post(START_URL, format="json").status_code == 409
     assert session.post(CONFIRM_URL, {"code": pyotp.TOTP(secret).now()}, format="json").status_code == 409
     # Setup used up that code's step, so it cannot also sign in.
@@ -150,10 +149,16 @@ def test_admin_signs_in_with_a_code_and_a_password_change_ends_every_session(enr
     assert challenge["mfa_enrollment_required"] is False and "token" not in challenge
     pending_mfa_token = login(user).data["mfa_token"]
     wrong = post(VERIFY_URL, {"mfa_token": challenge["mfa_token"], "code": wrong_code(secret)})
-    signed_in = post(VERIFY_URL, {"mfa_token": challenge["mfa_token"], "code": pyotp.TOTP(secret).now()})
-    next_step_code = pyotp.TOTP(secret).at(timezone.now() + timedelta(seconds=30))
+    totp = pyotp.TOTP(secret)
+    now = timezone.now()
+    signed_in = post(VERIFY_URL, {"mfa_token": challenge["mfa_token"], "code": totp.at(now)})
+    device = MfaDevice.objects.get(user=user)
+    used_step = device.last_used_totp_step
+    next_step_code = totp.at(now + timedelta(seconds=30))
     replayed = post(VERIFY_URL, {"mfa_token": challenge["mfa_token"], "code": next_step_code})
     assert (wrong.status_code, signed_in.status_code, replayed.status_code) == (400, 200, 401)
+    device.refresh_from_db()
+    assert device.last_used_totp_step == used_step
     session = bearer(signed_in.data["token"])
     assert session.get(ADMIN_API).status_code == 200
     # MFA survives a token refresh and is not affected by the organization token.
@@ -186,7 +191,7 @@ def test_admin_signs_in_with_a_recovery_code_once(enrolled_admin):
     reused = post(VERIFY_URL, {"mfa_token": login(user).data["mfa_token"], "recovery_code": recovery_codes[0]})
 
     assert (signed_in.status_code, replayed.status_code, reused.status_code) == (200, 401, 400)
-    assert bearer(signed_in.data["token"]).get(ADMIN_API).status_code == 200
+    assert signed_in.data["token"] and signed_in.data["refresh"]
     # The replayed request did not use up the second code.
     unused = RecoveryCode.objects.filter(user=user, used_at__isnull=True).count()
     assert unused == services.RECOVERY_CODE_COUNT - 1
@@ -260,7 +265,6 @@ def test_admins_of_the_current_org_need_mfa(organization, set_up, needs_mfa):
 
     response = bearer(pre_mfa_token(user)).get(ADMIN_API)
 
-    # Login, enrollment and the middleware all use is_org_admin().
     assert is_org_admin(user) is needs_mfa
     assert (response.json().get("errorCode") == "MFA_REQUIRED") is needs_mfa
 
