@@ -310,3 +310,51 @@ class SalesforceOpportunityUpdateTests(SalesforceTestBase):
             reverse("salesforce-record-update", args=[record.pk]), {"StageName": "Bad"}, format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_502_BAD_GATEWAY)
+
+
+@patch("salesforce_integration.services.time.sleep")
+@patch("salesforce_integration.services.requests.request")
+class SalesforceResilienceTests(SalesforceTestBase):
+    def test_retries_transient_errors_then_succeeds(self, mock_request, mock_sleep):
+        connection = self.make_connection()
+        mock_request.side_effect = [
+            fake_response(503),
+            requests.ConnectionError("reset"),
+            fake_response(payload={"ok": True}),
+        ]
+
+        response = salesforce_request(connection, "GET", "/services/data/v68.0/limits/")
+
+        self.assertEqual(response.json(), {"ok": True})
+        self.assertEqual(mock_request.call_count, 3)
+        self.assertEqual([c.args[0] for c in mock_sleep.call_args_list], [1, 2])
+        self.assertEqual(mock_request.call_args.kwargs["timeout"], (5, 30))
+
+    def test_gives_up_after_max_retries(self, mock_request, mock_sleep):
+        self.make_connection()
+        mock_request.return_value = fake_response(503)
+
+        response = self.client.post(reverse("salesforce-fetch"))
+
+        self.assertEqual(response.status_code, status.HTTP_502_BAD_GATEWAY)
+        self.assertEqual(mock_request.call_count, 3)
+
+    def test_read_timeout_returns_504_without_retry(self, mock_request, mock_sleep):
+        self.make_connection()
+        mock_request.side_effect = requests.ReadTimeout("slow")
+
+        response = self.client.post(reverse("salesforce-fetch"))
+
+        self.assertEqual(response.status_code, status.HTTP_504_GATEWAY_TIMEOUT)
+        self.assertEqual(response.data["error"], "timeout")
+        self.assertEqual(mock_request.call_count, 1)
+
+    def test_api_limit_returns_429_without_retry(self, mock_request, mock_sleep):
+        self.make_connection()
+        mock_request.return_value = fake_response(403, [{"errorCode": "REQUEST_LIMIT_EXCEEDED"}])
+
+        response = self.client.post(reverse("salesforce-fetch"))
+
+        self.assertEqual(response.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+        self.assertEqual(response.data["error"], "rate_limited")
+        self.assertEqual(mock_request.call_count, 1)

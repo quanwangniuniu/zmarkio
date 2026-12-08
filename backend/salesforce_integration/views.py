@@ -7,6 +7,7 @@ from django.shortcuts import get_object_or_404, redirect
 from rest_framework import generics, status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
 from core.admin_permissions import IsOrgAdmin
@@ -18,6 +19,7 @@ from .serializers import OpportunityUpdateSerializer, SalesforceRecordSerializer
 from .services import (
     SALESFORCE_OAUTH_STATE_FLOW,
     SALESFORCE_OAUTH_STATE_MAX_AGE_SECONDS,
+    SalesforceRateLimited,
     SalesforceReconnectRequired,
     build_authorization_url,
     exchange_code_for_token,
@@ -38,10 +40,19 @@ def _connection_for(user):
     return SalesforceConnection.objects.filter(organization=_organization(user)).first()
 
 
+class SalesforceThrottle(UserRateThrottle):
+    scope = "salesforce"
+    rate = "30/minute"
+
+
 def _salesforce_error_response(exc):
     if isinstance(exc, SalesforceReconnectRequired):
         return Response({"error": "reconnect_required"}, status=status.HTTP_409_CONFLICT)
     logger.warning("salesforce api call failed: %s", exc)
+    if isinstance(exc, SalesforceRateLimited):
+        return Response({"error": "rate_limited"}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+    if isinstance(exc, requests.Timeout):
+        return Response({"error": "timeout"}, status=status.HTTP_504_GATEWAY_TIMEOUT)
     return Response({"error": "salesforce_request_failed"}, status=status.HTTP_502_BAD_GATEWAY)
 
 
@@ -123,6 +134,7 @@ class SalesforceDisconnectView(APIView):
 
 class SalesforceFetchView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_classes = [SalesforceThrottle]
 
     def post(self, request):
         connection = _connection_for(request.user)
@@ -130,7 +142,7 @@ class SalesforceFetchView(APIView):
             return Response({"error": "not_connected"}, status=status.HTTP_404_NOT_FOUND)
         try:
             counts = fetch_all_records(connection)
-        except (SalesforceReconnectRequired, requests.RequestException) as exc:
+        except (SalesforceReconnectRequired, SalesforceRateLimited, requests.RequestException) as exc:
             return _salesforce_error_response(exc)
         return Response({"counts": counts})
 
@@ -149,6 +161,7 @@ class SalesforceRecordListView(generics.ListAPIView):
 
 class SalesforceOpportunityUpdateView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_classes = [SalesforceThrottle]
 
     def patch(self, request, pk):
         record = get_object_or_404(
@@ -161,6 +174,6 @@ class SalesforceOpportunityUpdateView(APIView):
         serializer.is_valid(raise_exception=True)
         try:
             record = update_opportunity(record, serializer.validated_data)
-        except (SalesforceReconnectRequired, requests.RequestException) as exc:
+        except (SalesforceReconnectRequired, SalesforceRateLimited, requests.RequestException) as exc:
             return _salesforce_error_response(exc)
         return Response(SalesforceRecordSerializer(record).data)

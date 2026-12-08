@@ -4,6 +4,7 @@ import base64
 import hashlib
 import logging
 import secrets
+import time
 from datetime import timedelta, timezone as dt_timezone
 from urllib.parse import urlencode
 
@@ -22,6 +23,9 @@ SALESFORCE_OAUTH_STATE_FLOW = "salesforce-oauth-state"
 SALESFORCE_OAUTH_STATE_MAX_AGE_SECONDS = 600
 SALESFORCE_SCOPES = "api refresh_token"
 DELETED_LOOKBACK_DAYS = 14
+REQUEST_TIMEOUT = (5, 30)
+MAX_RETRIES = 2
+RETRY_STATUS_CODES = (500, 502, 503, 504)
 
 OBJECT_FIELDS = {
     SalesforceRecord.ObjectType.ACCOUNT: ["Id", "Name", "Type", "Industry", "Phone", "Website", "SystemModstamp"],
@@ -33,6 +37,10 @@ OBJECT_FIELDS = {
 
 
 class SalesforceReconnectRequired(Exception):
+    pass
+
+
+class SalesforceRateLimited(Exception):
     pass
 
 
@@ -145,18 +153,30 @@ def salesforce_request(connection: SalesforceConnection, method: str, path: str,
         raise SalesforceReconnectRequired(connection.last_error)
 
     def send():
-        return requests.request(
-            method,
-            f"{connection.instance_url}{path}",
-            headers={"Authorization": f"Bearer {connection.get_access_token()}"},
-            timeout=30,
-            **kwargs,
-        )
+        for attempt in range(MAX_RETRIES + 1):
+            try:
+                response = requests.request(
+                    method,
+                    f"{connection.instance_url}{path}",
+                    headers={"Authorization": f"Bearer {connection.get_access_token()}"},
+                    timeout=REQUEST_TIMEOUT,
+                    **kwargs,
+                )
+            except requests.ConnectionError:
+                if attempt == MAX_RETRIES:
+                    raise
+            else:
+                if response.status_code not in RETRY_STATUS_CODES or attempt == MAX_RETRIES:
+                    return response
+            logger.warning("salesforce retry %s %s attempt=%s", method, path, attempt + 1)
+            time.sleep(2 ** attempt)
 
     response = send()
     if response.status_code == 401:
         refresh_access_token(connection)
         response = send()
+    if response.status_code == 403 and "REQUEST_LIMIT_EXCEEDED" in response.text:
+        raise SalesforceRateLimited(response.text[:500])
     response.raise_for_status()
     return response
 

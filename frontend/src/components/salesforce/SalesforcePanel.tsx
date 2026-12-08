@@ -57,6 +57,8 @@ function errorMessage(e: unknown, fallback: string): string {
     if (code.error === 'reconnect_required') return 'Salesforce access expired. An admin needs to reconnect.';
     if (code.error === 'salesforce_not_configured') return 'Salesforce is not configured on the server.';
     if (code.error === 'salesforce_request_failed') return 'Salesforce rejected the request.';
+    if (code.error === 'rate_limited') return 'Salesforce API limit reached. Try again later.';
+    if (code.error === 'timeout') return 'Salesforce took too long to respond. Try again.';
     if (code.detail) return code.detail;
   }
   return fallback;
