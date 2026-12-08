@@ -463,6 +463,106 @@ class TestMessageAPI:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert response.data['error'] == 'Invalid cursor'
 
+    @pytest.mark.parametrize('use_slug', [False, True])
+    def test_search_messages_filters_by_project(self, use_slug):
+        """Search should only return messages from the requested project."""
+        project2 = Project.objects.create(
+            name='Second Project',
+            organization=self.organization,
+        )
+        ProjectMember.objects.create(
+            user=self.user1,
+            project=project2,
+            role='member',
+            is_active=True,
+        )
+        chat2 = Chat.objects.create(
+            project=project2,
+            type=ChatType.PRIVATE,
+        )
+        ChatParticipant.objects.create(
+            chat=chat2,
+            user=self.user1,
+            is_active=True,
+        )
+
+        message1 = Message.objects.create(
+            chat=self.chat,
+            sender=self.user1,
+            content='first message in project one',
+        )
+        Message.objects.create(
+            chat=chat2,
+            sender=self.user1,
+            content='first message in project two',
+        )
+
+        url = reverse('message-search')
+        response = self.client.get(url, {
+            'q': 'first',
+            'project_id': self.project.slug if use_slug else self.project.id,
+        })
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data['total'] == 1
+        assert [row['id'] for row in response.data['results']] == [message1.id]
+
+
+    def test_search_messages_rejects_invalid_project_id(self):
+        """An invalid project must not fall back to cross-project search."""
+        url = reverse('message-search')
+        response = self.client.get(url, {
+            'q': 'first',
+            'project_id': 'nonexistent-project',
+        })
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.data['error'] == 'Invalid project_id'
+
+    def test_search_messages_without_project_id_spans_projects(self):
+        """Preserve existing API behaviour when no project is specified."""
+        project2 = Project.objects.create(
+            name='Second Project',
+            organization=self.organization,
+        )
+        ProjectMember.objects.create(
+            user=self.user1,
+            project=project2,
+            role='member',
+            is_active=True,
+        )
+        chat2 = Chat.objects.create(
+            project=project2,
+            type=ChatType.PRIVATE,
+        )
+        ChatParticipant.objects.create(
+            chat=chat2,
+            user=self.user1,
+            is_active=True,
+        )
+
+        message1 = Message.objects.create(
+            chat=self.chat,
+            sender=self.user1,
+            content='first message in project one',
+        )
+        message2 = Message.objects.create(
+            chat=chat2,
+            sender=self.user1,
+            content='first message in project two',
+        )
+
+        url = reverse('message-search')
+        response = self.client.get(url, {'q': 'first'})
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data['total'] == 2
+        assert {row['id'] for row in response.data['results']} == {
+            message1.id,
+            message2.id,
+        }
+
+
     def test_retrieve_message(self):
         """Test retrieving a specific message"""
         message = Message.objects.create(chat=self.chat, sender=self.user1, content='Test message')

@@ -7,7 +7,8 @@ import {
   visibleMessagesTabs,
   messagesFilterLabel,
   visibleMessagesFilters,
-  isMessagesPanelEnabled
+  isMessagesPanelEnabled,
+  isMessagesSectionEnabled,
 } from '@/lib/messages/messagesModuleConfig';
 import type { OptionConfig, OptionModuleConfig } from '@/types/orgCustomization';
 
@@ -30,7 +31,7 @@ describe('messages module config', () => {
         storeMessagesModuleConfig(1, moduleConfig([]));
     });
 
-    it('shows all navigation tabs, search filters and panels by default', () => {
+    it('shows all navigation tabs, search filters, panels and sections by default', () => {
         expect(visibleMessagesTabs()).toEqual([
             'home',
             'dms',
@@ -52,6 +53,7 @@ describe('messages module config', () => {
         expect(messagesFilterLabel('fromUser')).toBe('From someone');
         expect(isMessagesPanelEnabled('chat_widget')).toBe(true);
         expect(isMessagesPanelEnabled('chat_fab')).toBe(true);
+        expect(isMessagesSectionEnabled('project_selector')).toBe(true);
     });
 
     it('renames, hides and reorders navigation tabs', async () => {
@@ -187,5 +189,27 @@ describe('messages module config', () => {
         expect(isMessagesPanelEnabled('chat_widget')).toBe(true);
         expect(isMessagesPanelEnabled('chat_fab')).toBe(true);
     })
+
+    it('enables and disables the project selector independently of chat panels', () => {
+        storeMessagesModuleConfig(1, moduleConfig([
+            option('section', 'project_selector', { enabled: false }),
+            option('panel', 'chat_widget', { enabled: true }),
+            option('panel', 'chat_fab', { enabled: true }),
+        ]));
+
+        expect(isMessagesSectionEnabled('project_selector')).toBe(false);
+        expect(isMessagesPanelEnabled('chat_widget')).toBe(true);
+        expect(isMessagesPanelEnabled('chat_fab')).toBe(true);
+
+        storeMessagesModuleConfig(1, moduleConfig([
+            option('section', 'project_selector', { enabled: true }),
+            option('panel', 'chat_widget', { enabled: false }),
+            option('panel', 'chat_fab', { enabled: false }),
+        ]));
+
+        expect(isMessagesSectionEnabled('project_selector')).toBe(true);
+        expect(isMessagesPanelEnabled('chat_widget')).toBe(false);
+        expect(isMessagesPanelEnabled('chat_fab')).toBe(false);
+    });
 });
 

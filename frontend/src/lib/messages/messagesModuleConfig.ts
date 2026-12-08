@@ -24,12 +24,17 @@ export const MESSAGES_PANEL = createOptionTarget({
 	chat_fab: 'Chat FAB',
 });
 
+export const MESSAGES_SECTION = createOptionTarget({
+  project_selector: 'Project Selector',
+});
+
 const messagesModuleConfigLoader = createConfigLoader(
   (projectId) => fetchOptionConfig('messages', projectId),
   (config) => applyOptionConfig(config.options, {
 		nav_rail: MESSAGES_NAV_RAIL,
     filter: MESSAGES_FILTER,
 		panel: MESSAGES_PANEL,
+		section: MESSAGES_SECTION,
   }),
 );
 
@@ -68,3 +73,7 @@ export const messagesFilterLabel = (key: MessagesFilterKey): string => {
 export const isMessagesPanelEnabled = (
 	panel: 'chat_widget' | 'chat_fab'
 ): boolean => MESSAGES_PANEL.values.includes(panel);
+
+export const isMessagesSectionEnabled = (
+  section: 'project_selector'
+): boolean => MESSAGES_SECTION.values.includes(section);

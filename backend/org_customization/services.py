@@ -98,6 +98,9 @@ MESSAGES_SURFACES = {
         ('chat_widget', 'Chat Widget'),
         ('chat_fab', 'Chat FAB'),
     ),
+    'section': (
+        ('project_selector', 'Project Selector'),
+    ),
 }
 
 MODULE_OPTION_FIELDS = {
@@ -128,7 +131,7 @@ MODULE_OPTION_FIELDS = {
         'filter_status': OptionField(None, 'filter_status', None, ('enabled', 'order'), tuple(Task.Status.choices)),
     },
     'messages': {
-        **{field: OptionField(None, field, None, ('enabled',) if field == 'panel' else LIST_ATTRIBUTES, items) for field, items in MESSAGES_SURFACES.items()},
+        **{field: OptionField(None, field, None, ('enabled',) if field in ('panel', 'section') else LIST_ATTRIBUTES, items) for field, items in MESSAGES_SURFACES.items()},
     },
 }
 

@@ -67,7 +67,7 @@ const MODULE_SECTIONS: Record<ModuleKey, { title: string; fields: Record<string,
   },
   messages: {
     title: 'Messages Page',
-    fields: { nav_rail: 'Navigation Tabs', filter: 'Search Filters', panel: 'Chat Panels' },
+    fields: { nav_rail: 'Navigation Tabs', filter: 'Search Filters', panel: 'Chat Panels', section: 'Project Selection' },
   },
 };
 

@@ -377,7 +377,7 @@ export default function SearchPanel({ projectId, chats = [], onSelectResult, onC
     results,
     isLoading, error,
     hasMore, loadMore,
-  } = useMessageSearch();
+  } = useMessageSearch(projectId);
 
   const { history, addEntry, removeEntry, clearHistory } = useSearchHistory();
 

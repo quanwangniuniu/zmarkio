@@ -66,7 +66,7 @@ export default function CreateChatDialog({
   const handleCreate = async () => {
     if (!isValid() || !user || isCreating) return;
 
-    const projectApiId = activeProject?.id ?? projectId;
+    const projectApiId = projectId || activeProject?.id;
     if (!projectApiId) {
       toast.error('Select a project before creating a channel');
       return;
