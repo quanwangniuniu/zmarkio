@@ -328,9 +328,6 @@ def test_only_well_formed_codes_are_accepted(org_admin, member):
     for wrong in (code.replace("-", ""), code.replace("-", " - ")):
         assert services.consume_recovery_code(org_admin, wrong) is False
     assert services.consume_recovery_code(member, code) is False
-    # Codes issued in the older 10-character format still work once.
-    RecoveryCode.objects.create(user=org_admin, code_hash=services.hash_recovery_code("abcde-12345"))
-    assert services.consume_recovery_code(org_admin, "ABCDE-12345") is True
 
 
 @freeze_time(NOW)

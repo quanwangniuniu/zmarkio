@@ -14,7 +14,7 @@ import { LoginResponse, MfaEnrollConfirmResponse } from '@/types/auth';
 type MfaStepProps = {
   // First-time setup instead of entering a code.
   enroll: boolean;
-  // From the login step; omit on the profile page and after Google sign-in (cookie).
+  // Password sign-in provides this token. Google sign-in uses an HttpOnly cookie.
   mfaToken?: string;
   onDone: () => void;
   onExpired?: () => void;

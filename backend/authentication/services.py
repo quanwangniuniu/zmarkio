@@ -38,8 +38,7 @@ TOTP_VALID_WINDOW = 1
 RECOVERY_CODE_COUNT = 10
 # Codes must match exactly; recovery codes are case-insensitive.
 TOTP_CODE_RE = re.compile(r"[0-9]{6}")
-# New codes have 20 hex characters (80 bits); older 10-character codes still work.
-RECOVERY_CODE_RE = re.compile(r"[0-9a-f]{5}-[0-9a-f]{5}(-[0-9a-f]{5}-[0-9a-f]{5})?")
+RECOVERY_CODE_RE = re.compile(r"(?:[0-9a-f]{5}-){3}[0-9a-f]{5}")
 MFA_TOKEN_SALT = "authentication.mfa.login"
 MFA_TOKEN_MAX_AGE_SECONDS = 5 * 60
 MFA_TOKEN_COOKIE = "mfa_token"
