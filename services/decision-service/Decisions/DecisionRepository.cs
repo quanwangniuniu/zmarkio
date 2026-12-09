@@ -170,14 +170,14 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
         var now = DateTimeOffset.UtcNow;
         var updated = existing with
         {
-            Title = request.Title ?? existing.Title,
-            ContextSummary = request.ContextSummary ?? existing.ContextSummary,
-            Reasoning = request.Reasoning ?? existing.Reasoning,
-            RiskLevel = request.RiskLevel ?? existing.RiskLevel,
-            ConfidenceScore = request.ConfidenceScore ?? existing.ConfidenceScore,
+            Title = request.HasTitle ? request.Title : existing.Title,
+            ContextSummary = request.HasContextSummary ? request.ContextSummary : existing.ContextSummary,
+            Reasoning = request.HasReasoning ? request.Reasoning : existing.Reasoning,
+            RiskLevel = request.HasRiskLevel ? request.RiskLevel : existing.RiskLevel,
+            ConfidenceScore = request.HasConfidenceScore ? request.ConfidenceScore : existing.ConfidenceScore,
             Topic = request.Topic is null ? existing.Topic : NormalizeTopic(request.Topic),
             IsReferenceCase = request.IsReferenceCase ?? existing.IsReferenceCase,
-            PlannedDecisionDate = request.PlannedDecisionDate ?? existing.PlannedDecisionDate,
+            PlannedDecisionDate = request.HasPlannedDecisionDate ? request.PlannedDecisionDate : existing.PlannedDecisionDate,
             LastEditedAt = now,
             LastEditedBy = actorId,
             Signals = request.Signals is null ? existing.Signals : BuildSignals(existing.Id, actorId, now, request.Signals),
