@@ -4,13 +4,14 @@ import requests
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.shortcuts import get_object_or_404, redirect
-from rest_framework import generics, status
+from rest_framework import generics, serializers, status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
 from core.admin_permissions import IsOrgAdmin
+from core.admin_utils import is_org_admin
 from core.models import Organization
 from core.services.oauth_state import OAuthStateExpired, OAuthStateInvalid, create_oauth_state, validate_oauth_state
 
@@ -94,10 +95,14 @@ class SalesforceCallbackView(APIView):
         organization = Organization.objects.filter(id=payload.get("organization_id")).first()
         if organization is None:
             return redirect(f"{page}?salesforce_error=invalid_state")
+        user = get_user_model().objects.filter(id=payload.get("user_id"), is_active=True).first()
+        if user is None or _organization(user) != organization or not is_org_admin(user):
+            return redirect(f"{page}?salesforce_error=not_admin")
 
         try:
             token_data = exchange_code_for_token(code, state)
-            user = get_user_model().objects.filter(id=payload.get("user_id")).first()
+            if not token_data.get("refresh_token"):
+                return redirect(f"{page}?salesforce_error=no_refresh_token")
             save_connection(organization, user, token_data)
         except Exception:
             logger.exception("salesforce token exchange failed org=%s", organization.id)
@@ -127,9 +132,8 @@ class SalesforceDisconnectView(APIView):
 
     def delete(self, request):
         connection = _connection_for(request.user)
-        if connection is not None:
-            revoke_connection(connection)
-        return Response({"message": "Disconnected from Salesforce"})
+        revoked = revoke_connection(connection) if connection is not None else True
+        return Response({"message": "Disconnected from Salesforce", "revoked": revoked})
 
 
 class SalesforceFetchView(APIView):
@@ -155,8 +159,10 @@ class SalesforceRecordListView(generics.ListAPIView):
         qs = SalesforceRecord.objects.filter(connection__organization=_organization(self.request.user))
         object_type = self.request.query_params.get("object_type")
         if object_type:
+            if object_type not in SalesforceRecord.ObjectType.values:
+                raise serializers.ValidationError({"object_type": "Must be Account, Contact or Opportunity."})
             qs = qs.filter(object_type=object_type)
-        return qs
+        return qs.order_by("object_type", "name", "id")
 
 
 class SalesforceOpportunityUpdateView(APIView):

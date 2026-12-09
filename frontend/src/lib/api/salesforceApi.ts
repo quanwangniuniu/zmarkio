@@ -45,8 +45,9 @@ export const salesforceApi = {
     return response.data;
   },
 
-  disconnect: async (): Promise<void> => {
-    await api.delete('/api/v1/salesforce/disconnect/');
+  disconnect: async (): Promise<{ revoked: boolean }> => {
+    const response = await api.delete('/api/v1/salesforce/disconnect/');
+    return response.data;
   },
 
   fetch: async (): Promise<{ counts: Record<SalesforceObjectType, number> }> => {

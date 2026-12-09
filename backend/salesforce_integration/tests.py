@@ -3,6 +3,7 @@ from urllib.parse import parse_qs, urlparse
 
 import requests
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from rest_framework import status
@@ -12,7 +13,6 @@ from core.models import Organization, OrganizationMembership
 
 from .models import SalesforceConnection, SalesforceRecord
 from .services import (
-    _pkce_cache_key,
     fetch_records,
     salesforce_request,
     sync_connection,
@@ -80,6 +80,12 @@ class SalesforceTestBase(TestCase):
         connection.save()
         return connection
 
+    def callback(self, token_payload, mock_post):
+        auth_url = self.client.get(reverse("salesforce-connect")).data["auth_url"]
+        state = parse_qs(urlparse(auth_url).query)["state"][0]
+        mock_post.return_value = fake_response(payload=token_payload)
+        return self.client.get(reverse("salesforce-callback"), {"code": "abc", "state": state})
+
 
 class SalesforceOAuthTests(SalesforceTestBase):
     def test_connect_requires_org_admin(self):
@@ -103,20 +109,17 @@ class SalesforceOAuthTests(SalesforceTestBase):
 
     @patch("salesforce_integration.services.requests.post")
     def test_callback_saves_connection(self, mock_post):
-        auth_url = self.client.get(reverse("salesforce-connect")).data["auth_url"]
-        state = parse_qs(urlparse(auth_url).query)["state"][0]
-        mock_post.return_value = fake_response(payload={
+        response = self.callback({
             "access_token": "access-1",
             "refresh_token": "refresh-1",
             "instance_url": "https://acme.my.salesforce.com",
             "id": "https://login.salesforce.com/id/00DORG/005USER",
-        })
-
-        response = self.client.get(reverse("salesforce-callback"), {"code": "abc", "state": state})
+        }, mock_post)
 
         self.assertEqual(response.status_code, status.HTTP_302_FOUND)
         self.assertIn("salesforce_connected=true", response.url)
         self.assertIn("code_verifier", mock_post.call_args.kwargs["data"])
+        self.assertEqual(mock_post.call_args.kwargs["timeout"], (5, 30))
         connection = SalesforceConnection.objects.get(organization=self.org)
         self.assertEqual(connection.instance_url, "https://acme.my.salesforce.com")
         self.assertEqual(connection.salesforce_org_id, "00DORG")
@@ -144,12 +147,44 @@ class SalesforceOAuthTests(SalesforceTestBase):
         self.assertFalse(SalesforceConnection.objects.filter(organization=self.org).exists())
         self.assertTrue(mock_post.call_args.args[0].endswith("/services/oauth2/revoke"))
 
-    def test_connect_stores_pkce_verifier(self):
-        from django.core.cache import cache
-
+    @patch("salesforce_integration.services.requests.post")
+    def test_callback_rejects_user_no_longer_admin(self, mock_post):
         auth_url = self.client.get(reverse("salesforce-connect")).data["auth_url"]
         state = parse_qs(urlparse(auth_url).query)["state"][0]
-        self.assertIsNotNone(cache.get(_pkce_cache_key(state)))
+        OrganizationMembership.objects.filter(user=self.admin).update(role="member")
+
+        response = self.client.get(reverse("salesforce-callback"), {"code": "abc", "state": state})
+
+        self.assertIn("salesforce_error=not_admin", response.url)
+        mock_post.assert_not_called()
+        self.assertFalse(SalesforceConnection.objects.exists())
+
+    @patch("salesforce_integration.services.requests.post")
+    def test_callback_rejects_missing_refresh_token(self, mock_post):
+        response = self.callback({"access_token": "a", "instance_url": "https://acme.my.salesforce.com"}, mock_post)
+        self.assertIn("salesforce_error=no_refresh_token", response.url)
+        self.assertFalse(SalesforceConnection.objects.exists())
+
+    @patch("salesforce_integration.services.requests.post")
+    def test_reconnect_revokes_previous_refresh_token(self, mock_post):
+        self.make_connection()
+        response = self.callback({
+            "access_token": "access-2", "refresh_token": "refresh-2",
+            "instance_url": "https://acme.my.salesforce.com", "id": "https://login.salesforce.com/id/00DORG/005USER",
+        }, mock_post)
+
+        self.assertIn("salesforce_connected=true", response.url)
+        revoke = [c for c in mock_post.call_args_list if c.args[0].endswith("/services/oauth2/revoke")]
+        self.assertEqual(revoke[0].kwargs["data"], {"token": "refresh-1"})
+        self.assertEqual(SalesforceConnection.objects.get().get_refresh_token(), "refresh-2")
+
+    @patch("salesforce_integration.services.requests.post")
+    def test_disconnect_reports_failed_revoke(self, mock_post):
+        self.make_connection()
+        mock_post.return_value = fake_response(503)
+        response = self.client.delete(reverse("salesforce-disconnect"))
+        self.assertFalse(response.data["revoked"])
+        self.assertFalse(SalesforceConnection.objects.exists())
 
 
 class SalesforceTokenRefreshTests(SalesforceTestBase):
@@ -183,6 +218,31 @@ class SalesforceTokenRefreshTests(SalesforceTestBase):
         self.assertTrue(connection.needs_reconnect)
         self.assertIn("invalid_grant", connection.last_error)
 
+    @patch("salesforce_integration.services.requests.post")
+    @patch("salesforce_integration.services.requests.request")
+    def test_refresh_error_other_than_invalid_grant_keeps_connection(self, mock_request, mock_post):
+        connection = self.make_connection()
+        mock_request.return_value = fake_response(401)
+        mock_post.return_value = fake_response(400, {"error": "invalid_client"})
+
+        response = self.client.post(reverse("salesforce-fetch"))
+
+        self.assertEqual(response.status_code, status.HTTP_502_BAD_GATEWAY)
+        connection.refresh_from_db()
+        self.assertFalse(connection.needs_reconnect)
+
+    @patch("salesforce_integration.services.requests.request")
+    def test_unreadable_token_marks_reconnect(self, mock_request):
+        connection = self.make_connection()
+        SalesforceConnection.objects.filter(pk=connection.pk).update(encrypted_access_token="not-a-token")
+
+        response = self.client.post(reverse("salesforce-fetch"))
+
+        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+        mock_request.assert_not_called()
+        connection.refresh_from_db()
+        self.assertTrue(connection.needs_reconnect)
+
 
 class SalesforceSyncTests(SalesforceTestBase):
     @patch("salesforce_integration.services.requests.request")
@@ -203,7 +263,7 @@ class SalesforceSyncTests(SalesforceTestBase):
 
         fetch_records(connection, "Opportunity", since=latest)
         soql = mock_request.call_args.kwargs["params"]["q"]
-        self.assertIn("WHERE SystemModstamp > 2026-12-02T10:00:00Z", soql)
+        self.assertIn("WHERE SystemModstamp >= 2026-12-02T10:00:00Z", soql)
         self.assertEqual(SalesforceRecord.objects.filter(connection=connection).count(), 2)
         record = SalesforceRecord.objects.get(salesforce_id="006A")
         self.assertEqual(record.name, "Deal A renamed")
@@ -247,7 +307,8 @@ class SalesforceSyncTests(SalesforceTestBase):
 
     @patch("salesforce_integration.services.requests.request")
     def test_fetch_view_returns_counts(self, mock_request):
-        self.make_connection()
+        connection = self.make_connection()
+        SalesforceRecord.objects.create(connection=connection, object_type="Opportunity", salesforce_id="006GONE")
         mock_request.side_effect = [
             fake_response(payload={"records": []}),
             fake_response(payload={"records": []}),
@@ -261,6 +322,32 @@ class SalesforceSyncTests(SalesforceTestBase):
         records = self.client.get(reverse("salesforce-records"), {"object_type": "Opportunity"}).data
         self.assertEqual(records["count"], 1)
         self.assertEqual(records["results"][0]["name"], "Deal A")
+        self.assertFalse(connection.records.filter(salesforce_id="006GONE").exists())
+
+    def test_records_rejects_unknown_object_type(self):
+        self.make_connection()
+        response = self.client.get(reverse("salesforce-records"), {"object_type": "Lead"})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_records_with_same_name_are_ordered_by_id(self):
+        connection = self.make_connection()
+        ids = [
+            SalesforceRecord.objects.create(connection=connection, object_type="Account", salesforce_id=f"001{i}", name="Same").id
+            for i in range(3)
+        ]
+        results = self.client.get(reverse("salesforce-records"), {"object_type": "Account"}).data["results"]
+        self.assertEqual([r["id"] for r in results], ids)
+
+    @patch("salesforce_integration.tasks.sync_connection")
+    def test_beat_skips_connection_already_syncing(self, mock_sync):
+        connection = self.make_connection()
+        lock = f"salesforce-sync:{connection.pk}"
+        cache.set(lock, 1, 60)
+        try:
+            sync_all_salesforce_connections.apply()
+        finally:
+            cache.delete(lock)
+        mock_sync.assert_not_called()
 
 
 class SalesforceOpportunityUpdateTests(SalesforceTestBase):
@@ -311,6 +398,17 @@ class SalesforceOpportunityUpdateTests(SalesforceTestBase):
         )
         self.assertEqual(response.status_code, status.HTTP_502_BAD_GATEWAY)
 
+    @patch("salesforce_integration.services.requests.request")
+    def test_patch_rejects_amount_over_16_digits(self, mock_request):
+        connection = self.make_connection()
+        record = SalesforceRecord.objects.create(connection=connection, object_type="Opportunity", salesforce_id="006A")
+        response = self.client.patch(
+            reverse("salesforce-record-update", args=[record.pk]), {"Amount": "1000000000000000000"}, format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("Amount", response.data)
+        mock_request.assert_not_called()
+
 
 @patch("salesforce_integration.services.time.sleep")
 @patch("salesforce_integration.services.requests.request")
@@ -319,7 +417,7 @@ class SalesforceResilienceTests(SalesforceTestBase):
         connection = self.make_connection()
         mock_request.side_effect = [
             fake_response(503),
-            requests.ConnectionError("reset"),
+            requests.exceptions.ChunkedEncodingError("dropped"),
             fake_response(payload={"ok": True}),
         ]
 

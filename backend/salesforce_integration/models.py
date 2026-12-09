@@ -26,7 +26,6 @@ class SalesforceConnection(TimeStampedModel):
     salesforce_org_id = models.CharField(max_length=64, blank=True, default="")
     encrypted_access_token = models.TextField()
     encrypted_refresh_token = models.TextField()
-    is_active = models.BooleanField(default=True)
     needs_reconnect = models.BooleanField(default=False)
     last_error = models.TextField(blank=True, default="")
     sync_cursors = models.JSONField(default=dict, blank=True)
@@ -57,7 +56,7 @@ class SalesforceConnection(TimeStampedModel):
             return None
 
     def __str__(self):
-        return f"SalesforceConnection(org={self.organization_id}, active={self.is_active})"
+        return f"SalesforceConnection(org={self.organization_id})"
 
 
 class SalesforceRecord(TimeStampedModel):

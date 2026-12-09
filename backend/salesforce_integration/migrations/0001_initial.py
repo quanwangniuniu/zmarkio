@@ -26,7 +26,6 @@ class Migration(migrations.Migration):
                 ('salesforce_org_id', models.CharField(blank=True, default='', max_length=64)),
                 ('encrypted_access_token', models.TextField()),
                 ('encrypted_refresh_token', models.TextField()),
-                ('is_active', models.BooleanField(default=True)),
                 ('needs_reconnect', models.BooleanField(default=False)),
                 ('last_error', models.TextField(blank=True, default='')),
                 ('sync_cursors', models.JSONField(blank=True, default=dict)),

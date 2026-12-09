@@ -122,6 +122,7 @@ components:
         Amount:
           type: number
           nullable: true
+          description: At most 16 digits before the decimal point and 2 after.
         CloseDate:
           type: string
           format: date
@@ -178,20 +179,33 @@ paths:
             type: string
       responses:
         '302':
-          description: Redirects to /integrations/salesforce with salesforce_connected=true or salesforce_error=<reason>
+          description: >-
+            Redirects to /integrations/salesforce with salesforce_connected=true or salesforce_error=<reason>,
+            where reason is state_expired, invalid_state, access_denied, not_admin (the user is no longer an
+            organization admin), no_refresh_token (Salesforce issued no refresh token) or token_exchange_failed.
+            Reconnecting revokes the previous connection's refresh token.
   /api/v1/salesforce/disconnect/:
     delete:
       tags: [Salesforce Integration]
       summary: Revoke the refresh token and delete the connection and its records (organization admins only)
       responses:
         '200':
-          description: Disconnected
+          description: Disconnected. revoked is false when Salesforce did not confirm the token was revoked.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  revoked:
+                    type: boolean
         '403':
           description: Not an organization admin
   /api/v1/salesforce/fetch/:
     post:
       tags: [Salesforce Integration]
-      summary: Fetch all Accounts, Contacts and Opportunities from Salesforce now
+      summary: Fetch all Accounts, Contacts and Opportunities from Salesforce now; stored records Salesforce no longer returns are removed
       responses:
         '200':
           description: Stored record counts per object type
@@ -207,12 +221,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many requests (30 a minute per user), or the Salesforce API limit was reached (error rate_limited)
         '502':
           description: Salesforce request failed
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '504':
+          description: Salesforce took too long to respond (error timeout)
   /api/v1/salesforce/records/:
     get:
       tags: [Salesforce Integration]
@@ -233,6 +251,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SalesforceRecordPage'
+        '400':
+          description: object_type is not Account, Contact or Opportunity
   /api/v1/salesforce/records/{id}/:
     patch:
       tags: [Salesforce Integration]
@@ -262,5 +282,9 @@ paths:
           description: Record not found or not an Opportunity
         '409':
           description: Reconnect required
+        '429':
+          description: Too many requests (30 a minute per user), or the Salesforce API limit was reached (error rate_limited)
         '502':
           description: Salesforce rejected the update
+        '504':
+          description: Salesforce took too long to respond (error timeout)

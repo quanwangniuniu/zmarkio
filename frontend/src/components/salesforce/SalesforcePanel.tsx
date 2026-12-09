@@ -48,18 +48,22 @@ const ERROR_MESSAGES: Record<string, string> = {
   access_denied: 'Salesforce authorization was cancelled.',
   token_exchange_failed:
     'Salesforce connection failed. Check SALESFORCE_CLIENT_ID, SALESFORCE_CLIENT_SECRET and SALESFORCE_REDIRECT_URI.',
+  not_admin: 'Only organization admins can manage the Salesforce connection.',
+  no_refresh_token: 'Salesforce did not grant offline access. Add the refresh_token scope to the Salesforce app and connect again.',
 };
 
 function errorMessage(e: unknown, fallback: string): string {
   if (axios.isAxiosError(e)) {
-    const code = (e.response?.data as { error?: string; detail?: string } | undefined) ?? {};
-    if (e.response?.status === 403) return 'Only organization admins can manage the Salesforce connection.';
+    const code = (e.response?.data as Record<string, unknown> | undefined) ?? {};
+    if (e.response?.status === 403) return ERROR_MESSAGES.not_admin;
     if (code.error === 'reconnect_required') return 'Salesforce access expired. An admin needs to reconnect.';
     if (code.error === 'salesforce_not_configured') return 'Salesforce is not configured on the server.';
     if (code.error === 'salesforce_request_failed') return 'Salesforce rejected the request.';
     if (code.error === 'rate_limited') return 'Salesforce API limit reached. Try again later.';
     if (code.error === 'timeout') return 'Salesforce took too long to respond. Try again.';
-    if (code.detail) return code.detail;
+    if (typeof code.detail === 'string') return code.detail;
+    const field = Object.entries(code).find(([, value]) => Array.isArray(value));
+    if (field) return `${field[0]}: ${(field[1] as string[])[0]}`;
   }
   return fallback;
 }
@@ -131,10 +135,11 @@ export default function SalesforcePanel() {
 
   const handleDisconnect = () =>
     run(async () => {
-      await salesforceApi.disconnect();
+      const { revoked } = await salesforceApi.disconnect();
       setRecords(null);
       await loadStatus();
-      toast.success('Salesforce disconnected.');
+      if (revoked) toast.success('Salesforce disconnected.');
+      else toast.error('Disconnected here, but Salesforce did not confirm the access was revoked. Remove the app under Connected Apps OAuth Usage in Salesforce.');
     }, 'Failed to disconnect Salesforce.');
 
   const handleFetch = () =>

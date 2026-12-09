@@ -87,13 +87,16 @@ def exchange_code_for_token(code: str, state: str) -> dict:
             "redirect_uri": settings.SALESFORCE_REDIRECT_URI,
             "code_verifier": verifier,
         },
-        timeout=15,
+        timeout=REQUEST_TIMEOUT,
     )
     response.raise_for_status()
     return response.json()
 
 
 def save_connection(organization, user, token_data: dict) -> SalesforceConnection:
+    previous = SalesforceConnection.objects.filter(organization=organization).first()
+    if previous is not None and previous.get_refresh_token() != token_data.get("refresh_token"):
+        revoke_connection(previous)
     identity = token_data.get("id", "").rstrip("/").split("/")
     with transaction.atomic():
         SalesforceConnection.objects.filter(organization=organization).delete()
@@ -108,44 +111,58 @@ def save_connection(organization, user, token_data: dict) -> SalesforceConnectio
     return connection
 
 
-def revoke_connection(connection: SalesforceConnection) -> None:
+def revoke_connection(connection: SalesforceConnection) -> bool:
     token = connection.get_refresh_token()
+    revoked = not token
     if token:
         try:
-            requests.post(f"{_login_url()}/services/oauth2/revoke", data={"token": token}, timeout=15)
+            response = requests.post(
+                f"{_login_url()}/services/oauth2/revoke", data={"token": token}, timeout=REQUEST_TIMEOUT,
+            )
+            revoked = response.status_code in (200, 400)
+            if not revoked:
+                logger.warning("salesforce revoke failed org=%s status=%s", connection.organization_id, response.status_code)
         except requests.RequestException:
-            logger.warning("salesforce revoke failed org=%s", connection.organization_id)
+            logger.warning("salesforce revoke failed org=%s", connection.organization_id, exc_info=True)
     connection.delete()
+    return revoked
+
+
+def _mark_reconnect(connection: SalesforceConnection, error: str) -> None:
+    SalesforceConnection.objects.filter(pk=connection.pk).update(needs_reconnect=True, last_error=error)
+    connection.needs_reconnect = True
+    connection.last_error = error
+    raise SalesforceReconnectRequired(error)
 
 
 def refresh_access_token(connection: SalesforceConnection) -> None:
     reconnect_error = None
     with transaction.atomic():
         locked = SalesforceConnection.objects.select_for_update().get(pk=connection.pk)
-        if locked.encrypted_access_token == connection.encrypted_access_token:
+        refresh_token = locked.get_refresh_token()
+        if not refresh_token:
+            reconnect_error = "Stored Salesforce refresh token could not be read."
+        elif locked.encrypted_access_token == connection.encrypted_access_token:
             response = requests.post(
                 f"{_login_url()}/services/oauth2/token",
                 data={
                     "grant_type": "refresh_token",
-                    "refresh_token": locked.get_refresh_token(),
+                    "refresh_token": refresh_token,
                     "client_id": settings.SALESFORCE_CLIENT_ID,
                     "client_secret": settings.SALESFORCE_CLIENT_SECRET,
                 },
-                timeout=15,
+                timeout=REQUEST_TIMEOUT,
             )
-            if response.status_code in (400, 401):
+            if response.status_code in (400, 401) and "invalid_grant" in response.text:
                 reconnect_error = response.text[:500]
-                locked.needs_reconnect = True
-                locked.last_error = reconnect_error
-                locked.save(update_fields=["needs_reconnect", "last_error", "updated_at"])
             else:
                 response.raise_for_status()
                 data = response.json()
                 locked.set_tokens(data["access_token"], data.get("refresh_token") or locked.get_refresh_token())
                 locked.save(update_fields=["encrypted_access_token", "encrypted_refresh_token", "updated_at"])
-    connection.refresh_from_db()
     if reconnect_error is not None:
-        raise SalesforceReconnectRequired(reconnect_error)
+        _mark_reconnect(connection, reconnect_error)
+    connection.refresh_from_db()
 
 
 def salesforce_request(connection: SalesforceConnection, method: str, path: str, **kwargs) -> requests.Response:
@@ -153,16 +170,19 @@ def salesforce_request(connection: SalesforceConnection, method: str, path: str,
         raise SalesforceReconnectRequired(connection.last_error)
 
     def send():
+        token = connection.get_access_token()
+        if not token:
+            _mark_reconnect(connection, "Stored Salesforce access token could not be read.")
         for attempt in range(MAX_RETRIES + 1):
             try:
                 response = requests.request(
                     method,
                     f"{connection.instance_url}{path}",
-                    headers={"Authorization": f"Bearer {connection.get_access_token()}"},
+                    headers={"Authorization": f"Bearer {token}"},
                     timeout=REQUEST_TIMEOUT,
                     **kwargs,
                 )
-            except requests.ConnectionError:
+            except (requests.ConnectionError, requests.exceptions.ChunkedEncodingError):
                 if attempt == MAX_RETRIES:
                     raise
             else:
@@ -188,7 +208,7 @@ def _soql_datetime(value: str) -> str:
 def fetch_records(connection: SalesforceConnection, object_type: str, since: str | None = None) -> str | None:
     soql = f"SELECT {', '.join(OBJECT_FIELDS[object_type])} FROM {object_type}"
     if since:
-        soql += f" WHERE SystemModstamp > {_soql_datetime(since)}"
+        soql += f" WHERE SystemModstamp >= {_soql_datetime(since)}"
     soql += " ORDER BY SystemModstamp"
 
     latest = since
@@ -235,14 +255,15 @@ def remove_deleted_records(connection: SalesforceConnection, object_type: str, s
     )
     payload = response.json()
     deleted_ids = [row["id"] for row in payload.get("deletedRecords", [])]
-    if deleted_ids:
-        SalesforceRecord.objects.filter(connection=connection, salesforce_id__in=deleted_ids).delete()
+    SalesforceRecord.objects.filter(connection=connection, salesforce_id__in=deleted_ids).delete()
     return payload.get("latestDateCovered") or since
 
 
 def fetch_all_records(connection: SalesforceConnection) -> dict:
+    started = timezone.now()
     for object_type in OBJECT_FIELDS:
         fetch_records(connection, object_type)
+    connection.records.filter(updated_at__lt=started).delete()
     return {
         object_type: connection.records.filter(object_type=object_type).count()
         for object_type in OBJECT_FIELDS
