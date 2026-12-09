@@ -118,10 +118,9 @@ export default function DecisionPropertiesAside({
             <div id="decision-field-confidence" className="rounded-md transition">
               <InlineSelect
                 ariaLabel="Confidence"
-                value={confidenceScore != null ? String(confidenceScore) : ''}
-                onValueChange={(v) => onConfidenceChange?.(Number(v))}
-                placeholder="Unassigned"
-                options={[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: String(n) }))}
+                value={confidenceScore != null ? String(confidenceScore) : '__unassigned__'}
+                onValueChange={(v) => onConfidenceChange?.(v === '__unassigned__' ? null : Number(v))}
+                options={[{ value: '__unassigned__', label: 'Unassigned' }, ...[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: String(n) }))]}
               />
             </div>
             {errors?.confidence && (

@@ -37,14 +37,14 @@ const renderAside = (props: Partial<React.ComponentProps<typeof DecisionProperti
   );
 
 describe('DecisionPropertiesAside confidence', () => {
-  it('offers only 1 to 5', () => {
+  it('offers Unassigned and 1 to 5', () => {
     renderAside();
 
     const labels = within(screen.getByLabelText('Confidence'))
       .getAllByRole('option')
       .map((option) => option.textContent)
       .filter(Boolean);
-    expect(labels).toEqual(['1', '2', '3', '4', '5']);
+    expect(labels).toEqual(['Unassigned', '1', '2', '3', '4', '5']);
   });
 
   it('saves the picked value as a number', () => {
