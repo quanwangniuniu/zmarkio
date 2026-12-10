@@ -18,13 +18,14 @@ import { googleCalendarApi, type GoogleCalendarStatus } from '@/lib/api/googleCa
 import { facebookApi, type FacebookStatus } from '@/lib/api/facebookApi';
 import { notionIntegrationApi } from '@/lib/api/notionIntegrationApi';
 import { linearApi } from '@/lib/api/linearApi';
+import { salesforceApi, type SalesforceStatus } from '@/lib/api/salesforceApi';
 import { useProjectStore } from '@/lib/projectStore';
 
 interface IntegrationsPanelProps {
   userId: number | string | null;
 }
 
-type IntegrationId = 'slack' | 'zoom' | 'gdocs' | 'gcal' | 'meta' | 'notion' | 'linear';
+type IntegrationId = 'slack' | 'zoom' | 'gdocs' | 'gcal' | 'meta' | 'notion' | 'linear' | 'salesforce';
 
 interface IntegrationRow {
   id: IntegrationId;
@@ -109,6 +110,17 @@ const INTEGRATIONS: IntegrationRow[] = [
       </svg>
     ),
   },
+  {
+    id: 'salesforce',
+    name: 'Salesforce',
+    description: 'CRM accounts, contacts & opportunities',
+    iconBg: '#00A1E0',
+    iconNode: (
+      <svg className="w-5 h-5 text-white" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+        <path d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z" />
+      </svg>
+    ),
+  },
 ];
 
 export default function IntegrationsPanel({ userId }: IntegrationsPanelProps) {
@@ -133,6 +145,7 @@ export default function IntegrationsPanel({ userId }: IntegrationsPanelProps) {
   const [notionConnected, setNotionConnected] = useState<boolean | null>(null);
   const [notionWorkspaceName, setNotionWorkspaceName] = useState<string | null>(null);
   const [linearConnected, setLinearConnected] = useState<boolean | null>(null);
+  const [salesforceStatus, setSalesforceStatus] = useState<SalesforceStatus | null>(null);
   const [loading, setLoading] = useState(true);
 
   const handleLinearStatusChange = useCallback((connected: boolean) => {
@@ -156,6 +169,7 @@ export default function IntegrationsPanel({ userId }: IntegrationsPanelProps) {
       setNotionConnected(null);
       setNotionWorkspaceName(null);
       setLinearConnected(null);
+      setSalesforceStatus(null);
       setLoading(false);
       return;
     }
@@ -164,7 +178,7 @@ export default function IntegrationsPanel({ userId }: IntegrationsPanelProps) {
     const context = activeProject?.id ? { projectId: activeProject.id } : undefined;
 
     const loadAll = async () => {
-      const [slackRes, zoomRes, gdocsRes, gcalRes, metaRes, notionRes, linearRes] = await Promise.allSettled([
+      const [slackRes, zoomRes, gdocsRes, gcalRes, metaRes, notionRes, linearRes, salesforceRes] = await Promise.allSettled([
         slackApi.getStatus(context),
         zoomApi.getStatus(),
         googleDocsApi.getStatus(),
@@ -172,6 +186,7 @@ export default function IntegrationsPanel({ userId }: IntegrationsPanelProps) {
         facebookApi.getStatus(),
         notionIntegrationApi.getStatus(),
         linearApi.getStatus(),
+        salesforceApi.getStatus(),
       ]);
       if (!isActive) return;
       if (slackRes.status === 'fulfilled') {
@@ -212,6 +227,7 @@ export default function IntegrationsPanel({ userId }: IntegrationsPanelProps) {
       } else {
         setLinearConnected(false);
       }
+      setSalesforceStatus(salesforceRes.status === 'fulfilled' ? salesforceRes.value : { connected: false });
       setLoading(false);
     };
 
@@ -421,6 +437,13 @@ export default function IntegrationsPanel({ userId }: IntegrationsPanelProps) {
         return linearConnected
           ? { connected: true, label: 'Connected' }
           : { connected: false, label: 'Not connected' };
+      case 'salesforce':
+        if (salesforceStatus?.needs_reconnect) {
+          return { connected: false, label: 'Reconnect required', labelEmphasis: 'warning' };
+        }
+        return salesforceStatus?.connected
+          ? { connected: true, label: 'Connected' }
+          : { connected: false, label: 'Not connected' };
     }
   };
 
@@ -440,6 +463,8 @@ export default function IntegrationsPanel({ userId }: IntegrationsPanelProps) {
       setIsNotionModalOpen(true);
     } else if (id === 'linear') {
       setIsLinearModalOpen(true);
+    } else if (id === 'salesforce') {
+      router.push('/integrations/salesforce');
     }
   };
 

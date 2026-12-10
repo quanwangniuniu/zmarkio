@@ -23,6 +23,7 @@ const mockOnlyE2eSpecs = [
   /e2e[\\/]budget[\\/]budget-admin-override\.spec\.ts$/,
   /e2e[\\/]campaigns[\\/]platform-sync\.spec\.ts$/,
   /e2e[\\/]meta-ads[\\/]meta-ads-preview-account-switch\.spec\.ts$/,
+  /e2e[\\/]salesforce[\\/]salesforce-integration\.spec\.ts$/,
 ];
 
 /**
@@ -186,6 +187,11 @@ export default defineConfig({
           : undefined,
       },
       testMatch: /e2e[\\/]meta-ads[\\/]meta-ads-preview-account-switch\.spec\.ts$/,
+    },
+    {
+      name: 'salesforce-mock',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: /e2e[\\/]salesforce[\\/]salesforce-integration\.spec\.ts$/,
     },
     {
       /* Real-backend budget flows: multi-user login via issue_budget_e2e_fixtures. */
