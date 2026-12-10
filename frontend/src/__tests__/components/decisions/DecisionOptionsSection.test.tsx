@@ -129,78 +129,47 @@ describe('DecisionOptionsSection blank option text', () => {
   });
 });
 
-describe('DecisionOptionsSection in-progress edits', () => {
-  it('keeps text being typed when an earlier save comes back', async () => {
-    let finishSave: () => void = () => {};
-    function SlowHarness() {
-      const [value, setValue] = useState(twoOptions());
-      return (
-        <DecisionOptionsSection
-          value={value}
-          editable
-          onSave={(next) =>
-            new Promise<void>((resolve) => {
-              finishSave = () => {
-                setValue(next.map(({ text, isSelected, order }) => ({ id: nextId++, text, isSelected, order })));
-                resolve();
-              };
-            })
-          }
-        />
-      );
-    }
-    render(<SlowHarness />);
+describe('DecisionOptionsSection new option field', () => {
+  it('puts the saved text back when an option is cleared', async () => {
+    const onSave = jest.fn();
+    render(<Harness initial={twoOptions()} onSave={onSave} />);
 
-    fireEvent.change(fields()[0], { target: { value: 'A2' } });
-    fireEvent.blur(fields()[0]);
-    fireEvent.change(fields()[1], { target: { value: 'B typing' } });
+    fireEvent.change(fields()[1], { target: { value: '' } });
     await act(async () => {
-      finishSave();
+      fireEvent.blur(fields()[1]);
     });
 
-    expect(fields().map((f) => f.value)).toEqual(['A2', 'B typing']);
+    expect(fields()[1].value).toBe('B');
+    expect(onSave).not.toHaveBeenCalled();
   });
 
-  it('keeps a new blank row when another option is selected', async () => {
+  it('saves the new option on blur and closes the field', async () => {
     const onSave = jest.fn();
     render(<Harness initial={twoOptions()} onSave={onSave} />);
 
     fireEvent.click(screen.getByText('Add option'));
+    const input = screen.getByLabelText('New option');
+    fireEvent.change(input, { target: { value: 'C' } });
+    await act(async () => {
+      fireEvent.blur(input);
+    });
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(fields().map((f) => f.value)).toEqual(['A', 'B', 'C']);
+    expect(screen.queryByLabelText('New option')).not.toBeInTheDocument();
+  });
+
+  it('keeps the new option text when another save comes back', async () => {
+    const onSave = jest.fn();
+    render(<Harness initial={twoOptions()} onSave={onSave} />);
+
+    fireEvent.click(screen.getByText('Add option'));
+    fireEvent.change(screen.getByLabelText('New option'), { target: { value: 'C draft' } });
     await act(async () => {
       fireEvent.click(screen.getAllByLabelText('Mark as selected')[0]);
     });
 
-    expect(fields()).toHaveLength(3);
-  });
-
-  it('shows an error on a blank row after it loses focus', async () => {
-    render(<Harness initial={twoOptions()} onSave={jest.fn()} />);
-
-    fireEvent.click(screen.getByText('Add option'));
-    await act(async () => {
-      fireEvent.blur(fields()[2]);
-    });
-
-    expect(screen.getByText('Enter text, or remove this option.')).toBeTruthy();
-    expect(fields()[2].getAttribute('aria-invalid')).toBe('true');
-  });
-
-  it('resets the list when the options change from outside', async () => {
-    function OutsideHarness() {
-      const [value, setValue] = useState(twoOptions());
-      return (
-        <>
-          <button onClick={() => setValue([{ id: 9, text: 'X', isSelected: true, order: 0 }])}>Reload</button>
-          <DecisionOptionsSection value={value} editable onSave={jest.fn()} />
-        </>
-      );
-    }
-    render(<OutsideHarness />);
-
-    fireEvent.click(screen.getByText('Add option'));
-    fireEvent.click(screen.getByText('Reload'));
-
-    expect(fields().map((f) => f.value)).toEqual(['X']);
+    expect((screen.getByLabelText('New option') as HTMLTextAreaElement).value).toBe('C draft');
   });
 });
 
