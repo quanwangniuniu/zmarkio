@@ -1,4 +1,7 @@
+import { useDispatch } from 'react-redux';
 import { useAuthStore } from '../lib/authStore';
+import type { AppDispatch } from '../store';
+import { completeLogin } from '../store/modules/auth';
 import { useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
 import { LoginRequest, RegisterRequest, RegisterResponse, ApiResponse, FormValidation } from '../types/auth';
@@ -18,6 +21,7 @@ export default function useAuth() {
   } = useAuthStore();
   
   const router = useRouter();
+  const dispatch = useDispatch<AppDispatch>();
 
   // Login function with enhanced, normalized error handling
   const login = async (credentials: LoginRequest): Promise<ApiResponse<void>> => {
@@ -28,8 +32,14 @@ export default function useAuth() {
       const result = await storeLogin(credentials.email, credentials.password);
 
       if (result.success) {
+        await dispatch(completeLogin(result.session));
         router.push(buildUrl('/overview'));
         return { success: true };
+      }
+
+      // Org admin — the login page shows the MFA step instead.
+      if (result.mfa) {
+        return { success: false, mfa: result.mfa };
       }
 
       // Normalize store-level errors into the shared ApiResponse shape
@@ -102,6 +112,7 @@ export default function useAuth() {
       const loginResult = await storeLogin(userData.email, userData.password);
 
       if (loginResult.success) {
+        await dispatch(completeLogin(loginResult.session));
         router.push(buildUrl('/overview'));
         return { success: true };
       }

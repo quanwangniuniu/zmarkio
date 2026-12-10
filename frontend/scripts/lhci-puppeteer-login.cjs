@@ -12,9 +12,18 @@
  *
  * LHCI requires this hook so Lighthouse attaches to the same Puppeteer browser (CDP port).
  */
-const { getBaseUrl, getCredentials } = require('./lhci-lib.cjs');
+const { getBaseUrl, getCredentials, requireMfaSecret } = require('./lhci-lib.cjs');
+const { totp } = require('../e2e/mfa/totp.cjs');
 
 let sessionReady = false;
+
+function hasAuthToken() {
+  try {
+    return Boolean(JSON.parse(localStorage.getItem('auth-storage-v1') || '{}')?.state?.token);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * @param {import('puppeteer').Browser} browser
@@ -85,20 +94,18 @@ module.exports = async function lhciPuppeteerLogin(browser, _context) {
 
     await page.click('form button[type="submit"]');
 
+    // An org admin gets the MFA step before the session is stored: enter the current code.
+    const codeInput = await Promise.race([
+      page.waitForSelector('input[name="code"]', { visible: true, timeout: 90_000 }).catch(() => null),
+      page.waitForFunction(hasAuthToken, { timeout: 90_000 }).then(() => null, () => null),
+    ]);
+    if (codeInput) {
+      await page.type('input[name="code"]', await totp(requireMfaSecret(creds.email)), { delay: 5 });
+      await page.click('form button[type="submit"]');
+    }
+
     try {
-      await page.waitForFunction(
-        () => {
-          try {
-            const raw = localStorage.getItem('auth-storage-v1');
-            if (!raw) return false;
-            const parsed = JSON.parse(raw);
-            return Boolean(parsed?.state?.token);
-          } catch {
-            return false;
-          }
-        },
-        { timeout: 90_000 }
-      );
+      await page.waitForFunction(hasAuthToken, { timeout: 90_000 });
     } catch {
       throw new Error(
         'LHCI login did not produce auth-storage-v1 (check LHCI_AUTH_EMAIL / LHCI_AUTH_PASSWORD, API reachability, and email verification).'

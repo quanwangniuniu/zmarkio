@@ -88,6 +88,7 @@ class AdminOverrideAuditTest(TestCase):
     def test_org_admin_override_on_module_path_is_logged(self):
         req = self.factory.put('/api/campaigns/1/approve/')
         req.user = self.org_admin_user
+        req.auth = {'mfa_verified': True}
         resp = self.middleware.process_view(req, dummy_view, (), {})
         self.assertIsNone(resp)
 
@@ -109,6 +110,7 @@ class AdminOverrideAuditTest(TestCase):
     def test_org_admin_bypass_on_non_module_path_is_not_logged(self):
         req = self.factory.get('/api/health/')
         req.user = self.org_admin_user
+        req.auth = {'mfa_verified': True}
         resp = self.middleware.process_view(req, dummy_view, (), {})
         self.assertIsNone(resp)
         self.assertEqual(AdminOverrideAudit.objects.count(), 0)

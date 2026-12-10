@@ -45,12 +45,16 @@ async function ensureProject() {
     `[lhci] ensure-project: apiBase=${base} projectName=${projectName}\n`
   );
 
-  await registerUserIfNotExists(base, creds.email, creds.password);
+  // Local cleanup (lhci-run.cjs) removes only what this run created.
+  if (await registerUserIfNotExists(base, creds.email, creds.password)) {
+    process.env.LHCI_REGISTERED_THIS_RUN = '1';
+  }
   const token = await loginWithApi(base, creds.email, creds.password);
 
   let project = await findProjectByName(base, token, projectName);
   if (!project) {
     project = await createProject(base, token, projectName);
+    process.env.LHCI_CREATED_ORG = String(project.organization.id);
   }
 
   if (project == null || project.id == null) {

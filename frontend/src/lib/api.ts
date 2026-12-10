@@ -11,6 +11,9 @@ import {
   GoogleAuthResponse,
   SetPasswordRequest,
   ChangePasswordResponse,
+  MfaChallengeResponse,
+  MfaEnrollConfirmResponse,
+  MfaEnrollStartResponse,
 } from '../types/auth';
 import { isRetryableAuthError } from './authMessages';
 
@@ -417,6 +420,9 @@ function notifySessionEvicted() {
   window.location.href = '/login';
 }
 
+// SessionStorage key the login page reads for an MFA step started by Google sign-in.
+export const MFA_CHALLENGE_STORAGE_KEY = 'mfa_challenge';
+
 // Request interceptor to add auth token to requests
 api.interceptors.request.use(
   (config) => {
@@ -483,7 +489,9 @@ api.interceptors.response.use(
     const isAuthEndpoint =
       url === '/auth/login/' ||
       url === '/auth/token/refresh/' ||
-      url === '/auth/logout/';
+      url === '/auth/logout/' ||
+      // A 401 here means the short-lived mfa_token expired, not the session.
+      url === '/auth/mfa/verify/';
 
     if (status === 401 && !isAuthEndpoint && !shouldBypassGlobalLogout) {
       if (typeof window !== 'undefined' && config && !config._retry) {
@@ -524,6 +532,11 @@ api.interceptors.response.use(
       }
     }
 
+    // An org admin's token has not passed MFA: sign in again to complete it.
+    if (typeof window !== 'undefined' && status === 403 && responseData?.errorCode === 'MFA_REQUIRED') {
+      endSession();
+    }
+
     if (
       typeof window !== 'undefined' &&
       (status === 402 || status === 409 || status === 422) &&
@@ -540,7 +553,7 @@ api.interceptors.response.use(
 
 // Authentication API functions - connected to Django backend
 export const authAPI = {
-  login: async (credentials: LoginRequest): Promise<LoginResponse> => {
+  login: async (credentials: LoginRequest): Promise<LoginResponse | MfaChallengeResponse> => {
     const response = await api.post('/auth/login/', credentials);
     return response.data;
   },
@@ -616,6 +629,27 @@ export const authAPI = {
 
   changePassword: async(current_password: string, new_password: string): Promise<ChangePasswordResponse> => {
     const response = await api.post('/auth/change-password/', { current_password, new_password });
+    return response.data;
+  },
+
+  verifyMfa: async (
+    codes: { code: string } | { recovery_code: string },
+    mfaToken?: string,
+  ): Promise<LoginResponse> => {
+    const response = await api.post('/auth/mfa/verify/', mfaToken ? { ...codes, mfa_token: mfaToken } : codes);
+    return response.data;
+  },
+
+  startMfaEnrollment: async (mfaToken?: string): Promise<MfaEnrollStartResponse> => {
+    const response = await api.post('/auth/mfa/enroll/start/', mfaToken ? { mfa_token: mfaToken } : {});
+    return response.data;
+  },
+
+  confirmMfaEnrollment: async (code: string, mfaToken?: string): Promise<MfaEnrollConfirmResponse> => {
+    const response = await api.post(
+      '/auth/mfa/enroll/confirm/',
+      mfaToken ? { code, mfa_token: mfaToken } : { code },
+    );
     return response.data;
   },
 
