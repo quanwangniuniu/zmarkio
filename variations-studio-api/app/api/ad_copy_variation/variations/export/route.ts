@@ -84,13 +84,6 @@ export async function GET(request: Request) {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const filename = `variations-${platform}-${stamp}.csv`;
 
-  // Streamed and walked by keyset, so a large project never pays for a deep
-  // OFFSET. One page per pull, rather than a loop in start(): the next query
-  // runs only once the consumer has drained the last page, so a slow download
-  // holds one page in memory instead of the whole export. Cancelling the
-  // stream stops production on its own, since pull() is then never called
-  // again, and a rejected pull() errors the stream the way the explicit
-  // controller.error did.
   let after: { at: string; id: bigint } | null = null;
 
   const stream = new ReadableStream<Uint8Array>({

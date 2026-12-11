@@ -1,11 +1,5 @@
 const MUST_QUOTE = /[",\r\n]/;
 
-// A cell beginning with one of these executes as a formula when the file is
-// opened in a spreadsheet, so it takes a leading apostrophe — the same set and
-// the same neutralisation backend/csm/views_quality.py applies to its report.
-// The apostrophe is part of the file, so copy that legitimately leads with "-"
-// or "+" ("-50% off") carries it into the platform upload: fidelity traded for
-// one escaping rule shared with the rest of the product.
 const FORMULA_LEAD = /^[=+\-@\t\r]/;
 
 function csvCell(value: unknown): string {
