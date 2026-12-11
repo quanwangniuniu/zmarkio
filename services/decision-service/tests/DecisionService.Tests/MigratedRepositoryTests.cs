@@ -223,7 +223,11 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
     [Fact]
     public async Task Transition_commits_and_records_history()
     {
-        var created = await repository.CreateAsync(ProjectId, UserId, Draft("Commit me"), CancellationToken.None);
+        var draft = Draft("Commit me");
+        var created = await repository.CreateAsync(ProjectId, UserId, draft with
+        {
+            Options = [.. draft.Options!, new DecisionOptionInput("Hold", false, 1)]
+        }, CancellationToken.None);
 
         Assert.Null(await repository.TransitionAsync(
             created.Slug,
@@ -308,7 +312,7 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
         await Assert.ThrowsAsync<DecisionValidationException>(
             () => repository.CreateAsync(ConfiguredProjectId, UserId, Draft("Hidden metric"), CancellationToken.None));
 
-        Assert.Equal(("metric", "period"), (metric.Field, period.Field));
+        Assert.Equal(("metric", "period"), (Assert.Single(metric.Errors.Keys), Assert.Single(period.Errors.Keys)));
         Assert.NotNull(await repository.UpdateSignalAsync(created.Slug, signalId, Signal("CTR"), CancellationToken.None));
         Assert.NotNull(await repository.CreateSignalAsync(created.Slug, UserId, Signal("CPA"), CancellationToken.None));
         Assert.NotNull(await repository.CreateSignalAsync(created.Slug, UserId, Signal("CPM"), CancellationToken.None));
@@ -839,7 +843,11 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
     [Fact]
     public async Task CreateReview_marks_committed_decision_reviewed()
     {
-        var created = await repository.CreateAsync(ProjectId, UserId, Draft("Review me"), CancellationToken.None);
+        var draft = Draft("Review me");
+        var created = await repository.CreateAsync(ProjectId, UserId, draft with
+        {
+            Options = [.. draft.Options!, new DecisionOptionInput("Hold", false, 1)]
+        }, CancellationToken.None);
 
         Assert.Null(await repository.CreateReviewAsync(
             created.Slug,
@@ -970,7 +978,7 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
                 await repository.CreateAsync(ProjectId, UserId, Draft("Must not exist", parentIds), CancellationToken.None);
             }
         });
-        Assert.Equal("parentDecisionIds", error.Field);
+        Assert.Equal("parentDecisionIds", Assert.Single(error.Errors.Keys));
         Assert.Equal(selfParent
             ? $"Decision {badId} cannot be its own parent."
             : $"Decision {badId} does not exist in this project.", error.Message);

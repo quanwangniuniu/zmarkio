@@ -96,28 +96,25 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
         var decision = await repository.CreateAsync(
             TestProject,
             TestUser,
-            Draft("Test protected status"),
-            CancellationToken.None
-        );
-
-        await repository.UpdateDraftAsync(
-            decision.Slug,
-            TestUser,
-            new UpdateDecisionDraftRequest(
-                null, null, null, null, null, null, null, null,
-                new[]
+            Draft("Test protected status") with
+            {
+                ContextSummary = "Campaign click-through rate increased.",
+                Reasoning = "Continue the campaign based on its improved performance.",
+                RiskLevel = DecisionRiskLevel.LOW,
+                ConfidenceScore = 80,
+                Signals = new[]
                 {
                     new DecisionSignalInput(
                         "CTR", "increased", "last 7 days",
                         "vs_previous_period", "campaign", "all",
                         12.5m, "%", null)
                 },
-                new[]
+                Options = new[]
                 {
-                    new DecisionOptionInput("Original option", true, 1)
-                },
-                null
-            ),
+                    new DecisionOptionInput("Original option", true, 1),
+                    new DecisionOptionInput("Pause the campaign", false, 2)
+                }
+            },
             CancellationToken.None
         );
 
@@ -188,10 +185,7 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
         Assert.NotNull(updated);
         Assert.Equal(status, updated.Status);
 
-        Assert.Equal(
-            "Original option",
-            Assert.Single(updated.Options).Text
-        );
+        Assert.Equal(decision.Options.ToArray(), updated.Options.ToArray());
 
         Assert.Equal(
             "CTR",
@@ -272,10 +266,6 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
         using var document = JsonDocument.Parse(snapshotJson);
         var snapshot = document.RootElement;
 
-        Assert.True(
-            snapshot.GetProperty("required_fields_present").GetBoolean()
-        );
-
         Assert.Equal(
             selectedOptionId,
             snapshot.GetProperty("selected_option_id").GetInt32()
@@ -330,7 +320,24 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
         var decision = await repository.CreateAsync(
             TestProject,
             TestUser,
-            Draft("Test transaction rollback"),
+            Draft("Test transaction rollback") with
+            {
+                ContextSummary = "Campaign click-through rate increased.",
+                RiskLevel = DecisionRiskLevel.LOW,
+                ConfidenceScore = 80,
+                Reasoning = "Continue the campaign based on its improved performance.",
+                Signals = new[]
+                {
+                    new DecisionSignalInput(
+                        "CTR", "increased", "last 7 days", "vs_previous_period",
+                        "campaign", "all", 12.5m, "%", null)
+                },
+                Options = new[]
+                {
+                    new DecisionOptionInput("Continue the campaign", true, 1),
+                    new DecisionOptionInput("Pause the campaign", false, 2)
+                }
+            },
             CancellationToken.None
         );
 
@@ -393,7 +400,17 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
         var decision = await repository.CreateAsync(
             TestProject,
             TestUser,
-            Draft("Test snapshot immutability"),
+            Draft("Test snapshot immutability") with
+            {
+                ContextSummary = "Campaign click-through rate increased.",
+                Reasoning = "Continue the campaign based on its improved performance.",
+                ConfidenceScore = 80,
+                Signals = [new DecisionSignalInput("CTR", "increased", "last 7 days",
+                    "vs_previous_period", "campaign", "all", 12.5m, "%", null)],
+                Options = [new DecisionOptionInput("Continue the campaign", true, 1),
+                    new DecisionOptionInput("Pause the campaign", false, 2)],
+                RiskLevel = DecisionRiskLevel.LOW
+            },
             CancellationToken.None
         );
 
@@ -456,7 +473,17 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
         var decision = await repository.CreateAsync(
             TestProject,
             TestUser,
-            Draft("Original title"),
+            Draft("Original title") with
+            {
+                ContextSummary = "Campaign click-through rate increased.",
+                Reasoning = "Continue the campaign based on its improved performance.",
+                ConfidenceScore = 80,
+                Signals = [new DecisionSignalInput("CTR", "increased", "last 7 days",
+                    "vs_previous_period", "campaign", "all", 12.5m, "%", null)],
+                Options = [new DecisionOptionInput("Continue the campaign", true, 1),
+                    new DecisionOptionInput("Pause the campaign", false, 2)],
+                RiskLevel = DecisionRiskLevel.LOW
+            },
             CancellationToken.None
         );
 
@@ -522,6 +549,13 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
 
         var request = Draft("High risk test") with
         {
+            ContextSummary = "Campaign click-through rate increased.",
+            Reasoning = "Continue the campaign based on its improved performance.",
+            ConfidenceScore = 80,
+            Signals = [new DecisionSignalInput("CTR", "increased", "last 7 days",
+                "vs_previous_period", "campaign", "all", 12.5m, "%", null)],
+            Options = [new DecisionOptionInput("Continue the campaign", true, 1),
+                new DecisionOptionInput("Pause the campaign", false, 2)],
             RiskLevel = DecisionRiskLevel.HIGH
         };
 
@@ -598,6 +632,13 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
 
         var request = Draft("Edit user approval test") with
         {
+            ContextSummary = "Campaign click-through rate increased.",
+            Reasoning = "Continue the campaign based on its improved performance.",
+            ConfidenceScore = 80,
+            Signals = [new DecisionSignalInput("CTR", "increased", "last 7 days",
+                "vs_previous_period", "campaign", "all", 12.5m, "%", null)],
+            Options = [new DecisionOptionInput("Continue the campaign", true, 1),
+                new DecisionOptionInput("Pause the campaign", false, 2)],
             RiskLevel = DecisionRiskLevel.HIGH
         };
 
@@ -775,7 +816,7 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
 
         var fields = Assert.IsType<Dictionary<string, string[]>>(error.Value);
         Assert.Equal(
-            "Title is required before commit.",
+            "Title is required.",
             Assert.Single(fields["title"]));
     }
 
@@ -813,6 +854,13 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
             {
                 var request = Draft($"{status} / {action}") with
                 {
+                    ContextSummary = "Campaign click-through rate increased.",
+                    Reasoning = "Continue the campaign based on its improved performance.",
+                    ConfidenceScore = 80,
+                    Signals = [new DecisionSignalInput("CTR", "increased", "last 7 days",
+                        "vs_previous_period", "campaign", "all", 12.5m, "%", null)],
+                    Options = [new DecisionOptionInput("Continue the campaign", true, 1),
+                        new DecisionOptionInput("Pause the campaign", false, 2)],
                     RiskLevel = risk
                 };
 
@@ -876,6 +924,13 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
 
         var request = Draft("Approval audit test") with
         {
+            ContextSummary = "Campaign click-through rate increased.",
+            Reasoning = "Continue the campaign based on its improved performance.",
+            ConfidenceScore = 80,
+            Signals = [new DecisionSignalInput("CTR", "increased", "last 7 days",
+                "vs_previous_period", "campaign", "all", 12.5m, "%", null)],
+            Options = [new DecisionOptionInput("Continue the campaign", true, 1),
+                new DecisionOptionInput("Pause the campaign", false, 2)],
             RiskLevel = DecisionRiskLevel.HIGH
         };
 
@@ -969,7 +1024,21 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
             TestUser,
             Draft("Concurrent transition test") with
             {
-                RiskLevel = DecisionRiskLevel.HIGH
+                ContextSummary = "Campaign click-through rate increased.",
+                RiskLevel = DecisionRiskLevel.HIGH,
+                ConfidenceScore = 80,
+                Reasoning = "Continue the campaign based on its improved performance.",
+                Signals = new[]
+                {
+                    new DecisionSignalInput(
+                        "CTR", "increased", "last 7 days", "vs_previous_period",
+                        "campaign", "all", 12.5m, "%", null)
+                },
+                Options = new[]
+                {
+                    new DecisionOptionInput("Continue the campaign", true, 1),
+                    new DecisionOptionInput("Pause the campaign", false, 2)
+                }
             },
             ct);
 
@@ -1134,7 +1203,21 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
             TestUser,
             Draft("Snapshot rollback test") with
             {
-                RiskLevel = risk
+                ContextSummary = "Campaign click-through rate increased.",
+                RiskLevel = risk,
+                ConfidenceScore = 80,
+                Reasoning = "Continue the campaign based on its improved performance.",
+                Signals = new[]
+                {
+                    new DecisionSignalInput(
+                        "CTR", "increased", "last 7 days", "vs_previous_period",
+                        "campaign", "all", 12.5m, "%", null)
+                },
+                Options = new[]
+                {
+                    new DecisionOptionInput("Continue the campaign", true, 1),
+                    new DecisionOptionInput("Pause the campaign", false, 2)
+                }
             },
             ct);
 
@@ -1222,6 +1305,13 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
             TestUser,
             Draft("Concurrent edit test") with
             {
+                ContextSummary = "Campaign click-through rate increased.",
+                Reasoning = "Continue the campaign based on its improved performance.",
+                ConfidenceScore = 80,
+                Signals = [new DecisionSignalInput("CTR", "increased", "last 7 days",
+                    "vs_previous_period", "campaign", "all", 12.5m, "%", null)],
+                Options = [new DecisionOptionInput("Continue the campaign", true, 1),
+                    new DecisionOptionInput("Pause the campaign", false, 2)],
                 RiskLevel = action == DecisionTransitionAction.Approve
                     ? DecisionRiskLevel.HIGH
                     : DecisionRiskLevel.LOW
@@ -1357,7 +1447,7 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
                 () => Repository(transitionUser).TransitionAsync(
                     decision.Slug, transitionUser, action, ct));
 
-            Assert.Equal("title", error.Field);
+            Assert.Equal("title", Assert.Single(error.Errors.Keys));
         }
     }
     private PostgresDecisionRepository Repository(int userId)

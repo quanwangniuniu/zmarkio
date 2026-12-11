@@ -20,8 +20,17 @@ public sealed class InMemoryDecisionApprovalTests
             Topic: "campaign",
             IsReferenceCase: false,
             PlannedDecisionDate: null,
-            Signals: null,
-            Options: null,
+            Signals: new[]
+            {
+                new DecisionSignalInput(
+                    "Cost per click", "increased", "last 7 days", "vs_previous_period",
+                    "campaign", "all", 15m, "%", null)
+            },
+            Options: new[]
+            {
+                new DecisionOptionInput("Pause the campaign", true, 1),
+                new DecisionOptionInput("Continue the campaign", false, 2)
+            },
             ParentDecisionIds: null
         );
 
@@ -152,7 +161,7 @@ public sealed class InMemoryDecisionApprovalTests
             Assert.Single(afterRejectedApproval.CommitRecords));
     }
     [Fact]
-    public async Task Stale_edit_cannot_overwrite_completed_approval()
+    public async Task Stale_edit_cannot_overwrite_completed_approva()
     {
         using var timeout = new CancellationTokenSource(
             TimeSpan.FromSeconds(15));
@@ -164,15 +173,24 @@ public sealed class InMemoryDecisionApprovalTests
             1,
             new CreateDecisionDraftRequest(
                 Title: "Preserve completed approval",
-                ContextSummary: null,
+                ContextSummary: "Campaign costs increased over the last week.",
                 RiskLevel: DecisionRiskLevel.HIGH,
-                ConfidenceScore: null,
-                Reasoning: null,
+                ConfidenceScore: 80,
+                Reasoning: "Pause the campaign while the team reviews the cost increase.",
                 Topic: null,
                 IsReferenceCase: false,
                 PlannedDecisionDate: null,
-                Signals: null,
-                Options: null,
+                Signals: new[]
+                {
+                    new DecisionSignalInput(
+                        "Cost per click", "increased", "last 7 days", "vs_previous_period",
+                        "campaign", "all", 15m, "%", null)
+                },
+                Options: new[]
+                {
+                    new DecisionOptionInput("Pause the campaign", true, 1),
+                    new DecisionOptionInput("Continue the campaign", false, 2)
+                },
                 ParentDecisionIds: null
             ),
             ct);
@@ -192,21 +210,28 @@ public sealed class InMemoryDecisionApprovalTests
             TaskCreationOptions.RunContinuationsAsynchronously);
 
         var options = new GatedOptions(
-            new[] { new DecisionOptionInput("Stale option", true, 1) },
+            new[] { new DecisionOptionInput("Stale option", true, 1),
+                new DecisionOptionInput("Continue the campaign", false, 2)
+            },
             editReachedGate,
             releaseEdit.Task,
             ct);
 
         var editRequest = new UpdateDecisionDraftRequest(
             Title: "Stale edit must not be saved",
-            ContextSummary: null,
-            RiskLevel: null,
-            ConfidenceScore: null,
-            Reasoning: null,
+            ContextSummary: "Campaign costs increased over the last week.",
+            RiskLevel: DecisionRiskLevel.HIGH,
+            ConfidenceScore: 80,
+            Reasoning: "Pause the campaign while the team reviews the cost increase.",
             Topic: null,
             IsReferenceCase: null,
             PlannedDecisionDate: null,
-            Signals: null,
+            Signals: new[]
+            {
+                new DecisionSignalInput(
+                    "Cost per click", "increased", "last 7 days", "vs_previous_period",
+                    "campaign", "all", 15m, "%", null)
+            },
             Options: options,
             ParentDecisionIds: null
         );
@@ -240,7 +265,7 @@ public sealed class InMemoryDecisionApprovalTests
         Assert.NotNull(final);
         Assert.Equal(DecisionStatus.COMMITTED, final.Status);
         Assert.Equal(decision.Title, final.Title);
-        Assert.Empty(final.Options);
+        Assert.Equal(decision.Options.ToArray(), final.Options.ToArray());
 
         var audit = repository.GetAudit(decision.Slug);
         Assert.NotNull(audit);

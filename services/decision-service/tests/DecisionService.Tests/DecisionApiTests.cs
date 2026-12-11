@@ -15,6 +15,7 @@ using Xunit;
 
 namespace DecisionService.Tests;
 
+// Send requests through the HTTP pipeline and verify the contracts visible to clients.
 public sealed class DecisionApiTests
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -246,6 +247,51 @@ public sealed class DecisionApiTests
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var reloaded = (await client.GetFromJsonAsync<DecisionDetailDto>($"/api/decisions/drafts/{before.Slug}", JsonOptions))!;
         DraftMergePatchTests.AssertApplied(before, reloaded, "{}");
+    }
+
+    public sealed class Readiness(MigratedDatabase database) : IClassFixture<MigratedDatabase>
+    {
+        // Seed an incomplete decision in a valid source state, as can occur with legacy data.
+        // Each endpoint must return both field errors in the same HTTP 400 response.
+        [Theory]
+        [InlineData("commit", DecisionStatus.DRAFT)]
+        [InlineData("approve", DecisionStatus.AWAITING_APPROVAL)]
+        [InlineData("mark_reviewed", DecisionStatus.COMMITTED)]
+        [InlineData("archive", DecisionStatus.COMMITTED)]
+        public async Task Transition_returns_all_readiness_errors(string route, DecisionStatus status)
+        {
+            var repository = database.Repository();
+            var request = DecisionReadinessValidatorTests.ReadyDraft() with
+            {
+                Signals = [],
+                Options = [new("Launch", true, 1)]
+            };
+            var decision = await repository.CreateAsync(MigratedDatabase.ProjectId, MigratedDatabase.UserId,
+                request, CancellationToken.None);
+            await using var seed = database.DataSource.CreateCommand(
+                "UPDATE decisions SET status = @status, committed_by_id = @submitter WHERE id = @id");
+            seed.Parameters.AddWithValue("status", status.ToString());
+            seed.Parameters.AddWithValue("submitter", MigratedDatabase.UserId);
+            seed.Parameters.AddWithValue("id", decision.Id);
+            await seed.ExecuteNonQueryAsync();
+
+            await using var factory = new DecisionApiFactory(authenticated: true);
+            await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<IDecisionRepository>();
+                services.AddSingleton<IDecisionRepository>(repository);
+            }));
+            using var client = host.CreateClient();
+            client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+            using var response = await client.PostAsync($"/api/decisions/{decision.Slug}/{route}", null);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var errors = await response.Content.ReadFromJsonAsync<Dictionary<string, string[]>>();
+            Assert.NotNull(errors);
+            Assert.Equal(2, errors.Count);
+            Assert.Equal("At least one signal is required.", Assert.Single(errors["signals"]));
+            Assert.Equal("At least two options are required.", Assert.Single(errors["options"]));
+        }
     }
 
     private sealed class DecisionApiFactory(bool authenticated) : WebApplicationFactory<Program>
