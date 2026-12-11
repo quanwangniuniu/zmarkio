@@ -20,7 +20,12 @@ jest.mock('@/lib/orgCustomization/optionConfig', () => ({ ...jest.requireActual(
 jest.mock('@/components/tasks/detail/InlineSelect', () => ({ __esModule: true, default: ({ value, onValueChange, options, ariaLabel }: any) =>
   <select aria-label={ariaLabel} value={value} onChange={e => onValueChange(e.target.value)}>{options.map((option: any) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> }));
 jest.mock('@/components/decisions/detail/DecisionCommitChecklistAside', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/components/decisions/detail/DecisionOptionsSection', () => ({ __esModule: true, default: () => null }));
+// Add a blank option and show the section's group error.
+jest.mock('@/components/decisions/detail/DecisionOptionsSection', () => ({ __esModule: true, default: ({ value, editable, error, onSave }: any) =>
+  editable ? <div>
+    <button type="button" onClick={() => onSave([...value, { text: '  ', isSelected: false, order: value.length }])}>Add blank option</button>
+    {error && <p>{error}</p>}
+  </div> : null }));
 jest.mock('@/components/decisions/detail/DecisionSignalsSection', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/decisions/detail/DecisionReviewsSection', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/decisions/detail/DecisionExecutionSummarySection', () => ({ __esModule: true, default: () => null }));
@@ -132,4 +137,77 @@ it.each(['page', 'panel'])('%s preserves reasoning when another editor changes t
   await waitFor(() => expect(saved.title).toBe('Changed title'));
   expect((DecisionAPI.patchDraft as jest.Mock).mock.calls[0][1]).toMatchObject({ title: 'Changed title' });
   expect(saved.reasoning).toBe(initial.reasoning);
+});
+
+const titleError = 'Title must be 255 characters or fewer.';
+
+async function saveTitle(kind: string, value: string) {
+  fireEvent.change(fieldInput('title'), { target: { value } });
+  fireEvent.blur(fieldInput('title'));
+  if (kind === 'panel') fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+}
+
+it.each(['page', 'panel'])('%s blocks a title over 255 characters until it is fixed', async (kind) => {
+  render(editor(kind));
+  await openEditor(kind);
+
+  await saveTitle(kind, 'x'.repeat(256));
+
+  expect(await screen.findByText(titleError)).toBeInTheDocument();
+  expect(fieldInput('title')).toHaveAttribute('aria-invalid', 'true');
+  expect(DecisionAPI.patchDraft).not.toHaveBeenCalled();
+
+  fireEvent.change(fieldInput('title'), { target: { value: 'x'.repeat(255) } });
+  expect(screen.queryByText(titleError)).not.toBeInTheDocument();
+
+  await saveTitle(kind, 'x'.repeat(255));
+  await waitFor(() => expect(saved.title).toBe('x'.repeat(255)));
+});
+
+it.each(['page', 'panel'])('%s shows the title counter from 230 characters', async (kind) => {
+  render(editor(kind));
+  await openEditor(kind);
+
+  fireEvent.change(fieldInput('title'), { target: { value: 'x'.repeat(229) } });
+  expect(screen.queryByText('229/255')).not.toBeInTheDocument();
+
+  fireEvent.change(fieldInput('title'), { target: { value: 'x'.repeat(230) } });
+  expect(screen.getByText('230/255')).toBeInTheDocument();
+});
+
+it('panel drops field errors when editing is cancelled', async () => {
+  render(editor('panel'));
+  await openEditor('panel');
+  await saveTitle('panel', 'x'.repeat(256));
+  expect(await screen.findByText(titleError)).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await openEditor('panel');
+
+  expect(fieldInput('title')).toHaveValue(initial.title);
+  expect(screen.queryByText(titleError)).not.toBeInTheDocument();
+  expect(DecisionAPI.patchDraft).not.toHaveBeenCalled();
+});
+
+it('panel does not save a confidence outside 1-5', async () => {
+  // A value saved before the API checked the range.
+  saved = { ...initial, confidenceScore: 87 };
+  render(editor('panel'));
+  await openEditor('panel');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+  expect(await screen.findByText('Confidence must be between 1 and 5.')).toBeInTheDocument();
+  expect(DecisionAPI.patchDraft).not.toHaveBeenCalled();
+});
+
+it('panel does not save a blank option', async () => {
+  render(editor('panel'));
+  await openEditor('panel');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Add blank option' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+  expect(await screen.findByText('Option text cannot be empty.')).toBeInTheDocument();
+  expect(DecisionAPI.patchDraft).not.toHaveBeenCalled();
 });
