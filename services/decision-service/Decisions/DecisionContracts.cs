@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 
 namespace DecisionService.Decisions;
@@ -113,16 +114,16 @@ public sealed record DecisionListResponse(
 );
 
 public sealed record CreateDecisionDraftRequest(
-    string? Title,
+    [MaxLength(255, ErrorMessage = "Title must be 255 characters or fewer.")] string? Title,
     string? ContextSummary,
     DecisionRiskLevel? RiskLevel,
-    int? ConfidenceScore,
+    [Range(1, 5, ErrorMessage = "Confidence must be between 1 and 5.")] int? ConfidenceScore,
     string? Reasoning,
-    string? Topic,
+    [RegularExpression(TopicKeyRule.Pattern, ErrorMessage = TopicKeyRule.Message)] string? Topic,
     bool IsReferenceCase,
     DateTimeOffset? PlannedDecisionDate,
     IReadOnlyList<DecisionSignalInput>? Signals,
-    IReadOnlyList<DecisionOptionInput>? Options,
+    [UniqueOptionOrder] IReadOnlyList<DecisionOptionInput>? Options,
     IReadOnlyList<int>? ParentDecisionIds,
     [property: JsonPropertyName("origin_meeting_id")] int? OriginMeetingId = null
 );
@@ -164,6 +165,7 @@ public sealed record UpdateDecisionDraftRequest
     }
 
     private string? title;
+    [MaxLength(255, ErrorMessage = "Title must be 255 characters or fewer.")]
     public string? Title
     {
         get => title;
@@ -206,6 +208,7 @@ public sealed record UpdateDecisionDraftRequest
     public bool HasRiskLevel { get; private set; }
 
     private int? confidenceScore;
+    [Range(1, 5, ErrorMessage = "Confidence must be between 1 and 5.")]
     public int? ConfidenceScore
     {
         get => confidenceScore;
@@ -247,9 +250,11 @@ public sealed record UpdateDecisionDraftRequest
     [JsonIgnore]
     public bool HasPlannedDecisionDate { get; private set; }
 
+    [RegularExpression(TopicKeyRule.Pattern, ErrorMessage = TopicKeyRule.Message)]
     public string? Topic { get; init; }
     public bool? IsReferenceCase { get; init; }
     public IReadOnlyList<DecisionSignalInput>? Signals { get; init; }
+    [UniqueOptionOrder]
     public IReadOnlyList<DecisionOptionInput>? Options { get; init; }
     public IReadOnlyList<int>? ParentDecisionIds { get; init; }
     [JsonPropertyName("origin_meeting_id")]
@@ -269,6 +274,8 @@ public sealed record DecisionSignalInput(
 );
 
 public sealed record DecisionOptionInput(
+    [Required(ErrorMessage = "Option text cannot be empty.")]
+    [MaxLength(1000, ErrorMessage = "Option text must be 1000 characters or fewer.")]
     string Text,
     bool IsSelected,
     int Order

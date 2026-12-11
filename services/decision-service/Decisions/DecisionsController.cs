@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 
 namespace DecisionService.Decisions;
@@ -65,7 +66,7 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
     [HttpPost("topic-labels/{topic}")]
     [HttpPatch("topic-labels/{topic}")]
     public async Task<ActionResult<DecisionTopicLabelResponse>> UpsertTopicLabel(
-        [FromRoute] string topic,
+        [FromRoute, RegularExpression(TopicKeyRule.Pattern, ErrorMessage = TopicKeyRule.Message)] string topic,
         [FromBody] DecisionTopicLabelRequest request,
         [FromQuery] int? projectId,
         CancellationToken cancellationToken
@@ -98,7 +99,11 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
     }
 
     [HttpDelete("topic-labels/{topic}")]
-    public async Task<IActionResult> DeleteTopicLabel([FromRoute] string topic, [FromQuery] int? projectId, CancellationToken cancellationToken)
+    public async Task<IActionResult> DeleteTopicLabel(
+        [FromRoute, RegularExpression(TopicKeyRule.Pattern, ErrorMessage = TopicKeyRule.Message)] string topic,
+        [FromQuery] int? projectId,
+        CancellationToken cancellationToken
+    )
     {
         projectId ??= ProjectId();
         if (projectId is null)
