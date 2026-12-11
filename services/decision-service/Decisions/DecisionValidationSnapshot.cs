@@ -2,7 +2,7 @@ namespace DecisionService.Decisions;
 
 internal static class DecisionValidationSnapshot
 {
-        internal static object Build(DecisionDetailDto decision, DateTimeOffset now)
+    internal static object Build(DecisionDetailDto decision, DateTimeOffset now)
     {
         var selectedOptions = decision.Options.Where(option => option.IsSelected).ToList();
         var selectedOption = selectedOptions.FirstOrDefault();
@@ -16,17 +16,8 @@ internal static class DecisionValidationSnapshot
         var optionsCount = decision.Options.Count;
         var selectedOptionCount = selectedOptions.Count;
 
-        var requiredFieldPresent = contextSummaryPresent &&
-            reasoningPresent &&
-            riskLevelPresent &&
-            confidencePresent &&
-            signalsCount >= 1 &&
-            optionsCount >= 2 &&
-            selectedOptionCount == 1;
-
         return new
         {
-            required_fields_present = requiredFieldPresent,
             selected_option_id = selectedOption?.Id,
             risk_level = decision.RiskLevel?.ToString(),
             confidence = decision.ConfidenceScore,

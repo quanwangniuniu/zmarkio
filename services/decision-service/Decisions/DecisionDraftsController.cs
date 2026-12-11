@@ -28,7 +28,7 @@ public sealed class DecisionDraftsController(IDecisionRepository repository, IDe
         }
         catch (DecisionValidationException ex)
         {
-            return BadRequest(new Dictionary<string, string[]> { [ex.Field] = new[] { ex.Message } });
+            return BadRequest(ex.Errors);
         }
     }
 
@@ -76,7 +76,7 @@ public sealed class DecisionDraftsController(IDecisionRepository repository, IDe
         }
         catch (DecisionValidationException ex)
         {
-            return BadRequest(new Dictionary<string, string[]> { [ex.Field] = new[] { ex.Message } });
+            return BadRequest(ex.Errors);
         }
     }
 

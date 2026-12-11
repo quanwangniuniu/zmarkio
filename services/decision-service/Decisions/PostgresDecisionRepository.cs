@@ -353,6 +353,8 @@ public sealed class PostgresDecisionRepository(
             return null;
         }
 
+        DecisionReadinessValidator.EnsureValid(existing);
+
         var allowed = (existing.Status, action) switch
         {
             (DecisionStatus.PREDRAFT, DecisionTransitionAction.PromoteToDraft) => true,
@@ -408,17 +410,7 @@ public sealed class PostgresDecisionRepository(
             default:
                 return null;
         }
-        if (action == DecisionTransitionAction.Commit ||
-    action == DecisionTransitionAction.Approve)
-        {
-            if (string.IsNullOrWhiteSpace(existing.Title))
-            {
-                throw new DecisionValidationException(
-                    "title",
-                    "Title is required before commit."
-                );
-            }
-        }
+
         var now = DateTimeOffset.UtcNow;
         using var command = connection.CreateCommand();
         command.Transaction = transaction;

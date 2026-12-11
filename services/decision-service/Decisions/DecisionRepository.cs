@@ -41,9 +41,23 @@ public enum TopicLabelDeleteResult
     NotFound
 }
 
-public sealed class DecisionValidationException(string field, string message) : Exception(message)
+public sealed class DecisionValidationException : Exception
 {
-    public string Field { get; } = field;
+    // public string Field { get; } = field;
+
+    public IReadOnlyDictionary<string, string[]> Errors { get; }
+
+    public DecisionValidationException(string field, string message) : this(
+        new Dictionary<string, string[]>
+        {
+            [field] = [message]
+        }, message)
+    { }
+
+    public DecisionValidationException(IReadOnlyDictionary<string, string[]> errors, string message = "Decision validation failed") : base(message)
+    {
+        Errors = errors;
+    }
 }
 
 public sealed class DecisionTransitionConflictException(string message) : Exception(message)
@@ -202,6 +216,8 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
             return Task.FromResult<DecisionDetailDto?>(null);
         }
 
+        DecisionReadinessValidator.EnsureValid(ToDetail(existing));
+
         var allowed = (existing.Status, action) switch
         {
             (DecisionStatus.PREDRAFT, DecisionTransitionAction.PromoteToDraft) => true,
@@ -251,18 +267,6 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
             default:
                 return Task.FromResult<DecisionDetailDto?>(null);
         }
-        if (action == DecisionTransitionAction.Commit ||
-    action == DecisionTransitionAction.Approve)
-        {
-            if (string.IsNullOrWhiteSpace(existing.Title))
-            {
-                throw new DecisionValidationException(
-                    "title",
-                    "Title is required before commit."
-                );
-            }
-        }
-
 
         var now = DateTimeOffset.UtcNow;
         var updated = existing with

@@ -149,7 +149,7 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
         }
         catch (DecisionValidationException ex)
         {
-            return BadRequest(new Dictionary<string, string[]> { [ex.Field] = new[] { ex.Message } });
+            return BadRequest(ex.Errors);
         }
 
     }
@@ -232,7 +232,7 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
         }
         catch (DecisionValidationException ex)
         {
-            return BadRequest(new Dictionary<string, string[]> { [ex.Field] = new[] { ex.Message } });
+            return BadRequest(ex.Errors);
         }
     }
 
@@ -260,7 +260,7 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
         }
         catch (DecisionValidationException ex)
         {
-            return BadRequest(new Dictionary<string, string[]> { [ex.Field] = new[] { ex.Message } });
+            return BadRequest(ex.Errors);
         }
     }
 
@@ -364,12 +364,7 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
         }
         catch (DecisionValidationException ex)
         {
-            return BadRequest(
-                new Dictionary<string, string[]>
-                {
-                    [ex.Field] = new[] { ex.Message }
-                }
-            );
+            return BadRequest(ex.Errors);
         }
     }
 
