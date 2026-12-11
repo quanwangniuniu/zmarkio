@@ -12,7 +12,7 @@ import { useProjectMembers } from '@/hooks/useProjectMembers';
 import { useProjectStore } from '@/lib/projectStore';
 import { buildUrl } from '@/lib/buildUrl';
 import { getChat, resolveLegacyChatSlug } from '@/lib/api/chatApi';
-import { isMessagesSectionEnabled } from '@/lib/messages/messagesModuleConfig';
+import { isMessagesSectionEnabled, loadMessagesPageConfig } from '@/lib/messages/messagesModuleConfig';
 import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
 import {
   buildMessagesPath,
@@ -96,6 +96,14 @@ export default function MessagePageContent() {
       )
     ) ?? null;
   }, [selectedProjectId, activeProject, activeProjectKey, projects]);
+
+  const messagesConfigProjectKey = selectedProject?.id ?? selectedProjectId;
+
+  useEffect(() => {
+    if (messagesConfigProjectKey != null) {
+      loadMessagesPageConfig(messagesConfigProjectKey);
+    }
+  }, [messagesConfigProjectKey]);
 
   // Chat store state
   const currentChatId = useChatStore(state => state.currentChatId);

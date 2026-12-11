@@ -3,6 +3,8 @@ import {
   defaultMessagesTab,
   loadMessagesModuleConfig,
   storeMessagesModuleConfig,
+  loadMessagesPageConfig,
+  storeMessagesPageConfig,
   messagesTabLabel,
   visibleMessagesTabs,
   messagesFilterLabel,
@@ -22,13 +24,20 @@ const moduleConfig = (options: OptionConfig[]): OptionModuleConfig => ({ options
 
 describe('messages module config', () => {
     beforeAll(async () => {
-        (fetchOptionConfig as jest.Mock).mockResolvedValueOnce(moduleConfig([]));
+        (fetchOptionConfig as jest.Mock)
+            .mockResolvedValueOnce(moduleConfig([]))
+            .mockResolvedValueOnce(moduleConfig([]));
+
         await loadMessagesModuleConfig(1);
+        await loadMessagesPageConfig(1);
     });
 
     afterEach(async () => {
         await loadMessagesModuleConfig(1);
         storeMessagesModuleConfig(1, moduleConfig([]));
+
+        await loadMessagesPageConfig(1);
+        storeMessagesPageConfig(1, moduleConfig([]));
     });
 
     it('shows all navigation tabs, search filters, panels and sections by default', () => {
@@ -70,7 +79,7 @@ describe('messages module config', () => {
             }),
         ]));
 
-        await loadMessagesModuleConfig(2);
+        await loadMessagesPageConfig(2);
 
         expect(fetchOptionConfig).toHaveBeenCalledWith('messages', 2);
 
@@ -84,7 +93,7 @@ describe('messages module config', () => {
     });
 
     it('falls back to the first visible tab when Home is hidden', () => {
-        storeMessagesModuleConfig(1, moduleConfig([
+        storeMessagesPageConfig(1, moduleConfig([
             option('nav_rail', 'home', {
                 enabled: false,
                 order: 0,
@@ -97,7 +106,7 @@ describe('messages module config', () => {
 
 
     it('uses the configured order when selecting a fallback tab', () => {
-        storeMessagesModuleConfig(1, moduleConfig([
+        storeMessagesPageConfig(1, moduleConfig([
             option('nav_rail', 'home', { enabled: false, order: 3 }),
             option('nav_rail', 'files', { order: 0 }),
             option('nav_rail', 'dms', { order: 1 }),
@@ -108,7 +117,7 @@ describe('messages module config', () => {
     });
 
     it('returns Home as the fallback when all navigation tabs are hidden', () => {
-        storeMessagesModuleConfig(1, moduleConfig([
+        storeMessagesPageConfig(1, moduleConfig([
             option('nav_rail', 'home', { enabled: false }),
             option('nav_rail', 'dms', { enabled: false }),
             option('nav_rail', 'activity', { enabled: false }),
@@ -120,7 +129,7 @@ describe('messages module config', () => {
     });
 
     it('renames, hides and reorders search filters', () => {
-        storeMessagesModuleConfig(1, moduleConfig([
+        storeMessagesPageConfig(1, moduleConfig([
             option('filter', 'date_after', { order: 0 }),
             option('filter', 'from_user', {
             label: 'Sender',
@@ -144,7 +153,7 @@ describe('messages module config', () => {
     });
 
     it('returns no visible search filters when all are disabled', () => {
-        storeMessagesModuleConfig(1, moduleConfig([
+        storeMessagesPageConfig(1, moduleConfig([
             option('filter', 'from_user', { enabled: false }),
             option('filter', 'in_chat', { enabled: false }),
             option('filter', 'in_conversation', { enabled: false }),
@@ -210,6 +219,111 @@ describe('messages module config', () => {
         expect(isMessagesSectionEnabled('project_selector')).toBe(true);
         expect(isMessagesPanelEnabled('chat_widget')).toBe(false);
         expect(isMessagesPanelEnabled('chat_fab')).toBe(false);
+    });
+
+    it('keeps global and selected Messages project configurations independent', async () => {
+        storeMessagesModuleConfig(1, moduleConfig([
+            option('panel', 'chat_widget', { enabled: false }),
+            option('panel', 'chat_fab', { enabled: true }),
+            option('section', 'project_selector', { enabled: true }),
+            option('nav_rail', 'dms', { enabled: false }),
+            option('filter', 'from_user', { enabled: false }),
+        ]));
+
+        (fetchOptionConfig as jest.Mock).mockResolvedValueOnce(moduleConfig([
+            option('nav_rail', 'files', { enabled: false }),
+            option('filter', 'has', { enabled: false }),
+            option('panel', 'chat_widget', { enabled: true }),
+            option('panel', 'chat_fab', { enabled: false }),
+            option('section', 'project_selector', { enabled: false }),
+        ]));
+
+        await loadMessagesPageConfig(10);
+
+        expect(visibleMessagesTabs()).toContain('dms');
+        expect(visibleMessagesTabs()).not.toContain('files');
+
+        expect(visibleMessagesFilters()).toContain('fromUser');
+        expect(visibleMessagesFilters()).not.toContain('has');
+
+        expect(isMessagesPanelEnabled('chat_widget')).toBe(false);
+        expect(isMessagesPanelEnabled('chat_fab')).toBe(true);
+        expect(isMessagesSectionEnabled('project_selector')).toBe(true);
+
+        // Updating the global configuration must not overwrite the page configuration.
+        storeMessagesModuleConfig(1, moduleConfig([
+            option('nav_rail', 'files', { enabled: true }),
+            option('filter', 'has', { enabled: true }),
+            option('panel', 'chat_widget', { enabled: true }),
+        ]));
+
+        expect(visibleMessagesTabs()).not.toContain('files');
+        expect(visibleMessagesFilters()).not.toContain('has');
+        expect(isMessagesPanelEnabled('chat_widget')).toBe(true);
+    });
+
+    it('applies the selected project configuration and uses updated cached settings', async () => {
+        storeMessagesPageConfig(1, moduleConfig([
+            option('nav_rail', 'files', { enabled: false }),
+            option('filter', 'has', { enabled: false }),
+        ]));
+
+        expect(visibleMessagesTabs()).not.toContain('files');
+        expect(visibleMessagesFilters()).not.toContain('has');
+
+        (fetchOptionConfig as jest.Mock).mockResolvedValueOnce(moduleConfig([]));
+
+        await loadMessagesPageConfig(11);
+
+        expect(visibleMessagesTabs()).toContain('files');
+        expect(visibleMessagesFilters()).toContain('has');
+
+        // Update project 1's cached configuration while project 11 is selected.
+        storeMessagesPageConfig(1, moduleConfig([
+            option('nav_rail', 'dms', { enabled: false }),
+            option('filter', 'from_user', { enabled: false }),
+        ]));
+
+        // The currently selected project's configuration must remain unchanged.
+        expect(visibleMessagesTabs()).toContain('dms');
+        expect(visibleMessagesFilters()).toContain('fromUser');
+
+        await loadMessagesPageConfig(1);
+
+        expect(visibleMessagesTabs()).not.toContain('dms');
+        expect(visibleMessagesFilters()).not.toContain('fromUser');
+
+        expect(visibleMessagesTabs()).toContain('files');
+        expect(visibleMessagesFilters()).toContain('has');
+    });
+
+    it('ignores a late configuration response from a previously selected project', async () => {
+        let resolvePreviousConfig!: (config: OptionModuleConfig) => void;
+
+        const previousConfig = new Promise<OptionModuleConfig>((resolve) => {
+            resolvePreviousConfig = resolve;
+        });
+
+        (fetchOptionConfig as jest.Mock)
+            .mockReturnValueOnce(previousConfig)
+            .mockResolvedValueOnce(moduleConfig([]));
+
+        const previousRequest = loadMessagesPageConfig(12);
+
+        await loadMessagesPageConfig(13);
+
+        expect(visibleMessagesTabs()).toContain('files');
+        expect(visibleMessagesFilters()).toContain('has');
+
+        resolvePreviousConfig(moduleConfig([
+            option('nav_rail', 'files', { enabled: false }),
+            option('filter', 'has', { enabled: false }),
+        ]));
+
+        await previousRequest;
+
+        expect(visibleMessagesTabs()).toContain('files');
+        expect(visibleMessagesFilters()).toContain('has');
     });
 });
 

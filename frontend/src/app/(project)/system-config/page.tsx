@@ -16,7 +16,7 @@ import { storeNavigationConfig } from '@/lib/navigation/navigationConfig';
 import { useProjectStore } from '@/lib/projectStore';
 import { storeTaskConfig } from '@/lib/tasks/taskConfig';
 import { storeTasksModuleConfig } from '@/lib/tasks/tasksModuleConfig';
-import { storeMessagesModuleConfig } from '@/lib/messages/messagesModuleConfig';
+import { storeMessagesModuleConfig, storeMessagesPageConfig } from '@/lib/messages/messagesModuleConfig';
 import type { AppDispatch, RootState } from '@/store';
 import { loadSystemConfig, saveSystemConfig, selectSystemConfig, selectSystemConfigSaving } from '@/store/modules/orgCustomization';
 import { getTaskTypeDefinition } from '@/lib/tasks/taskTypes';
@@ -366,6 +366,10 @@ export default function SystemConfigPage() {
       storeNavigationConfig(projectId, { ...saved.navigation, can_edit: saved.can_edit });
       storeTasksModuleConfig(projectId, { ...saved.tasks, can_edit: saved.can_edit });
       storeMessagesModuleConfig(projectId, { ...saved.messages, can_edit: saved.can_edit });
+      storeMessagesPageConfig(projectId, { ...saved.messages, can_edit: saved.can_edit });
+      if (activeProject?.slug) {
+        storeMessagesPageConfig(activeProject.slug, { ...saved.messages, can_edit: saved.can_edit });
+      }
       toast.success('System configuration saved');
     } catch (message) {
       toast.error(typeof message === 'string' ? message : 'Failed to save system configuration');

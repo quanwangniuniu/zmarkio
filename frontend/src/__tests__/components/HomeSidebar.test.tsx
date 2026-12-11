@@ -6,8 +6,8 @@ import type { Chat, ChatParticipant } from '@/types/chat';
 import type { ProjectMemberData } from '@/lib/api/projectApi';
 import { fetchOptionConfig } from '@/lib/api/orgCustomizationApi';
 import {
-  loadMessagesModuleConfig,
-  storeMessagesModuleConfig,
+  loadMessagesPageConfig,
+  storeMessagesPageConfig,
 } from '@/lib/messages/messagesModuleConfig';
 import type { OptionConfig, OptionModuleConfig } from '@/types/orgCustomization';
 
@@ -266,16 +266,16 @@ describe('HomeSidebar — Project members integration', () => {
 describe('HomeSidebar — Navigation customisation', () => {
   beforeAll(async () => {
     (fetchOptionConfig as jest.Mock).mockResolvedValueOnce(moduleConfig([]));
-    await loadMessagesModuleConfig(3);
+    await loadMessagesPageConfig(3);
   });
 
   beforeEach(() => {
     jest.clearAllMocks();
-    storeMessagesModuleConfig(3, moduleConfig([]));
+    storeMessagesPageConfig(3, moduleConfig([]));
   });
 
   afterEach(() => {
-    storeMessagesModuleConfig(3, moduleConfig([]));
+    storeMessagesPageConfig(3, moduleConfig([]));
   });
 
   it('renders all navigation tabs by default', async () => {
@@ -292,7 +292,7 @@ describe('HomeSidebar — Navigation customisation', () => {
   });
 
   it('hides, renames and reorders navigation tabs', async () => {
-    storeMessagesModuleConfig(3, moduleConfig([
+    storeMessagesPageConfig(3, moduleConfig([
       option('nav_rail', 'files', { order: 0 }),
       option('nav_rail', 'home', { order: 1 }),
       option('nav_rail', 'dms', { label: 'Direct Messages', order: 2, }),
@@ -311,7 +311,7 @@ describe('HomeSidebar — Navigation customisation', () => {
   });
 
   it('uses the original navigation identifier when a renamed tab is clicked', async () => {
-    storeMessagesModuleConfig(3, moduleConfig([
+    storeMessagesPageConfig(3, moduleConfig([
       option('nav_rail', 'dms', { label: 'Direct Messages', order: 1, }),
     ]));
 
@@ -345,7 +345,7 @@ describe('HomeSidebar — Navigation customisation', () => {
     expect(within(nav).getByTestId('messages-nav-activity')).toBeInTheDocument();
 
     act(() => {
-      storeMessagesModuleConfig(3, moduleConfig([
+      storeMessagesPageConfig(3, moduleConfig([
         option('nav_rail', 'activity', {
           enabled: false,
           order: 2,

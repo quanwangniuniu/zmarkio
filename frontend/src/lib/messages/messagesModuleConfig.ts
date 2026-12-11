@@ -31,8 +31,6 @@ export const MESSAGES_SECTION = createOptionTarget({
 const messagesModuleConfigLoader = createConfigLoader(
   (projectId) => fetchOptionConfig('messages', projectId),
   (config) => applyOptionConfig(config.options, {
-		nav_rail: MESSAGES_NAV_RAIL,
-    filter: MESSAGES_FILTER,
 		panel: MESSAGES_PANEL,
 		section: MESSAGES_SECTION,
   }),
@@ -40,6 +38,18 @@ const messagesModuleConfigLoader = createConfigLoader(
 
 export const loadMessagesModuleConfig = messagesModuleConfigLoader.load;
 export const storeMessagesModuleConfig = messagesModuleConfigLoader.store;
+
+// Configuration follows the selected Messages project.
+const messagesPageConfigLoader = createConfigLoader(
+  (projectId) => fetchOptionConfig('messages', projectId),
+  (config) => applyOptionConfig(config.options, {
+    nav_rail: MESSAGES_NAV_RAIL,
+    filter: MESSAGES_FILTER,
+  }),
+);
+
+export const loadMessagesPageConfig = messagesPageConfigLoader.load;
+export const storeMessagesPageConfig = messagesPageConfigLoader.store;
 
 export const visibleMessagesTabs = (): MessagesNavView[] => MESSAGES_NAV_RAIL.values as MessagesNavView[];
 
