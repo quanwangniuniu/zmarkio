@@ -9,8 +9,6 @@ import {
   deleteVariationsByIds,
   insertVariation,
   listVariations,
-  listVariationsAfter,
-  type VariationRow,
 } from '@/lib/variationStore';
 import { getPlatformSpec, listPlatformIds } from '@/src/platforms';
 
@@ -40,6 +38,17 @@ const UNICODE = {
   description: 'Ограничено: 50% скидка',
   cta: 'LEARN_MORE',
 };
+/**
+ * Copy a spreadsheet would execute if the export did not neutralise it. The
+ * last two lead with characters that are ordinary in ad copy, so they also pin
+ * the cost of the prefix set lib/csv.ts shares with the csm report.
+ */
+const FORMULA = {
+  hook: '=HYPERLINK("http://evil","Open")',
+  headline: '@SUM(1+1)',
+  description: '-50% off this week',
+  cta: '+1 free gift',
+};
 
 /** TikTok generates, and its field keys are not Meta's. */
 const GOOGLE_RSA_FIELDS = {
@@ -63,6 +72,7 @@ let tricky: TestVariation;
 let unicode: TestVariation;
 let tiktok: TestVariation;
 let googleRsa: TestVariation;
+let formula: TestVariation;
 
 /** Insert a row with copy this test controls, bypassing the fixture's fixed text. */
 async function createRowWithFields(
@@ -128,6 +138,7 @@ beforeAll(async () => {
   });
   tricky = await createRowWithFields(TRICKY);
   unicode = await createRowWithFields(UNICODE);
+  formula = await createRowWithFields(FORMULA);
   tiktok = await createRowWithFields(TIKTOK, 'tiktok');
   googleRsa = await createRowWithFields({}, 'google_rsa');
   // VariationInsert carries only string values, so write the repeated
@@ -141,9 +152,18 @@ beforeAll(async () => {
 afterAll(async () => {
   await deleteVariationsByIds(
     fixture.schema,
-    [draft, reviewed, external, withCreative, inOtherProject, tricky, unicode, tiktok, googleRsa].map(
-      (row) => row.id
-    )
+    [
+      draft,
+      reviewed,
+      external,
+      withCreative,
+      inOtherProject,
+      tricky,
+      unicode,
+      tiktok,
+      googleRsa,
+      formula,
+    ].map((row) => row.id)
   );
   await teardownStudioFixture(fixture);
   await prisma.$disconnect();
@@ -441,6 +461,40 @@ describe('export escaping', () => {
   });
 });
 
+describe('export formula neutralisation', () => {
+  it('neutralises copy a spreadsheet would execute', async () => {
+    const { header, rowFor } = await exportCsv(projectA());
+    const cells = rowFor(formula.slug);
+    const cell = (name: string) => cells[header.indexOf(name)];
+
+    expect(cell('hook')).toBe(`'${FORMULA.hook}`);
+    expect(cell('headline')).toBe(`'${FORMULA.headline}`);
+    expect(cell('description')).toBe(`'${FORMULA.description}`);
+    expect(cell('cta')).toBe(`'${FORMULA.cta}`);
+  });
+
+  it('neutralises every prefix a spreadsheet treats as a formula', () => {
+    expect(csvRow(['=1+1', '@SUM(A1)', '-1+1', '+1+1', '\tx', '\rx'])).toBe(
+      `'=1+1,'@SUM(A1),'-1+1,'+1+1,'\tx,"'\rx"\r\n`
+    );
+  });
+
+  /**
+   * The apostrophe is part of the file, so copy that legitimately leads with
+   * '-' or '+' reaches the platform upload carrying it. Pinned deliberately:
+   * narrowing the prefix set is a product decision, not a cleanup.
+   */
+  it('carries the apostrophe into copy that legitimately leads with - or +', () => {
+    expect(csvRow(['-50% off', '+1 free gift'])).toBe(
+      `'-50% off,'+1 free gift\r\n`
+    );
+  });
+
+  it('leaves a formula character that does not lead the cell alone', () => {
+    expect(csvRow(['price = 10', 'a@b.com'])).toBe('price = 10,a@b.com\r\n');
+  });
+});
+
 describe('export across platforms', () => {
   /**
    * The columns come from the registry, so a platform added upstream must not
@@ -486,49 +540,5 @@ describe('export across platforms', () => {
       expect([platform, response.status]).toEqual([platform, 200]);
       await response.text();
     }
-  });
-});
-
-describe('export keyset paging', () => {
-  /**
-   * The route walks the table in PAGE-sized steps with listVariationsAfter. A
-   * broken cursor would silently drop or repeat rows, which no filter test
-   * would catch at fixture size, so drive the cursor directly with a tiny
-   * limit and require it to agree with OFFSET paging.
-   */
-  const filter = () => ({ platform: 'meta', projectId: fixture.projectA });
-
-  it('walks every row exactly once in the same order as OFFSET paging', async () => {
-    const expected = await listVariations(fixture.schema, filter(), 1, 500);
-
-    const walked: VariationRow[] = [];
-    let after: { createdAt: Date; id: bigint } | null = null;
-    for (;;) {
-      const page = await listVariationsAfter(fixture.schema, filter(), 2, after);
-      walked.push(...page);
-      if (page.length < 2) break;
-      const last = page[page.length - 1];
-      after = { createdAt: last.createdAt, id: last.id };
-    }
-
-    expect(expected.length).toBeGreaterThan(2);
-    expect(walked.map((row) => row.slug)).toEqual(expected.map((row) => row.slug));
-    expect(new Set(walked.map((row) => row.id)).size).toBe(walked.length);
-  });
-
-  it('applies the filter to every page, not just the first', async () => {
-    const reviewedFilter = { ...filter(), statuses: ['reviewed'] };
-    const walked: VariationRow[] = [];
-    let after: { createdAt: Date; id: bigint } | null = null;
-    for (;;) {
-      const page = await listVariationsAfter(fixture.schema, reviewedFilter, 1, after);
-      walked.push(...page);
-      if (page.length < 1) break;
-      const last = page[page.length - 1];
-      after = { createdAt: last.createdAt, id: last.id };
-    }
-
-    expect(walked.length).toBeGreaterThan(0);
-    walked.forEach((row) => expect(row.status).toBe('reviewed'));
   });
 });

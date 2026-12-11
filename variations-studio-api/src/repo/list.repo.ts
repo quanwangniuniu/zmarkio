@@ -77,14 +77,14 @@ export async function listVariationsAfter(
   schema: string,
   filter: VariationListFilter,
   limit: number,
-  after: { createdAt: Date; id: bigint } | null,
+  after: { at: string; id: bigint } | null,
   db: SqlClient = prisma,
-): Promise<VariationRow[]> {
+): Promise<(VariationRow & { cursorAt: string })[]> {
   const cursor = after
-    ? Prisma.sql`AND (created_at, id) < (${after.createdAt}, ${after.id})`
+    ? Prisma.sql`AND (created_at, id) < (${after.at}::timestamptz, ${after.id})`
     : Prisma.empty;
-  return db.$queryRaw<VariationRow[]>`
-    SELECT ${COLUMNS} FROM ${table(schema)}
+  return db.$queryRaw<(VariationRow & { cursorAt: string })[]>`
+    SELECT ${COLUMNS}, created_at::text AS "cursorAt" FROM ${table(schema)}
     WHERE ${listWhere(filter)}
     ${cursor}
     ORDER BY created_at DESC, id DESC

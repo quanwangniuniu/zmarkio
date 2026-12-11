@@ -84,31 +84,30 @@ export async function GET(request: Request) {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const filename = `variations-${platform}-${stamp}.csv`;
 
-  // Streamed and walked by keyset, so a large project never buffers in memory
-  // and never pays for a deep OFFSET.
+  // Streamed and walked by keyset, so a large project never pays for a deep
+  // OFFSET. One page per pull, rather than a loop in start(): the next query
+  // runs only once the consumer has drained the last page, so a slow download
+  // holds one page in memory instead of the whole export. Cancelling the
+  // stream stops production on its own, since pull() is then never called
+  // again, and a rejected pull() errors the stream the way the explicit
+  // controller.error did.
+  let after: { at: string; id: bigint } | null = null;
+
   const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      try {
-        controller.enqueue(encoder.encode(CSV_BOM + csvRow(header)));
-        let after: { createdAt: Date; id: bigint } | null = null;
-        for (;;) {
-          const rows = await listVariationsAfter(
-            auth.schema,
-            filter,
-            PAGE,
-            after,
-          );
-          for (const row of rows) {
-            controller.enqueue(encoder.encode(csvRow(readRow(row))));
-          }
-          if (rows.length < PAGE) break;
-          const last = rows[rows.length - 1];
-          after = { createdAt: last.createdAt, id: last.id };
-        }
-        controller.close();
-      } catch (err) {
-        controller.error(err);
+    start(controller) {
+      controller.enqueue(encoder.encode(CSV_BOM + csvRow(header)));
+    },
+    async pull(controller) {
+      const rows = await listVariationsAfter(auth.schema, filter, PAGE, after);
+      for (const row of rows) {
+        controller.enqueue(encoder.encode(csvRow(readRow(row))));
       }
+      if (rows.length < PAGE) {
+        controller.close();
+        return;
+      }
+      const last = rows[rows.length - 1];
+      after = { at: last.cursorAt, id: last.id };
     },
   });
 
