@@ -16,7 +16,7 @@ import { resolveRequestPlatform } from '@/lib/platforms';
 import { requireProjectForUser } from '@/lib/projects';
 import { makeSlug, readSlugSource } from '@/lib/slugs';
 import { completeDraftFields } from '@/lib/variationCopy';
-import { insertVariations } from '@/src/repo';
+import { insertVariations, type VariationInsert, type VariationRow } from '@/src/repo';
 import { serializeVariation } from '@/lib/variations';
 
 import { isEarlyReturn } from './types';
@@ -25,7 +25,7 @@ import { sourceModeRegistry } from './modes';
 type FieldFailure = { index: number; violations: CopyViolation[] };
 
 export type GenerateBatchResponse = {
-  batch_id: string;
+  batch_id: string | null;
   count_requested: number;
   count_succeeded: number;
   count_failed: number;
@@ -111,45 +111,77 @@ async function generateCopies(
   };
 }
 
-async function persistBatch(args: {
-  schema: string;
-  spec: PlatformSpec;
-  copies: CopyJson[];
-  batchId: string;
-  projectId: bigint;
-  userId: number;
-  sourceMode: string;
-  sourceRef: string;
-  instruction: string;
-  creativeId: bigint | null;
-  modelName: string;
-}) {
-  const { spec } = args;
-  const rows = args.copies.map((copy, index) => {
+type DraftSource = Pick<
+  VariationInsert,
+  'sourceMode' | 'sourceRef' | 'instruction' | 'creativeId' | 'projectId' | 'createdById' | 'baseCopy'
+>;
+
+function draftRows(
+  spec: PlatformSpec,
+  copies: CopyJson[],
+  source: DraftSource,
+  batchId: string | null,
+  modelName: string
+): VariationInsert[] {
+  return copies.map((copy, index) => {
     const fields = completeDraftFields(spec, copy);
     if (spec.cta.kind !== 'none') {
       fields[spec.cta.field] = applyCtaPolicy(spec.cta, fields[spec.cta.field]);
     }
     return {
-      sourceMode: args.sourceMode,
-      sourceRef: args.sourceRef,
+      ...source,
       platform: spec.id,
       fields,
-      instruction: args.instruction,
-      modelName: args.modelName,
+      modelName,
       promptVersion: spec.promptVersion,
-      batchId: args.batchId,
+      batchId,
       batchPosition: index,
       status: 'draft',
-      createdById: BigInt(args.userId),
-      creativeId: args.creativeId,
-      projectId: args.projectId,
       slug: makeSlug(readSlugSource(fields, spec)),
     };
   });
+}
 
-  // insertVariations opens the transaction itself when no client is passed.
-  return insertVariations(args.schema, rows);
+export async function generateDrafts(args: {
+  spec: PlatformSpec;
+  userPrompt: string;
+  count: number;
+  generator: CopyGenerator;
+  batchId: string | null;
+  source: DraftSource;
+  save: (rows: VariationInsert[]) => Promise<VariationRow[]>;
+}): Promise<GenerateBatchResponse> {
+  const { copies, failedIndices, fieldFailures, providerError } = await generateCopies(
+    args.spec,
+    args.userPrompt,
+    args.count,
+    args.generator
+  );
+
+  const rows = draftRows(args.spec, copies, args.source, args.batchId, args.generator.modelName);
+  const saved = rows.length ? await args.save(rows) : [];
+
+  const payload: GenerateBatchResponse = {
+    batch_id: args.batchId,
+    count_requested: args.count,
+    count_succeeded: copies.length,
+    count_failed: failedIndices.length,
+    results: saved.map(serializeVariation),
+    failed_indices: failedIndices,
+  };
+  if (fieldFailures.length > 0) payload.field_failures = fieldFailures;
+  if (failedIndices.length > 0 && providerError) {
+    payload.error = providerError;
+  }
+  return payload;
+}
+
+export function readCount(raw: unknown): number {
+  const count = parseCount(raw);
+  if (count < 1 || count > MAX_BATCH) {
+    throw new ApiError(400, `count must be between 1 and ${MAX_BATCH}`);
+  }
+  return count;
 }
 
 export async function runCustomGenerate(args: {
@@ -161,10 +193,7 @@ export async function runCustomGenerate(args: {
   generator?: CopyGenerator;
 }): Promise<GenerateBatchResponse> {
   const generator = args.generator ?? defaultCopyGenerator;
-  const count = parseCount(args.body.count);
-  if (count < 1 || count > MAX_BATCH) {
-    throw new ApiError(400, `count must be between 1 and ${MAX_BATCH}`);
-  }
+  const count = readCount(args.body.count);
 
   const sourceMode = args.body.source_mode;
   if (typeof sourceMode !== 'string' || !sourceModeRegistry.has(sourceMode)) {
@@ -200,41 +229,22 @@ export async function runCustomGenerate(args: {
 
   if (isEarlyReturn(modeResult)) return modeResult.response;
 
-  const batchId = randomUUID();
-  const { copies, failedIndices, fieldFailures, providerError } = await generateCopies(
+  return generateDrafts({
     spec,
-    modeResult.userPrompt,
+    userPrompt: modeResult.userPrompt,
     count,
-    generator
-  );
-
-  const saved = copies.length
-    ? await persistBatch({
-        schema: args.schema,
-        spec,
-        copies,
-        batchId,
-        projectId: project.projectId,
-        userId: args.userId,
-        sourceMode,
-        sourceRef: modeResult.sourceRef,
-        instruction,
-        creativeId: modeResult.creativeId,
-        modelName: generator.modelName,
-      })
-    : [];
-
-  const payload: GenerateBatchResponse = {
-    batch_id: batchId,
-    count_requested: count,
-    count_succeeded: copies.length,
-    count_failed: failedIndices.length,
-    results: saved.map(serializeVariation),
-    failed_indices: failedIndices,
-  };
-  if (fieldFailures.length > 0) payload.field_failures = fieldFailures;
-  if (failedIndices.length > 0 && providerError) {
-    payload.error = providerError;
-  }
-  return payload;
+    generator,
+    batchId: randomUUID(),
+    source: {
+      sourceMode,
+      sourceRef: modeResult.sourceRef,
+      instruction,
+      creativeId: modeResult.creativeId,
+      projectId: project.projectId,
+      createdById: BigInt(args.userId),
+      baseCopy: modeResult.baseCopy ?? null,
+    },
+    // insertVariations opens the transaction itself when no client is passed.
+    save: (rows) => insertVariations(args.schema, rows),
+  });
 }
