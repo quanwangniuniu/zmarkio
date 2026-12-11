@@ -23,6 +23,8 @@ import { OWNER_ONLY_STATUSES, useDraftOwnerLock } from '@/components/decisions/d
 import { useProjectRole } from '@/components/decisions/detail/hooks/useProjectRole';
 import { DecisionAPI } from '@/lib/api/decisionApi';
 import { resolveDraftFields } from '@/lib/decisions/decisionDraftPatch';
+import { decisionFieldError } from '@/components/decisions/decisionValidation';
+import DecisionTitleCounter from '@/components/decisions/detail/DecisionTitleCounter';
 import ConfirmDialog from '@/components/tasks/detail/ConfirmDialog';
 import type {
   DecisionGraphNode,
@@ -90,6 +92,9 @@ export default function DecisionTreeDetailPanel({
   const [editing, setEditing] = useState(false);
   const [localTitle, setLocalTitle] = useState('');
   const [panelDraft, setPanelDraft] = useState<PanelDraft | null>(null);
+  const [titleError, setTitleError] = useState('');
+  const [confidenceError, setConfidenceError] = useState('');
+  const [optionsError, setOptionsError] = useState('');
   const [saving, setSaving] = useState(false);
   const [signalDialogOpen, setSignalDialogOpen] = useState(false);
   const [signalEdit, setSignalEdit] = useState<DecisionSignal | null>(null);
@@ -128,6 +133,9 @@ export default function DecisionTreeDetailPanel({
   useEffect(() => {
     setEditing(false);
     setPanelDraft(null);
+    setTitleError('');
+    setConfidenceError('');
+    setOptionsError('');
   }, [decisionId]);
 
   useEffect(() => {
@@ -178,7 +186,17 @@ export default function DecisionTreeDetailPanel({
     });
   };
 
+  const optionTextError = (draftOptions: DecisionOptionDraft[]) =>
+    draftOptions.map((option) => decisionFieldError('optionText', option.text)).find(Boolean) ?? '';
+
+  const clearErrors = () => {
+    setTitleError('');
+    setConfidenceError('');
+    setOptionsError('');
+  };
+
   const startEditing = () => {
+    clearErrors();
     setLocalTitle(title ?? '');
     setPanelDraft({
       contextSummary: contextSummary ?? '',
@@ -204,10 +222,18 @@ export default function DecisionTreeDetailPanel({
     setEditing(false);
     setPanelDraft(null);
     setLocalTitle(title ?? '');
+    clearErrors();
   };
 
   const handleSaveAll = async () => {
     if (!panelDraft) return;
+    const nextTitleError = decisionFieldError('title', localTitle.trim());
+    const nextConfidenceError = decisionFieldError('confidenceScore', panelDraft.confidenceScore);
+    const nextOptionsError = ownerLocked ? '' : optionTextError(panelDraft.options);
+    setTitleError(nextTitleError);
+    setConfidenceError(nextConfidenceError);
+    setOptionsError(nextOptionsError);
+    if (nextTitleError || nextConfidenceError || nextOptionsError) return;
     setSaving(true);
     try {
       await detail.saveDecision({
@@ -295,14 +321,28 @@ export default function DecisionTreeDetailPanel({
                 {saving && <span className="text-[11px] text-gray-400">Saving…</span>}
               </div>
               {fieldsEditable ? (
-                <input
-                  type="text"
-                  value={localTitle}
-                  onChange={(e) => setLocalTitle(e.target.value)}
-                  placeholder="Untitled decision"
-                  aria-label="Decision title"
-                  className="mt-1 w-full rounded-md border border-gray-200 bg-white px-2 py-1 text-[15px] font-semibold leading-snug text-gray-900 placeholder:text-gray-300 outline-none transition focus:border-[#3CCED7] focus:ring-2 focus:ring-[#3CCED7]/30"
-                />
+                <>
+                  <input
+                    type="text"
+                    value={localTitle}
+                    onChange={(e) => {
+                      setLocalTitle(e.target.value);
+                      if (titleError) setTitleError(decisionFieldError('title', e.target.value.trim()));
+                    }}
+                    onBlur={() => setTitleError(decisionFieldError('title', localTitle.trim()))}
+                    placeholder="Untitled decision"
+                    aria-label="Decision title"
+                    aria-invalid={!!titleError}
+                    aria-describedby={titleError ? 'decision-panel-title-error' : undefined}
+                    className="mt-1 w-full rounded-md border border-gray-200 bg-white px-2 py-1 text-[15px] font-semibold leading-snug text-gray-900 placeholder:text-gray-300 outline-none transition focus:border-[#3CCED7] focus:ring-2 focus:ring-[#3CCED7]/30"
+                  />
+                  <DecisionTitleCounter title={localTitle} />
+                  {titleError && (
+                    <div id="decision-panel-title-error" className="mt-1 text-[11px] text-rose-600">
+                      {titleError}
+                    </div>
+                  )}
+                </>
               ) : (
                 <h2 className="mt-1 line-clamp-2 text-[15px] font-semibold leading-snug text-gray-900">
                   {title?.trim() || 'Untitled decision'}
@@ -378,12 +418,14 @@ export default function DecisionTreeDetailPanel({
                 approvedById={committed?.approvedBy ?? null}
                 members={members}
                 editable={fieldsEditable}
+                errors={{ confidence: confidenceError }}
                 onRiskChange={(next) =>
                   setPanelDraft((d) => (d ? { ...d, riskLevel: next } : d))
                 }
-                onConfidenceChange={(next) =>
-                  setPanelDraft((d) => (d ? { ...d, confidenceScore: next } : d))
-                }
+                onConfidenceChange={(next) => {
+                  setPanelDraft((d) => (d ? { ...d, confidenceScore: next } : d));
+                  if (confidenceError) setConfidenceError(decisionFieldError('confidenceScore', next));
+                }}
                 onPlannedDateChange={(next) =>
                   setPanelDraft((d) => (d ? { ...d, plannedDecisionDate: next } : d))
                 }
@@ -402,7 +444,11 @@ export default function DecisionTreeDetailPanel({
               <DecisionOptionsSection
                 value={displayOptions}
                 editable={ownerFieldsEditable}
-                onSave={(next) => setPanelDraft((d) => (d ? { ...d, options: next } : d))}
+                error={optionsError}
+                onSave={(next) => {
+                  setPanelDraft((d) => (d ? { ...d, options: next } : d));
+                  if (optionsError) setOptionsError(optionTextError(next));
+                }}
               />
               <DecisionReasoningSection
                 value={displayReasoning}

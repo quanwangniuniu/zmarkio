@@ -1,3 +1,4 @@
+import * as yup from 'yup';
 import type { DecisionOptionDraft, DecisionRiskLevel } from '@/types/decision';
 
 const FIELD_ORDER = [
@@ -56,4 +57,30 @@ export function validateDecisionDraft(
   if (!(fields.confidenceScore >= 1 && fields.confidenceScore <= 5))
     errors.confidenceScore = 'Confidence must be between 1 and 5.';
   return errors;
+}
+
+// Same rules and messages as decision-service, so the editor blocks what the API would reject.
+export const decisionFieldSchema = yup.object({
+  title: yup.string().max(255, 'Title must be 255 characters or fewer.'),
+  confidenceScore: yup
+    .number()
+    .nullable()
+    .integer('Confidence must be between 1 and 5.')
+    .min(1, 'Confidence must be between 1 and 5.')
+    .max(5, 'Confidence must be between 1 and 5.'),
+  optionText: yup
+    .string()
+    .test('not-blank', 'Option text cannot be empty.', (value) => (value ?? '').trim().length > 0)
+    .max(1000, 'Option text must be 1000 characters or fewer.'),
+});
+
+type DecisionField = keyof typeof decisionFieldSchema.fields;
+
+export function decisionFieldError(field: DecisionField, value: unknown): string {
+  try {
+    decisionFieldSchema.validateSyncAt(field, { [field]: value });
+    return '';
+  } catch (error) {
+    return error instanceof yup.ValidationError ? error.message : '';
+  }
 }
