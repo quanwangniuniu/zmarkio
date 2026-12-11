@@ -92,20 +92,7 @@ describe('messages module config', () => {
         expect(messagesTabLabel('dms')).toBe('Direct Messages');
     });
 
-    it('falls back to the first visible tab when Home is hidden', () => {
-        storeMessagesPageConfig(1, moduleConfig([
-            option('nav_rail', 'home', {
-                enabled: false,
-                order: 0,
-            }),
-        ]));
-
-        expect(visibleMessagesTabs()).not.toContain('home');
-        expect(defaultMessagesTab()).toBe('dms');
-    });
-
-
-    it('uses the configured order when selecting a fallback tab', () => {
+    it('falls back to the first visible tab in configured order when Home is hidden', () => {
         storeMessagesPageConfig(1, moduleConfig([
             option('nav_rail', 'home', { enabled: false, order: 3 }),
             option('nav_rail', 'files', { order: 0 }),
@@ -113,6 +100,7 @@ describe('messages module config', () => {
             option('nav_rail', 'activity', { order: 2 }),
         ]));
 
+        expect(visibleMessagesTabs()).toEqual(['files', 'dms', 'activity']);
         expect(defaultMessagesTab()).toBe('files');
     });
 
@@ -165,60 +153,26 @@ describe('messages module config', () => {
         expect(visibleMessagesFilters()).toEqual([]);
     });
 
-    it('enables and disables chat panels independently', () => {
-        storeMessagesModuleConfig(1, moduleConfig([
-            option('panel', 'chat_widget', { enabled: false}),
-            option('panel', 'chat_fab', { enabled: true }),
-        ]));
+    it('configures chat panels and project selector independently', () => {
+        const configurations = [
+            { widget: false, fab: true, selector: true },
+            { widget: true, fab: false, selector: true },
+            { widget: false, fab: false, selector: true },
+            { widget: true, fab: true, selector: false },
+            { widget: true, fab: true, selector: true },
+        ];
 
-        expect(isMessagesPanelEnabled('chat_widget')).toBe(false);
-        expect(isMessagesPanelEnabled('chat_fab')).toBe(true);
+        configurations.forEach(({ widget, fab, selector }) => {
+            storeMessagesModuleConfig(1, moduleConfig([
+                option('panel', 'chat_widget', { enabled: widget }),
+                option('panel', 'chat_fab', { enabled: fab }),
+                option('section', 'project_selector', { enabled: selector }),
+            ]));
 
-        storeMessagesModuleConfig(1, moduleConfig([
-            option('panel', 'chat_widget', { enabled: true }),
-            option('panel', 'chat_fab', { enabled: false }),
-        ]));
-
-        expect(isMessagesPanelEnabled('chat_widget')).toBe(true);
-        expect(isMessagesPanelEnabled('chat_fab')).toBe(false);
-
-        storeMessagesModuleConfig(1, moduleConfig([
-            option('panel', 'chat_widget', { enabled: false }),
-            option('panel', 'chat_fab', { enabled: false }),
-        ]));
-
-        expect(isMessagesPanelEnabled('chat_widget')).toBe(false);
-        expect(isMessagesPanelEnabled('chat_fab')).toBe(false);
-
-        storeMessagesModuleConfig(1, moduleConfig([
-            option('panel', 'chat_widget', { enabled: true }),
-            option('panel', 'chat_fab', { enabled: true }),
-        ]));
-
-        expect(isMessagesPanelEnabled('chat_widget')).toBe(true);
-        expect(isMessagesPanelEnabled('chat_fab')).toBe(true);
-    })
-
-    it('enables and disables the project selector independently of chat panels', () => {
-        storeMessagesModuleConfig(1, moduleConfig([
-            option('section', 'project_selector', { enabled: false }),
-            option('panel', 'chat_widget', { enabled: true }),
-            option('panel', 'chat_fab', { enabled: true }),
-        ]));
-
-        expect(isMessagesSectionEnabled('project_selector')).toBe(false);
-        expect(isMessagesPanelEnabled('chat_widget')).toBe(true);
-        expect(isMessagesPanelEnabled('chat_fab')).toBe(true);
-
-        storeMessagesModuleConfig(1, moduleConfig([
-            option('section', 'project_selector', { enabled: true }),
-            option('panel', 'chat_widget', { enabled: false }),
-            option('panel', 'chat_fab', { enabled: false }),
-        ]));
-
-        expect(isMessagesSectionEnabled('project_selector')).toBe(true);
-        expect(isMessagesPanelEnabled('chat_widget')).toBe(false);
-        expect(isMessagesPanelEnabled('chat_fab')).toBe(false);
+            expect(isMessagesPanelEnabled('chat_widget')).toBe(widget);
+            expect(isMessagesPanelEnabled('chat_fab')).toBe(fab);
+            expect(isMessagesSectionEnabled('project_selector')).toBe(selector);
+        });
     });
 
     it('keeps global and selected Messages project configurations independent', async () => {
@@ -326,4 +280,3 @@ describe('messages module config', () => {
         expect(visibleMessagesFilters()).toContain('has');
     });
 });
-

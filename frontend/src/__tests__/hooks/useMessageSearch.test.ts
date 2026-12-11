@@ -15,15 +15,21 @@ const message1 = { id: 1, project_id: 1 };
 const message2 = { id: 2, project_id: 2 };
 const message3 = { id: 3, project_id: 1 };
 
+const searchResponse = (
+  results: (typeof message1)[],
+  total = results.length,
+  nextCursor: string | null = null,
+) => ({
+  results,
+  total,
+  q: 'first',
+  next_cursor: nextCursor,
+});
+
 beforeEach(() => {
   jest.useFakeTimers();
   mockSearch.mockReset();
-  mockSearch.mockResolvedValue({
-    results: [],
-    total: 0,
-    q: 'first',
-    next_cursor: null,
-  });
+  mockSearch.mockResolvedValue(searchResponse([]));
 });
 
 afterEach(() => {
@@ -40,12 +46,7 @@ async function advanceSearch() {
 
 describe('useMessageSearch', () => {
   it('restricts search to the selected project', async () => {
-    mockSearch.mockResolvedValueOnce({
-      results: [message1],
-      total: 1,
-      q: 'first',
-      next_cursor: null,
-    });
+    mockSearch.mockResolvedValueOnce(searchResponse([message1]));
 
     const { result } = renderHook(() => useMessageSearch(Q1));
 
@@ -67,13 +68,31 @@ describe('useMessageSearch', () => {
     expect(result.current.total).toBe(1);
   });
 
+	it('retains previous results while a new query is debounced', async () => {
+    mockSearch.mockResolvedValueOnce(searchResponse([message1]));
+
+    const { result } = renderHook(() => useMessageSearch(Q1));
+
+    act(() => result.current.setQuery('first'));
+    await advanceSearch();
+
+    expect(result.current.results).toEqual([message1]);
+
+    mockSearch.mockResolvedValueOnce(searchResponse([message3]));
+
+    act(() => result.current.setQuery('first message'));
+
+    expect(result.current.results).toEqual([message1]);
+    expect(mockSearch).toHaveBeenCalledTimes(1);
+
+    await advanceSearch();
+
+    expect(result.current.results).toEqual([message3]);
+    expect(mockSearch).toHaveBeenCalledTimes(2);
+  });
+
   it('replaces previous results when the selected project changes', async () => {
-    mockSearch.mockResolvedValueOnce({
-      results: [message1],
-      total: 1,
-      q: 'first',
-      next_cursor: null,
-    });
+    mockSearch.mockResolvedValueOnce(searchResponse([message1]));
 
     const { result, rerender } = renderHook(
       ({ projectScope }) => useMessageSearch(projectScope),
@@ -81,24 +100,14 @@ describe('useMessageSearch', () => {
     );
 
     act(() => result.current.setQuery('first'));
-
     await advanceSearch();
-
     expect(result.current.results).toEqual([message1]);
 
-    mockSearch.mockResolvedValueOnce({
-      results: [message2],
-      total: 1,
-      q: 'first',
-      next_cursor: null,
-    });
-
+    mockSearch.mockResolvedValueOnce(searchResponse([message2]));
     rerender({ projectScope: Q2 });
-
     expect(result.current.results).toEqual([]);
 
     await advanceSearch();
-
     expect(mockSearch).toHaveBeenLastCalledWith(
       {
         q: 'first',
@@ -109,7 +118,6 @@ describe('useMessageSearch', () => {
     );
 
     expect(result.current.results).toEqual([message2]);
-    expect(result.current.results).not.toContainEqual(message1);
   });
 
   it('does not search when no project is selected', async () => {
@@ -139,35 +147,17 @@ describe('useMessageSearch', () => {
     );
 
     act(() => result.current.setQuery('first'));
-
     await advanceSearch();
-
     const oldSignal = mockSearch.mock.calls[0][1] as AbortSignal;
-
     expect(oldSignal.aborted).toBe(false);
 
-    mockSearch.mockResolvedValueOnce({
-      results: [message2],
-      total: 1,
-      q: 'first',
-      next_cursor: null,
-    });
-
+    mockSearch.mockResolvedValueOnce(searchResponse([message2]));
     rerender({ projectScope: Q2 });
-
     expect(oldSignal.aborted).toBe(true);
-
     await advanceSearch();
-
     expect(result.current.results).toEqual([message2]);
-
     await act(async () => {
-      resolveOldSearch({
-        results: [message1],
-        total: 1,
-        q: 'first',
-        next_cursor: null,
-      });
+      resolveOldSearch(searchResponse([message1]));
     });
 
     expect(result.current.results).toEqual([message2]);
@@ -176,32 +166,16 @@ describe('useMessageSearch', () => {
   });
 
   it('preserves the selected project when loading more results', async () => {
-    mockSearch.mockResolvedValueOnce({
-      results: [message1],
-      total: 2,
-      q: 'first',
-      next_cursor: 'next-page',
-    });
-
+		mockSearch.mockResolvedValueOnce(searchResponse([message1], 2, 'next-page'));
     const { result } = renderHook(() => useMessageSearch(Q1));
-
     act(() => result.current.setQuery('first'));
-
     await advanceSearch();
-
     expect(result.current.hasMore).toBe(true);
 
-    mockSearch.mockResolvedValueOnce({
-      results: [message3],
-      total: 2,
-      q: 'first',
-      next_cursor: null,
-    });
-
+    mockSearch.mockResolvedValueOnce(searchResponse([message3], 2));
     await act(async () => {
       result.current.loadMore();
     });
-
     expect(mockSearch).toHaveBeenLastCalledWith(
       {
         q: 'first',

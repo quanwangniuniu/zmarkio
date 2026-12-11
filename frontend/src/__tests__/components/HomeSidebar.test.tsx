@@ -271,7 +271,6 @@ describe('HomeSidebar — Navigation customisation', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    storeMessagesPageConfig(3, moduleConfig([]));
   });
 
   afterEach(() => {
@@ -295,7 +294,7 @@ describe('HomeSidebar — Navigation customisation', () => {
     storeMessagesPageConfig(3, moduleConfig([
       option('nav_rail', 'files', { order: 0 }),
       option('nav_rail', 'home', { order: 1 }),
-      option('nav_rail', 'dms', { label: 'Direct Messages', order: 2, }),
+      option('nav_rail', 'dms', { label: 'Direct Messages', order: 2 }),
       option('nav_rail', 'activity', { enabled: false, order: 3, }),
     ]));
 
@@ -312,7 +311,7 @@ describe('HomeSidebar — Navigation customisation', () => {
 
   it('uses the original navigation identifier when a renamed tab is clicked', async () => {
     storeMessagesPageConfig(3, moduleConfig([
-      option('nav_rail', 'dms', { label: 'Direct Messages', order: 1, }),
+      option('nav_rail', 'dms', { label: 'Direct Messages', order: 1 }),
     ]));
 
     const onChangeView = jest.fn();
@@ -355,5 +354,4 @@ describe('HomeSidebar — Navigation customisation', () => {
 
     expect(within(nav).queryByTestId('messages-nav-activity')).not.toBeInTheDocument();
   });
-
 });

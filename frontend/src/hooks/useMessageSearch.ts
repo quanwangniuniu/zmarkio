@@ -62,8 +62,8 @@ export function useMessageSearch(projectScope?: number | string | null) {
     const params: SearchMessagesParams = {
       q: q.trim(),
       limit: PAGE_SIZE,
+      project_id: projectScope,
     };
-    if (projectScope != null) params.project_id = projectScope;
     if (cursor) params.cursor = cursor;
     else if (fallbackOffset > 0) params.offset = fallbackOffset;
     if (f.fromUser) params.from_user = f.fromUser;
@@ -100,9 +100,8 @@ export function useMessageSearch(projectScope?: number | string | null) {
     }
   }, [projectScope]);
 
-  // Debounced search on query/filter/project scope change
+  // Clear previous results when switching projects
   useEffect(() => {
-    if (debounceRef.current) clearTimeout(debounceRef.current);
     abortRef.current?.abort();
 
     setResults([]);
@@ -111,8 +110,17 @@ export function useMessageSearch(projectScope?: number | string | null) {
     setLoadedCount(0);
     setError(null);
     setIsLoading(false);
+  }, [projectScope]);
+
+  // Debounced search on query/filter/project scope change
+  useEffect(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    abortRef.current?.abort();
 
     debounceRef.current = setTimeout(() => {
+      debounceRef.current = null;
+      setNextCursor(null);
+      setLoadedCount(0);
       doSearch(query, filters, null, 0);
     }, DEBOUNCE_MS);
 
@@ -127,14 +135,14 @@ export function useMessageSearch(projectScope?: number | string | null) {
   }, []);
 
   const loadMore = useCallback(() => {
-    if (isLoading || results.length >= total) return;
+    if (debounceRef.current !== null || isLoading || results.length >= total) return;
     doSearch(query, filters, nextCursor, nextCursor ? results.length : loadedCount);
   }, [isLoading, results.length, total, query, filters, nextCursor, loadedCount, doSearch]);
 
   const reset = useCallback(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = null;
     abortRef.current?.abort();
-
     setQueryRaw('');
     setFilters(DEFAULT_FILTERS);
     setResults([]);
