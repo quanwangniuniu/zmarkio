@@ -45,7 +45,7 @@ public sealed class DecisionApiTests
             "Test decision",
             "Move decision API to .NET",
             DecisionRiskLevel.MEDIUM,
-            80,
+            4,
             "Keeps frontend behavior stable while moving ownership.",
             "general",
             false,

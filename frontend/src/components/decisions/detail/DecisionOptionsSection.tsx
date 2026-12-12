@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import { Check, Plus, Trash2 } from 'lucide-react';
 import type { DecisionOptionDraft } from '@/types/decision';
+import { decisionFieldError } from '@/components/decisions/decisionValidation';
+import AutoResizeTextarea from '@/components/ui/AutoResizeTextarea';
 
 interface Props {
   value: DecisionOptionDraft[];
@@ -21,14 +23,22 @@ export default function DecisionOptionsSection({
 }: Props) {
   const [local, setLocal] = useState<DecisionOptionDraft[]>(value ?? []);
   const [saving, setSaving] = useState(false);
+  const [textError, setTextError] = useState('');
+
+  const optionsError = (options: DecisionOptionDraft[]) =>
+    options.map((option) => decisionFieldError('optionText', option.text)).find(Boolean) ?? '';
 
   useEffect(() => {
     setLocal(value ?? []);
   }, [value]);
 
+  // Every save goes through commit, so check the whole list here before it reaches the API.
   const commit = async (next: DecisionOptionDraft[]) => {
     setLocal(next);
     if (!editable) return;
+    const message = optionsError(next);
+    setTextError(message);
+    if (message) return;
     setSaving(true);
     try {
       await onSave(next);
@@ -37,13 +47,15 @@ export default function DecisionOptionsSection({
     }
   };
 
+  // Only add the row here; it is saved on blur once it has text, as the API rejects empty options.
   const addOption = () => {
-    commit([...local, { text: '', isSelected: false, order: local.length }]);
+    setLocal([...local, { text: '', isSelected: false, order: local.length }]);
   };
 
   const updateText = (index: number, text: string) => {
     const next = local.map((opt, i) => (i === index ? { ...opt, text } : opt));
     setLocal(next);
+    if (textError) setTextError(optionsError(next));
   };
 
   const commitText = async (index: number) => {
@@ -78,11 +90,11 @@ export default function DecisionOptionsSection({
         {saving && <span className="text-[11px] text-gray-400">Saving…</span>}
       </div>
 
-      {(error || selectedError) && (
+      {(error || textError || selectedError) && (
         <div className="mb-3 space-y-1">
-          {error && (
+          {(error || textError) && (
             <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
-              {error}
+              {error || textError}
             </div>
           )}
           {selectedError && (
@@ -125,13 +137,13 @@ export default function DecisionOptionsSection({
                 </span>
               )}
               {editable ? (
-                <textarea
+                <AutoResizeTextarea
                   value={opt.text ?? ''}
                   onChange={(e) => updateText(i, e.target.value)}
                   onBlur={() => commitText(i)}
-                  rows={1}
+                  minHeightPx={32}
                   placeholder={`Option ${i + 1}`}
-                  className="min-h-[32px] w-full resize-none rounded-md border border-gray-200 bg-white px-2.5 py-1.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none transition focus:border-[#3CCED7] focus:ring-2 focus:ring-[#3CCED7]/30"
+                  className="min-h-[32px] w-full rounded-md border border-gray-200 bg-white px-2.5 py-1.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none transition focus:border-[#3CCED7] focus:ring-2 focus:ring-[#3CCED7]/30"
                 />
               ) : (
                 <span className="min-h-[32px] flex-1 break-words whitespace-pre-wrap py-1 text-sm text-gray-900">
