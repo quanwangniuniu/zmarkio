@@ -925,6 +925,8 @@ def notify_reaction_update(
     user_id: int,
     emoji: str,
     action: str,
+    reactions: list,
+    reactions_version: int,
     tenant_schema: str = 'public',
 ):
     """
@@ -935,6 +937,9 @@ def notify_reaction_update(
         user_id: ID of the user who added/removed the reaction
         emoji: The emoji that was added/removed
         action: 'added' or 'removed'
+        reactions: Reaction snapshot taken under the row lock in ReactionService
+        reactions_version: Version paired with that snapshot; clients drop anything older
+        tenant_schema: Tenant schema the task runs in (read by @tenant_schema_task)
     """
     try:
         message = Message.objects.select_related('chat', 'sender').get(id=message_id)
@@ -944,12 +949,8 @@ def notify_reaction_update(
         reaction_payload = {
             'message_id': message_id,
             'chat_id': message.chat.id,
-            'user': {
-                'id': user.id,
-                'username': user.username,
-            },
-            'emoji': emoji,
-            'action': action,
+            'reactions': reactions,
+            'reactions_version': reactions_version,
         }
 
         # Get all active participants
