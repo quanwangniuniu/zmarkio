@@ -1,11 +1,21 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import HomeSidebar from '@/components/messages/LeftSidebar/HomeSidebar';
 import type { Chat, ChatParticipant } from '@/types/chat';
 import type { ProjectMemberData } from '@/lib/api/projectApi';
+import { fetchOptionConfig } from '@/lib/api/orgCustomizationApi';
+import {
+  loadMessagesPageConfig,
+  storeMessagesPageConfig,
+} from '@/lib/messages/messagesModuleConfig';
+import type { OptionConfig, OptionModuleConfig } from '@/types/orgCustomization';
 
 // ── Mocks ──────────────────────────────────────────────────
+
+jest.mock('@/lib/api/orgCustomizationApi', () => ({
+  fetchOptionConfig: jest.fn(),
+}));
 
 jest.mock('@/lib/authStore', () => ({
   useAuthStore: (selector: any) =>
@@ -97,6 +107,30 @@ const defaultProps = {
   isLoadingMembers: false,
   onStartDM: jest.fn(),
 };
+
+const option = (
+  field: string,
+  value: string,
+  overrides: Partial<OptionConfig> = {}
+): OptionConfig => ({
+  field,
+  value,
+  default_label: value,
+  label: null,
+  color: null,
+  enabled: true,
+  order: 0,
+  is_default: false,
+  editable: [],
+  ...overrides,
+});
+
+const moduleConfig = (
+  options: OptionConfig[]
+): OptionModuleConfig => ({
+  options,
+  can_edit: true,
+});
 
 // ── Tests ──────────────────────────────────────────────────
 
@@ -226,5 +260,98 @@ describe('HomeSidebar — Project members integration', () => {
     expect(screen.getByText('Project members')).toBeInTheDocument();
     const skeletons = container.querySelectorAll('.skeleton-fade');
     expect(skeletons.length).toBeGreaterThan(0);
+  });
+});
+
+describe('HomeSidebar — Navigation customisation', () => {
+  beforeAll(async () => {
+    (fetchOptionConfig as jest.Mock).mockResolvedValueOnce(moduleConfig([]));
+    await loadMessagesPageConfig(3);
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  afterEach(() => {
+    storeMessagesPageConfig(3, moduleConfig([]));
+  });
+
+  it('renders all navigation tabs by default', async () => {
+    await act(async () => {
+      render(<HomeSidebar {...defaultProps} />);
+    });
+
+    const nav = screen.getByTestId('messages-nav-rail');
+    const buttons = within(nav).getAllByRole('button');
+
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      'Home','DMs', 'Activity', 'Files',
+    ]);
+  });
+
+  it('hides, renames and reorders navigation tabs', async () => {
+    storeMessagesPageConfig(3, moduleConfig([
+      option('nav_rail', 'files', { order: 0 }),
+      option('nav_rail', 'home', { order: 1 }),
+      option('nav_rail', 'dms', { label: 'Direct Messages', order: 2 }),
+      option('nav_rail', 'activity', { enabled: false, order: 3, }),
+    ]));
+
+    await act(async () => {
+      render(<HomeSidebar {...defaultProps} />);
+    });
+
+    const nav = screen.getByTestId('messages-nav-rail');
+    const buttons = within(nav).getAllByRole('button');
+
+    expect(buttons.map((button) => button.textContent)).toEqual(['Files', 'Home', 'Direct Messages']);
+    expect(within(nav).queryByTestId('messages-nav-activity')).not.toBeInTheDocument();
+  });
+
+  it('uses the original navigation identifier when a renamed tab is clicked', async () => {
+    storeMessagesPageConfig(3, moduleConfig([
+      option('nav_rail', 'dms', { label: 'Direct Messages', order: 1 }),
+    ]));
+
+    const onChangeView = jest.fn();
+
+    await act(async () => {
+      render(
+        <HomeSidebar
+          {...defaultProps}
+          onChangeView={onChangeView}
+        />
+      );
+    });
+
+    const nav = screen.getByTestId('messages-nav-rail');
+
+    fireEvent.click(
+      within(nav).getByRole('button', { name: 'Direct Messages' })
+    );
+
+    expect(onChangeView).toHaveBeenCalledWith('dms');
+  });
+
+  it('updates navigation when the configuration changes after rendering', async () => {
+    await act(async () => {
+      render(<HomeSidebar {...defaultProps} />);
+    });
+
+    const nav = screen.getByTestId('messages-nav-rail');
+
+    expect(within(nav).getByTestId('messages-nav-activity')).toBeInTheDocument();
+
+    act(() => {
+      storeMessagesPageConfig(3, moduleConfig([
+        option('nav_rail', 'activity', {
+          enabled: false,
+          order: 2,
+        }),
+      ]));
+    });
+
+    expect(within(nav).queryByTestId('messages-nav-activity')).not.toBeInTheDocument();
   });
 });

@@ -8,6 +8,10 @@ import { useChatData } from '@/hooks/useChatData';
 import { useNotificationSSE } from '@/hooks/useNotificationSSE';
 import ChatWidgetButton from './ChatWidgetButton';
 import ChatWidgetWindow from './ChatWidgetWindow';
+import { isMessagesPanelEnabled } from '@/lib/messages/messagesModuleConfig';
+import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
+import { useProjectStore } from '@/lib/projectStore';
+import { isMessagesNavEnabled } from '@/lib/navigation/navigationConfig';
 
 interface ChatWidgetProps {
   // Optional: If provided, auto-switch to this project (from URL context)
@@ -16,6 +20,13 @@ interface ChatWidgetProps {
 
 export default function ChatWidget({ contextProjectId }: ChatWidgetProps = {}) {
   const pathname = usePathname();
+
+  useOptionConfigVersion();
+  const activeProject = useProjectStore((s) => s.activeProject);
+
+  const chatWidgetEnabled = !activeProject || isMessagesPanelEnabled('chat_widget');
+  const messagesNavEnabled = !activeProject || isMessagesNavEnabled();
+  const unreadCountNeeded = chatWidgetEnabled || messagesNavEnabled;
 
   // Use selectors for stable references
   const user = useAuthStore(state => state.user);
@@ -38,10 +49,10 @@ export default function ChatWidget({ contextProjectId }: ChatWidgetProps = {}) {
   const fetchGlobalUnreadCount = useChatStore(state => state.fetchGlobalUnreadCount);
   const unreadRefreshAtRef = useRef(0);
   const unreadRefreshThrottleMs = 15000;
-  const isRealtimeContextActive = isWidgetOpen || isMessagePageOpen;
+  const isRealtimeContextActive = (chatWidgetEnabled && isWidgetOpen) || isMessagePageOpen;
 
   const refreshGlobalUnreadCount = useCallback((force = false) => {
-    if (!user || !isMounted || isRealtimeContextActive) {
+    if (!user || !isMounted || isRealtimeContextActive || !unreadCountNeeded) {
       return;
     }
 
@@ -52,7 +63,7 @@ export default function ChatWidget({ contextProjectId }: ChatWidgetProps = {}) {
 
     unreadRefreshAtRef.current = now;
     fetchGlobalUnreadCount();
-  }, [user, isMounted, isRealtimeContextActive, fetchGlobalUnreadCount]);
+  }, [user, isMounted, isRealtimeContextActive, unreadCountNeeded, fetchGlobalUnreadCount]);
 
   // Keep a stable ref so event listeners and pathname effect always call the
   // latest version without being listed as their own dependency.
@@ -66,11 +77,11 @@ export default function ChatWidget({ contextProjectId }: ChatWidgetProps = {}) {
   // changes whenever isRealtimeContextActive flips, which would re-trigger this
   // effect on every widget open/close. Calling via ref avoids that.
   useEffect(() => {
-    if (user && isMounted) {
+    if (user && isMounted && unreadCountNeeded) {
       refreshGlobalUnreadCountRef.current(true);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, isMounted]);
+  }, [user, isMounted, unreadCountNeeded]);
 
   // Refresh on route changes — only re-runs when pathname actually changes.
   useEffect(() => {
@@ -119,7 +130,7 @@ export default function ChatWidget({ contextProjectId }: ChatWidgetProps = {}) {
   // Fetch chats for the widget's selected project
   const { fetchChats } = useChatData({ 
     projectId: effectiveProjectId, 
-    autoFetch: !!effectiveProjectId
+    autoFetch: chatWidgetEnabled && !!effectiveProjectId
   });
   
   // SSE connection: delivers real-time notifications (bell badge) and signals
@@ -129,11 +140,11 @@ export default function ChatWidget({ contextProjectId }: ChatWidgetProps = {}) {
   // Refresh chats when an SSE chat event arrives (new message / new conversation).
   const lastChatActivity = useChatStore(state => state.lastChatActivity);
   useEffect(() => {
-    if (effectiveProjectId && lastChatActivity) {
+    if (chatWidgetEnabled && effectiveProjectId && lastChatActivity) {
       fetchChats();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastChatActivity, effectiveProjectId]);
+  }, [lastChatActivity, effectiveProjectId, chatWidgetEnabled]);
 
   // Don't render during SSR
   if (!isMounted) {
@@ -142,6 +153,11 @@ export default function ChatWidget({ contextProjectId }: ChatWidgetProps = {}) {
   
   // Don't render if user is not authenticated
   if (!user) {
+    return null;
+  }
+
+  // Don't render when the widget is disabled for the active project
+  if (!chatWidgetEnabled) {
     return null;
   }
 

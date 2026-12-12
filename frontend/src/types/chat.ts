@@ -712,6 +712,7 @@ export interface MessageSearchResult {
 
 export interface SearchMessagesParams {
   q: string;
+  project_id?: number | string;
   from_user?: string;
   in_chat?: number;
   has?: 'file' | 'link';

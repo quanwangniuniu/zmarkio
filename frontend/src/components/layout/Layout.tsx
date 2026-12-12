@@ -7,6 +7,8 @@ import AgentSidePanel from '@/components/agent/AgentSidePanel';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/lib/authStore';
 import { useProjectStore } from '@/lib/projectStore';
+import { loadMessagesModuleConfig } from '@/lib/messages/messagesModuleConfig';
+import { loadNavigationConfig } from '@/lib/navigation/navigationConfig';
 import { useStripProjectIdFromUrl } from '@/lib/useStripProjectIdFromUrl';
 import { usePermissionEditControl } from '@/hooks/usePermissionEditControl';
 import { LanguageProvider } from '@/contexts/LanguageContext';
@@ -61,6 +63,13 @@ const Layout: React.FC<LayoutProps> = ({
         ? String(activeProject.id)
         : null;
   
+  useEffect(() => {
+    if (activeProject?.id != null) {
+      loadNavigationConfig(activeProject.id);
+      loadMessagesModuleConfig(activeProject.id);
+    }
+  }, [activeProject?.id]);
+
   // Get user from auth store
   const { user: authUser, logout } = useAuthStore();
   
