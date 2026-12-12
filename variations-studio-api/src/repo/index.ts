@@ -31,4 +31,4 @@ export {
 } from './batch.repo';
 
 export type { VariationListFilter } from './list.repo';
-export { countVariations, listVariations } from './list.repo';
+export { countVariations, listVariations, listVariationsAfter } from './list.repo';
