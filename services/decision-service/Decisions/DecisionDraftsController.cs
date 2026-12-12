@@ -23,8 +23,6 @@ public sealed class DecisionDraftsController(IDecisionRepository repository, IDe
 
         try
         {
-            var topicExists = await DecisionFieldValidator.SkipsTopicRuleAsync(repository, projectId, request.Topic, cancellationToken);
-            DecisionFieldValidator.Validate(request, topicExists);
             var decision = await repository.CreateAsync(projectId, access.UserId, request, cancellationToken);
             return Created($"/api/decisions/drafts/{decision.Id}", decision);
         }
@@ -73,9 +71,6 @@ public sealed class DecisionDraftsController(IDecisionRepository repository, IDe
 
         try
         {
-            var topicExists = await DecisionFieldValidator.SkipsTopicRuleAsync(
-                repository, existing.ProjectId ?? ProjectId(), request.Topic, cancellationToken);
-            DecisionFieldValidator.Validate(request, topicExists);
             var decision = await repository.UpdateDraftAsync(lookup, access.UserId, request, cancellationToken);
             return decision is null ? BadRequest(new { detail = "Draft decision cannot be updated." }) : Ok(decision);
         }

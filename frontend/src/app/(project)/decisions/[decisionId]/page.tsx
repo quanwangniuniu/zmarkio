@@ -8,7 +8,6 @@ import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { useActiveProjectForFlatRoute } from '@/lib/useActiveProjectForFlatRoute';
 import { useBuildUrl } from '@/lib/buildUrl';
 import { DecisionAPI } from '@/lib/api/decisionApi';
-import { parseFieldErrors } from '@/components/ticket-form/formErrors';
 import { resolveDraftFields } from '@/lib/decisions/decisionDraftPatch';
 
 import DecisionDetailHeader from '@/components/decisions/detail/DecisionDetailHeader';
@@ -127,23 +126,10 @@ function DecisionDetailContent() {
     });
   };
 
-  const showFieldErrors = (err: unknown) => {
-    const data = (err as { response?: { data?: unknown } })?.response?.data;
-    const parsed = parseFieldErrors(data);
-    if (Object.keys(parsed).length > 0) {
-      setFieldErrors((prev) => ({ ...prev, ...parsed }));
-    }
-  };
-
   // ---- Patch helpers ----
   const handleTitleSave = async (next: string) => {
-    try {
-      await detail.patchDraft({ title: next || null });
-      clearFieldError('title');
-      toast.success('Saved');
-    } catch (err) {
-      showFieldErrors(err);
-    }
+    await detail.patchDraft({ title: next || null });
+    toast.success('Saved');
   };
   const handleContextSave = async (next: string) => {
     await detail.patchDraft({ contextSummary: next });
@@ -158,23 +144,15 @@ function DecisionDetailContent() {
     clearFieldError('riskLevel');
   };
   const handleConfidenceChange = async (next: number | null) => {
-    try {
-      await detail.patchDraft({ confidenceScore: next });
-      clearFieldError('confidenceScore');
-    } catch (err) {
-      showFieldErrors(err);
-    }
+    await detail.patchDraft({ confidenceScore: next });
+    clearFieldError('confidenceScore');
   };
   const handlePlannedDateChange = async (next: string | null) => {
     await detail.patchDraft({ plannedDecisionDate: next });
   };
   const handleOptionsSave = async (next: DecisionOptionDraft[]) => {
-    try {
-      await detail.patchDraft({ options: next });
-      clearFieldError('options', 'selectedOption');
-    } catch (err) {
-      showFieldErrors(err);
-    }
+    await detail.patchDraft({ options: next });
+    clearFieldError('options', 'selectedOption');
   };
 
   // ---- FSM actions ----
@@ -393,7 +371,6 @@ function DecisionDetailContent() {
             createdByAgent={createdByAgent}
             editable={editable}
             onTitleSave={handleTitleSave}
-            titleError={fieldErrors.title}
             actionBar={actionBar}
           />
 

@@ -55,7 +55,7 @@ beforeEach(() => {
 
 function fieldInput(field: string) {
   if (field === 'title') return screen.getByLabelText('Decision title');
-  if (field === 'confidenceScore') return screen.getByLabelText('Confidence');
+  if (field === 'confidenceScore') return document.querySelector('#decision-field-confidence')!;
   if (field === 'riskLevel') return screen.getByLabelText('Risk level');
   if (field === 'plannedDecisionDate') return document.querySelector('input[type="date"]')!;
   return document.querySelector(`#decision-field-${field === 'contextSummary' ? 'context' : 'reasoning'}`)!;
@@ -76,7 +76,7 @@ it.each(['page', 'panel'])('%s clears all six fields and keeps them empty on reo
   await openEditor(kind);
   for (const field of ['title', 'contextSummary', 'reasoning', 'confidenceScore', 'plannedDecisionDate', 'riskLevel']) {
     const input = fieldInput(field);
-    fireEvent.change(input, { target: { value: ['riskLevel', 'confidenceScore'].includes(field) ? '__unassigned__' : '' } });
+    fireEvent.change(input, { target: { value: field === 'riskLevel' ? '__unassigned__' : '' } });
     fireEvent.blur(input);
     if (kind === 'page') await waitFor(() => expect(saved[field]).toBe(['contextSummary', 'reasoning'].includes(field) ? '' : null));
   }
@@ -89,14 +89,14 @@ it.each(['page', 'panel'])('%s clears all six fields and keeps them empty on reo
   expect(fieldInput('title')).toHaveValue('');
   expect(fieldInput('contextSummary')).toHaveValue('');
   expect(fieldInput('reasoning')).toHaveValue('');
-  expect(fieldInput('confidenceScore')).toHaveValue('__unassigned__');
+  expect(fieldInput('confidenceScore')).toHaveValue(null);
   expect(fieldInput('plannedDecisionDate')).toHaveValue('');
   expect(fieldInput('riskLevel')).toHaveValue('__unassigned__');
   view.unmount();
   render(editor(kind));
   await openEditor(kind);
   expect(fieldInput('title')).toHaveValue('');
-  expect(fieldInput('confidenceScore')).toHaveValue('__unassigned__');
+  expect(fieldInput('confidenceScore')).toHaveValue(null);
   expect(fieldInput('contextSummary')).toHaveValue('');
   expect(fieldInput('reasoning')).toHaveValue('');
   expect(fieldInput('plannedDecisionDate')).toHaveValue('');

@@ -29,8 +29,6 @@ public interface IDecisionRepository
     Task<DecisionGraphResponse> GetGraphAsync(int projectId, bool allProjects, int userId, bool isSuperuser, CancellationToken ct);
     Task<DecisionTopicLabelResponse?> UpsertTopicLabelAsync(int projectId, string topic, string title, CancellationToken ct);
     Task<TopicLabelDeleteResult> DeleteTopicLabelAsync(int projectId, string topic, CancellationToken ct);
-    Task<bool> TopicExistsAsync(int projectId, string topic, CancellationToken ct);
-    Task<string?> FindTopicByTitleAsync(int projectId, string title, CancellationToken ct);
     Task<IReadOnlyList<DecisionReviewDto>?> ListReviewsAsync(string lookup, CancellationToken ct);
     Task<DecisionDetailDto?> CreateReviewAsync(string lookup, int? actorId, DecisionReviewInput input, CancellationToken ct);
 
@@ -515,20 +513,6 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
             string.Equals(decision.Topic, normalizedTopic, StringComparison.OrdinalIgnoreCase))
             ? TopicLabelDeleteResult.NotEmpty
             : TopicLabelDeleteResult.Deleted);
-    }
-
-    public Task<bool> TopicExistsAsync(int projectId, string topic, CancellationToken ct)
-    {
-        var normalizedTopic = NormalizeTopic(topic);
-        return Task.FromResult(_decisions.Values.Any(decision =>
-            decision.ProjectId == projectId &&
-            string.Equals(decision.Topic, normalizedTopic, StringComparison.OrdinalIgnoreCase)));
-    }
-
-    // The in-memory store keeps no topic labels, so there is no name to match.
-    public Task<string?> FindTopicByTitleAsync(int projectId, string title, CancellationToken ct)
-    {
-        return Task.FromResult<string?>(null);
     }
 
     public Task<IReadOnlyList<DecisionReviewDto>?> ListReviewsAsync(string lookup, CancellationToken ct)

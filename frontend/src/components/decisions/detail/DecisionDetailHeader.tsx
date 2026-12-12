@@ -7,7 +7,6 @@ import { ArrowLeft, Sparkles } from 'lucide-react';
 import DecisionStatusPill from '@/components/decisions/DecisionStatusPill';
 import DecisionRiskPill from '@/components/decisions/DecisionRiskPill';
 import type { DecisionRiskLevel, DecisionStatus } from '@/types/decision';
-import { TITLE_COUNTER_FROM, TITLE_MAX_LENGTH } from '@/components/decisions/decisionValidation';
 import type { ReactNode } from 'react';
 
 interface Props {
@@ -20,7 +19,6 @@ interface Props {
   createdByAgent?: boolean;
   editable: boolean;
   onTitleSave: (next: string) => void | Promise<void>;
-  titleError?: string;
   actionBar?: ReactNode;
 }
 
@@ -34,7 +32,6 @@ export default function DecisionDetailHeader({
   createdByAgent,
   editable,
   onTitleSave,
-  titleError,
   actionBar,
 }: Props) {
   const [local, setLocal] = useState(title ?? '');
@@ -83,25 +80,15 @@ export default function DecisionDetailHeader({
 
       <div className="px-3 py-4 sm:px-6 sm:py-5">
         {editable ? (
-          <>
-            <input
-              type="text"
-              value={local}
-              onChange={(e) => setLocal(e.target.value)}
-              onBlur={handleBlur}
-              maxLength={TITLE_MAX_LENGTH}
-              placeholder="Untitled decision"
-              aria-label="Decision title"
-              className="w-full border-0 border-b-2 border-transparent bg-transparent py-1 text-xl font-semibold text-gray-900 placeholder:text-gray-300 outline-none transition focus:border-[#3CCED7] sm:text-[22px]"
-            />
-            {titleError ? (
-              <div className="mt-1 text-[11px] text-rose-600">{titleError}</div>
-            ) : local.length >= TITLE_COUNTER_FROM ? (
-              <p className="mt-1 text-right text-[11px] text-gray-400">
-                {local.length}/{TITLE_MAX_LENGTH}
-              </p>
-            ) : null}
-          </>
+          <input
+            type="text"
+            value={local}
+            onChange={(e) => setLocal(e.target.value)}
+            onBlur={handleBlur}
+            placeholder="Untitled decision"
+            aria-label="Decision title"
+            className="w-full border-0 border-b-2 border-transparent bg-transparent py-1 text-xl font-semibold text-gray-900 placeholder:text-gray-300 outline-none transition focus:border-[#3CCED7] sm:text-[22px]"
+          />
         ) : (
           <h1 className="break-words text-xl font-semibold text-gray-900 sm:text-[22px]">
             {title?.trim() || <span className="text-gray-300">Untitled decision</span>}

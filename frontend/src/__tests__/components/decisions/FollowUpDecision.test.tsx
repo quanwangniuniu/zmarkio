@@ -101,10 +101,6 @@ it.each([
   [{ response: { status: 400, data: { detail: 'Invalid topic.' } } }, 'Invalid topic.'],
   [{ response: { status: 403, data: { detail: 'Permission denied.' } } }, 'Permission denied.'],
   [{ response: { status: 400, data: { parentDecisionIds: [], detail: 'Invalid topic.' } } }, 'Invalid topic.'],
-  [
-    { response: { status: 400, data: { topic: ['Topic can only contain lowercase letters, numbers, hyphens and underscores.'] } } },
-    'Topic can only contain lowercase letters, numbers, hyphens and underscores.',
-  ],
   [new Error('Network Error'), 'Network Error'],
   [{ response: { status: 500 } }, 'Failed to create child decision'],
 ])('preserves unrelated API error handling (%s)', async (error, expectedMessage) => {

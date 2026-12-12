@@ -5,15 +5,13 @@ import { useCallback, useLayoutEffect, useRef } from "react";
 type UseAutoResizeTextareaOptions = {
   enabled?: boolean;
   minHeight?: number;
-  /** Add the border to scrollHeight; needed when the field can scroll (border-box sizing). */
-  includeBorder?: boolean;
 };
 
 export function useAutoResizeTextarea(
   value: string | null | undefined,
   options: UseAutoResizeTextareaOptions = {}
 ) {
-  const { enabled = true, minHeight = 0, includeBorder = false } = options;
+  const { enabled = true, minHeight = 0 } = options;
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const resizeTextarea = useCallback(() => {
@@ -22,10 +20,9 @@ export function useAutoResizeTextarea(
     if (!textarea) return;
 
     textarea.style.height = "auto";
-    const border = includeBorder ? textarea.offsetHeight - textarea.clientHeight : 0;
-    const nextHeight = Math.max(textarea.scrollHeight + border, minHeight);
+    const nextHeight = Math.max(textarea.scrollHeight, minHeight);
     textarea.style.height = `${nextHeight}px`;
-  }, [enabled, minHeight, includeBorder]);
+  }, [enabled, minHeight]);
 
   useLayoutEffect(() => {
     resizeTextarea();
