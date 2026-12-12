@@ -11,7 +11,15 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
         [FromQuery] int? projectId,
         [FromQuery] DecisionStatus? status,
         [FromQuery] int pageSize = 20,
-        [FromQuery] int pageToken = 0,
+        [FromQuery] string? pageToken = null,
+        [FromQuery] string? q = null,
+        [FromQuery] string? topic = null,
+        [FromQuery(Name = "risk_level")] DecisionRiskLevel? riskLevel = null,
+        [FromQuery(Name = "author_id")] long? authorId = null,
+        [FromQuery(Name = "created_from")] DateTimeOffset? createdFrom = null,
+        [FromQuery(Name = "created_to")] DateTimeOffset? createdTo = null,
+        [FromQuery(Name = "committed_from")] DateTimeOffset? committedFrom = null,
+        [FromQuery(Name = "committed_to")] DateTimeOffset? committedTo = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -23,8 +31,25 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
         }
         projectId = access.ProjectId ?? projectId;
         var boundedPageSize = Math.Clamp(pageSize, 1, 100);
-        var boundedPageToken = Math.Max(pageToken, 0);
-        return Ok(await repository.ListAsync(projectId, status, boundedPageSize, boundedPageToken, cancellationToken));
+        try
+        {
+            DecisionListPosition.Parse(pageToken);
+            if (q?.Length > 200)
+                return BadRequest(new { q = new[] { "Search must be at most 200 characters." } });
+            if (riskLevel.HasValue && !Enum.IsDefined(riskLevel.Value))
+                throw new DecisionValidationException("risk_level", "Invalid risk level.");
+            if (createdFrom > createdTo)
+                throw new DecisionValidationException("created_to", "Must not precede created_from.");
+            if (committedFrom > committedTo)
+                throw new DecisionValidationException("committed_to", "Must not precede committed_from.");
+            return Ok(await repository.ListAsync(projectId,
+                new DecisionListQuery(status, boundedPageSize, pageToken, q, topic, riskLevel, authorId,
+                    createdFrom, createdTo, committedFrom, committedTo), cancellationToken));
+        }
+        catch (DecisionValidationException ex)
+        {
+            return BadRequest(new Dictionary<string, string[]> { [ex.Field] = [ex.Message] });
+        }
     }
 
     [HttpGet("graph")]

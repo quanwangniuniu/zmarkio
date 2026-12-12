@@ -90,6 +90,13 @@ class Decision(SluggedResourceModelMixin, TimeStampedModel):
     class Meta:
         db_table = 'decisions'
         ordering = ['-created_at']
+        indexes = [
+            models.Index(
+                fields=['project', '-created_at', '-id'],
+                condition=models.Q(is_deleted=False),
+                name='decisions_project_created_idx',
+            ),
+        ]
         constraints = [
             models.UniqueConstraint(
                 fields=['project', 'project_seq'],

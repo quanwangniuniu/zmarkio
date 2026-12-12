@@ -14,7 +14,7 @@ public enum DecisionTransitionAction
 public interface IDecisionRepository
 {
 
-    Task<DecisionListResponse> ListAsync(int? projectId, DecisionStatus? status, int pageSize, int pageToken, CancellationToken ct);
+    Task<DecisionListResponse> ListAsync(int? projectId, DecisionListQuery query, CancellationToken ct);
     Task<DecisionDetailDto?> GetAsync(string lookup, CancellationToken ct);
     Task<DecisionDetailDto> CreateAsync(int? projectId, int? actorId, CreateDecisionDraftRequest request, CancellationToken ct);
     Task<DecisionDetailDto?> UpdateDraftAsync(string lookup, int? actorId, UpdateDecisionDraftRequest request, CancellationToken ct);
@@ -66,22 +66,31 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
     private int _nextOptionId = 1;
     private int _nextSignalId = 1;
 
-    public Task<DecisionListResponse> ListAsync(int? projectId, DecisionStatus? status, int pageSize, int pageToken, CancellationToken ct)
+    public Task<DecisionListResponse> ListAsync(int? projectId, DecisionListQuery query, CancellationToken ct)
     {
-        var query = _decisions.Values
+        var (cursor, offset) = DecisionListPosition.Parse(query.PageToken);
+        var pageSize = Math.Clamp(query.PageSize, 1, 100);
+        var items = _decisions.Values
             .Where(decision => !projectId.HasValue || decision.ProjectId == projectId)
-            .Where(decision => !status.HasValue || decision.Status == status)
-            .OrderByDescending(decision => decision.LastEditedAt)
-            .ToList();
-
-        var items = query.Skip(pageToken).Take(pageSize + 1).ToList();
-        var hasMore = items.Count > pageSize;
+            .Where(decision => !query.Status.HasValue || decision.Status == query.Status)
+            .Where(decision => string.IsNullOrEmpty(query.Q)
+                || (decision.Title?.Contains(query.Q, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (decision.ContextSummary?.Contains(query.Q, StringComparison.OrdinalIgnoreCase) ?? false))
+            .Where(decision => query.Topic is null || decision.Topic == query.Topic)
+            .Where(decision => query.RiskLevel is null || decision.RiskLevel == query.RiskLevel)
+            .Where(decision => query.AuthorId is null || decision.CreatedBy == query.AuthorId)
+            .Where(decision => query.CreatedFrom is null || decision.CreatedAt >= query.CreatedFrom)
+            .Where(decision => query.CreatedTo is null || decision.CreatedAt < query.CreatedTo)
+            .Where(decision => query.CommittedFrom is null || decision.CommittedAt >= query.CommittedFrom)
+            .Where(decision => query.CommittedTo is null || decision.CommittedAt < query.CommittedTo)
+            .Where(decision => cursor is null || decision.CreatedAt < cursor.CreatedAt
+                || (decision.CreatedAt == cursor.CreatedAt && decision.Id < cursor.Id))
+            .OrderByDescending(decision => decision.CreatedAt)
+            .ThenByDescending(decision => decision.Id)
+            .Skip(offset).Take(pageSize + 1).ToList();
         var page = items.Take(pageSize).Select(ToSummary).ToList();
-
-        return Task.FromResult(new DecisionListResponse(
-            page,
-            hasMore ? (pageToken + pageSize).ToString() : null
-        ));
+        return Task.FromResult(new DecisionListResponse(page, items.Count > pageSize
+            ? new DecisionListPosition(page[^1].CreatedAt, page[^1].Id).Encode() : null));
     }
 
     public Task<DecisionDetailDto?> GetAsync(string lookup, CancellationToken ct)

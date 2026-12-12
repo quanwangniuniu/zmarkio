@@ -8,12 +8,65 @@ namespace DecisionService.Decisions;
 public sealed class PostgresDecisionRepository(
     TenantConnectionFactory connections, DecisionRelationshipService relationships) : IDecisionRepository
 {
-    public async Task<DecisionListResponse> ListAsync(int? projectId, DecisionStatus? status, int pageSize, int pageToken, CancellationToken ct)
+    public async Task<DecisionListResponse> ListAsync(int? projectId, DecisionListQuery query, CancellationToken ct)
     {
+        var (cursor, offset) = DecisionListPosition.Parse(query.PageToken);
+        var pageSize = Math.Clamp(query.PageSize, 1, 100);
         await using var session = await connections.OpenAsync(ct);
         var connection = session.Connection;
         using var command = connection.CreateCommand();
-        command.CommandText = """
+        var predicates = new List<string> { "d.is_deleted = false" };
+        if (projectId.HasValue)
+        {
+            predicates.Add("d.project_id = @project_id");
+            command.Parameters.AddWithValue("project_id", projectId.Value);
+        }
+        if (query.Status.HasValue)
+        {
+            predicates.Add("d.status = @status");
+            command.Parameters.AddWithValue("status", query.Status.Value.ToString());
+        }
+        if (!string.IsNullOrEmpty(query.Q))
+        {
+            predicates.Add("(d.title ILIKE @q ESCAPE '!' OR d.context_summary ILIKE @q ESCAPE '!')");
+            command.Parameters.AddWithValue("q", "%" + query.Q.Replace("!", "!!").Replace("%", "!%").Replace("_", "!_") + "%");
+        }
+        if (query.Topic is not null)
+        {
+            predicates.Add("d.topic = @topic");
+            command.Parameters.AddWithValue("topic", query.Topic);
+        }
+        if (query.RiskLevel.HasValue)
+        {
+            predicates.Add("d.risk_level = @risk_level");
+            command.Parameters.AddWithValue("risk_level", query.RiskLevel.Value.ToString());
+        }
+        if (query.AuthorId.HasValue)
+        {
+            predicates.Add("d.author_id = @author_id");
+            command.Parameters.AddWithValue("author_id", query.AuthorId.Value);
+        }
+        foreach (var (name, column, comparison, value) in new[]
+        {
+            ("created_from", "created_at", ">=", query.CreatedFrom),
+            ("created_to", "created_at", "<", query.CreatedTo),
+            ("committed_from", "committed_at", ">=", query.CommittedFrom),
+            ("committed_to", "committed_at", "<", query.CommittedTo),
+        })
+        {
+            if (value.HasValue)
+            {
+                predicates.Add($"d.{column} {comparison} @{name}");
+                command.Parameters.AddWithValue(name, value.Value.ToUniversalTime());
+            }
+        }
+        if (cursor is not null)
+        {
+            predicates.Add("(d.created_at, d.id) < (@cursor_created_at, @cursor_id)");
+            command.Parameters.AddWithValue("cursor_created_at", cursor.CreatedAt.ToUniversalTime());
+            command.Parameters.AddWithValue("cursor_id", cursor.Id);
+        }
+        command.CommandText = $"""
             SELECT
                 d.id,
                 d.slug,
@@ -44,16 +97,12 @@ public sealed class PostgresDecisionRepository(
                 ORDER BY o."order", o.created_at
                 LIMIT 1
             ) selected_option ON true
-            WHERE d.is_deleted = false
-              AND (@project_id IS NULL OR d.project_id = @project_id)
-              AND (@status IS NULL OR d.status = @status)
-            ORDER BY d.updated_at DESC, d.id DESC
-            OFFSET @offset
+            WHERE {string.Join(" AND ", predicates)}
+            ORDER BY d.created_at DESC, d.id DESC
+            {(offset > 0 ? "OFFSET @offset" : "")}
             LIMIT @limit
             """;
-        AddNullableInteger(command, "project_id", projectId);
-        AddNullableText(command, "status", status?.ToString());
-        command.Parameters.AddWithValue("offset", pageToken);
+        if (offset > 0) command.Parameters.AddWithValue("offset", offset);
         command.Parameters.AddWithValue("limit", pageSize + 1);
 
         var items = new List<DecisionSummaryDto>();
@@ -84,10 +133,9 @@ public sealed class PostgresDecisionRepository(
         }
 
         var hasMore = items.Count > pageSize;
-        return new DecisionListResponse(
-            items.Take(pageSize).ToList(),
-            hasMore ? (pageToken + pageSize).ToString() : null
-        );
+        var page = items.Take(pageSize).ToList();
+        return new DecisionListResponse(page, hasMore
+            ? new DecisionListPosition(page[^1].CreatedAt, page[^1].Id).Encode() : null);
     }
 
     public async Task<DecisionDetailDto?> GetAsync(string lookup, CancellationToken ct)
