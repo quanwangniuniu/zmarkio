@@ -10,6 +10,7 @@ import DecisionsEmptyState from './DecisionsEmptyState';
 import DecisionDeleteDialog from './DecisionDeleteDialog';
 import { readDecisionMapUrlState } from '@/components/decisions/decisionMapUrlState';
 import { DecisionAPI } from '@/lib/api/decisionApi';
+import { downloadBlob } from '@/lib/downloadBlob';
 import type {
   DecisionGraphEdge,
   DecisionGraphNode,
@@ -38,6 +39,7 @@ export default function DecisionsPageCard({
   const [graph, setGraph] = useState<DecisionGraphResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<DecisionListItem | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [createRequestKey, setCreateRequestKey] = useState(0);
@@ -76,6 +78,18 @@ export default function DecisionsPageCard({
       cancelled = true;
     };
   }, [projectId]);
+  const handleExport = async () => {
+    if (!projectId || exporting) return;
+    setExporting(true);
+    try {
+      const blob = await DecisionAPI.exportCsv(projectId);
+      downloadBlob(blob, `decision-log-${projectId}.csv`);
+    } catch {
+      toast.error('Failed to export decisions');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const handleCreateFullPage = async () => {
     if (!projectId || creating) return;
@@ -113,11 +127,11 @@ export default function DecisionsPageCard({
       setGraph((prev) =>
         prev
           ? {
-              nodes: prev.nodes.filter((n) => n.id !== pendingDelete.id),
-              edges: prev.edges.filter(
-                (e) => e.from !== pendingDelete.id && e.to !== pendingDelete.id,
-              ),
-            }
+            nodes: prev.nodes.filter((n) => n.id !== pendingDelete.id),
+            edges: prev.edges.filter(
+              (e) => e.from !== pendingDelete.id && e.to !== pendingDelete.id,
+            ),
+          }
           : prev,
       );
       setPendingDelete(null);
@@ -170,9 +184,9 @@ export default function DecisionsPageCard({
       setGraph((prev) =>
         prev
           ? {
-              ...prev,
-              nodes: prev.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)),
-            }
+            ...prev,
+            nodes: prev.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)),
+          }
           : prev,
       );
       setItems((prev) =>
@@ -199,6 +213,8 @@ export default function DecisionsPageCard({
           canCreate={canCreate}
           creating={creating}
           onCreate={handleCreateFullPage}
+          exporting={exporting}
+          onExport={projectId ? handleExport : undefined}
         />
 
         {loading && !hasItems && !mapFullscreen ? (
