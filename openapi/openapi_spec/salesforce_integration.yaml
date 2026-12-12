@@ -1,0 +1,290 @@
+openapi: 3.0.0
+info:
+  title: MediaJira Salesforce Integration API
+  version: 1.0.0
+  description: |
+    Connects an organization's Salesforce org (OAuth 2.0 web server flow with PKCE),
+    fetches and syncs Accounts, Contacts and Opportunities, and pushes Opportunity edits
+    back to Salesforce. A Celery beat job syncs every active connection every 15 minutes.
+servers:
+  - url: http://localhost:8000
+    description: Local development server
+tags:
+  - name: Salesforce Integration
+    description: OAuth connection, record fetch/sync and Opportunity updates
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    SalesforceStatus:
+      type: object
+      required:
+        - connected
+      properties:
+        connected:
+          type: boolean
+        needs_reconnect:
+          type: boolean
+          description: True when the refresh token was rejected and an admin must reconnect.
+        instance_url:
+          type: string
+          format: uri
+        last_sync_at:
+          type: string
+          format: date-time
+          nullable: true
+        last_error:
+          type: string
+    SalesforceConnectResponse:
+      type: object
+      required:
+        - auth_url
+      properties:
+        auth_url:
+          type: string
+          format: uri
+    SalesforceObjectType:
+      type: string
+      enum:
+        - Account
+        - Contact
+        - Opportunity
+    SalesforceRecord:
+      type: object
+      required:
+        - id
+        - object_type
+        - salesforce_id
+        - name
+        - data
+      properties:
+        id:
+          type: integer
+        object_type:
+          $ref: '#/components/schemas/SalesforceObjectType'
+        salesforce_id:
+          type: string
+          maxLength: 18
+        name:
+          type: string
+        data:
+          type: object
+          additionalProperties: true
+          description: Salesforce field values as returned by the REST API.
+        system_modstamp:
+          type: string
+          format: date-time
+          nullable: true
+        updated_at:
+          type: string
+          format: date-time
+    SalesforceRecordPage:
+      type: object
+      properties:
+        count:
+          type: integer
+        next:
+          type: string
+          nullable: true
+        previous:
+          type: string
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/SalesforceRecord'
+    SalesforceFetchResponse:
+      type: object
+      properties:
+        counts:
+          type: object
+          properties:
+            Account:
+              type: integer
+            Contact:
+              type: integer
+            Opportunity:
+              type: integer
+    OpportunityUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        Name:
+          type: string
+          maxLength: 120
+        StageName:
+          type: string
+        Amount:
+          type: number
+          nullable: true
+          description: At most 16 digits before the decimal point and 2 after.
+        CloseDate:
+          type: string
+          format: date
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+paths:
+  /api/v1/salesforce/status/:
+    get:
+      tags: [Salesforce Integration]
+      summary: Connection status for the current organization
+      responses:
+        '200':
+          description: Status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalesforceStatus'
+  /api/v1/salesforce/connect/:
+    get:
+      tags: [Salesforce Integration]
+      summary: Build the Salesforce authorization URL (organization admins only)
+      responses:
+        '200':
+          description: Authorization URL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalesforceConnectResponse'
+        '400':
+          description: Salesforce OAuth is not configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Not an organization admin
+  /api/v1/salesforce/callback/:
+    get:
+      tags: [Salesforce Integration]
+      summary: OAuth redirect target; exchanges the code and stores the connection
+      security: []
+      parameters:
+        - name: code
+          in: query
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '302':
+          description: >-
+            Redirects to /integrations/salesforce with salesforce_connected=true or salesforce_error=<reason>,
+            where reason is state_expired, invalid_state, access_denied, not_admin (the user is no longer an
+            organization admin), no_refresh_token (Salesforce issued no refresh token) or token_exchange_failed.
+            Reconnecting revokes the previous connection's refresh token.
+  /api/v1/salesforce/disconnect/:
+    delete:
+      tags: [Salesforce Integration]
+      summary: Revoke the refresh token and delete the connection and its records (organization admins only)
+      responses:
+        '200':
+          description: Disconnected. revoked is false when Salesforce did not confirm the token was revoked.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  revoked:
+                    type: boolean
+        '403':
+          description: Not an organization admin
+  /api/v1/salesforce/fetch/:
+    post:
+      tags: [Salesforce Integration]
+      summary: Fetch all Accounts, Contacts and Opportunities from Salesforce now; stored records Salesforce no longer returns are removed
+      responses:
+        '200':
+          description: Stored record counts per object type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalesforceFetchResponse'
+        '404':
+          description: Organization is not connected
+        '409':
+          description: Reconnect required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many requests (30 a minute per user), or the Salesforce API limit was reached (error rate_limited)
+        '502':
+          description: Salesforce request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '504':
+          description: Salesforce took too long to respond (error timeout)
+  /api/v1/salesforce/records/:
+    get:
+      tags: [Salesforce Integration]
+      summary: List stored Salesforce records
+      parameters:
+        - name: object_type
+          in: query
+          schema:
+            $ref: '#/components/schemas/SalesforceObjectType'
+        - name: page
+          in: query
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Paginated records
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalesforceRecordPage'
+        '400':
+          description: object_type is not Account, Contact or Opportunity
+  /api/v1/salesforce/records/{id}/:
+    patch:
+      tags: [Salesforce Integration]
+      summary: Update an Opportunity in Salesforce and in the stored copy
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpportunityUpdate'
+      responses:
+        '200':
+          description: Updated record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalesforceRecord'
+        '400':
+          description: Invalid fields
+        '404':
+          description: Record not found or not an Opportunity
+        '409':
+          description: Reconnect required
+        '429':
+          description: Too many requests (30 a minute per user), or the Salesforce API limit was reached (error rate_limited)
+        '502':
+          description: Salesforce rejected the update
+        '504':
+          description: Salesforce took too long to respond (error timeout)

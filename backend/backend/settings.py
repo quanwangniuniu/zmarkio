@@ -122,6 +122,7 @@ INSTALLED_APPS = [
     'linear_integration.apps.LinearIntegrationConfig',
     'google_docs_integration.apps.GoogleDocsIntegrationConfig',
     'google_calendar_integration.apps.GoogleCalendarIntegrationConfig',
+    'salesforce_integration.apps.SalesforceIntegrationConfig',
     'facebook_integration.apps.FacebookIntegrationConfig',
     'meta_ads.apps.MetaAdsConfig',
     'experience_group',
@@ -838,6 +839,11 @@ CELERY_BEAT_SCHEDULE = {
         'schedule': timedelta(minutes=15),
         'options': {'timezone': 'UTC'},
     },
+    'salesforce-sync-every-15-min': {
+        'task': 'salesforce_integration.tasks.sync_all_salesforce_connections',
+        'schedule': timedelta(minutes=15),
+        'options': {'timezone': 'UTC'},
+    },
     'meta-ads-hourly-sync': {
         'task': 'meta_ads.tasks.sync_all_meta_connections',
         'schedule': crontab(minute=7),  # offset from other :00 hourly tasks
@@ -1296,6 +1302,12 @@ ZOOM_WEBHOOK_SECRET_TOKEN = os.environ.get("ZOOM_WEBHOOK_SECRET_TOKEN", "")
 LINEAR_CLIENT_ID = (os.environ.get("LINEAR_CLIENT_ID") or "").strip()
 LINEAR_CLIENT_SECRET = (os.environ.get("LINEAR_CLIENT_SECRET") or "").strip()
 LINEAR_REDIRECT_URI = (os.environ.get("LINEAR_REDIRECT_URI") or "").strip()
+
+SALESFORCE_CLIENT_ID = (os.environ.get("SALESFORCE_CLIENT_ID") or "").strip()
+SALESFORCE_CLIENT_SECRET = (os.environ.get("SALESFORCE_CLIENT_SECRET") or "").strip()
+SALESFORCE_REDIRECT_URI = (os.environ.get("SALESFORCE_REDIRECT_URI") or "").strip()
+SALESFORCE_LOGIN_URL = (os.environ.get("SALESFORCE_LOGIN_URL") or "https://login.salesforce.com").strip()
+SALESFORCE_API_VERSION = (os.environ.get("SALESFORCE_API_VERSION") or "68.0").strip()
 
 # Tracking module config (SMP-546)
 TRACKING_IDLE_SECONDS = config('TRACKING_IDLE_SECONDS', default=120, cast=int)
