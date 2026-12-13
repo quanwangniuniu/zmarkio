@@ -3,19 +3,6 @@ using System.Text;
 
 namespace DecisionService.Decisions;
 
-public sealed record DecisionListQuery(
-    DecisionStatus? Status = null,
-    int PageSize = 20,
-    string? PageToken = null,
-    string? Q = null,
-    string? Topic = null,
-    DecisionRiskLevel? RiskLevel = null,
-    long? AuthorId = null,
-    DateTimeOffset? CreatedFrom = null,
-    DateTimeOffset? CreatedTo = null,
-    DateTimeOffset? CommittedFrom = null,
-    DateTimeOffset? CommittedTo = null
-);
 
 // Versioned, opaque continuation token. Dates retain PostgreSQL microsecond precision.
 public sealed record DecisionListPosition(DateTimeOffset CreatedAt, long Id)

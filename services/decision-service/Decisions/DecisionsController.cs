@@ -9,48 +9,32 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
     [HttpGet]
     public async Task<ActionResult<DecisionListResponse>> List(
         [FromQuery] int? projectId,
-        [FromQuery] DecisionStatus? status,
-        [FromQuery] int pageSize = 20,
-        [FromQuery] string? pageToken = null,
-        [FromQuery] string? q = null,
-        [FromQuery] string? topic = null,
-        [FromQuery(Name = "risk_level")] DecisionRiskLevel? riskLevel = null,
-        [FromQuery(Name = "author_id")] long? authorId = null,
-        [FromQuery(Name = "created_from")] DateTimeOffset? createdFrom = null,
-        [FromQuery(Name = "created_to")] DateTimeOffset? createdTo = null,
-        [FromQuery(Name = "committed_from")] DateTimeOffset? committedFrom = null,
-        [FromQuery(Name = "committed_to")] DateTimeOffset? committedTo = null,
+        [FromQuery] DecisionListQuery query,
         CancellationToken cancellationToken = default
     )
     {
         projectId ??= ProjectId();
-        var access = await accessService.AuthorizeAsync(Request, projectId, DecisionAccessAction.View, cancellationToken);
+        var access = await accessService.AuthorizeAsync(
+            Request, projectId, DecisionAccessAction.View, cancellationToken);
+
         if (access is not { Allowed: true })
         {
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
+
         projectId = access.ProjectId ?? projectId;
-        var boundedPageSize = Math.Clamp(pageSize, 1, 100);
+
         try
         {
-            DecisionListPosition.Parse(pageToken);
-            if (q?.Length > 200)
-                return BadRequest(new { q = new[] { "Search must be at most 200 characters." } });
-            if (riskLevel.HasValue && !Enum.IsDefined(riskLevel.Value))
-                throw new DecisionValidationException("risk_level", "Invalid risk level.");
-            if (createdFrom > createdTo)
-                throw new DecisionValidationException("created_to", "Must not precede created_from.");
-            if (committedFrom > committedTo)
-                throw new DecisionValidationException("committed_to", "Must not precede committed_from.");
-            return Ok(await repository.ListAsync(projectId,
-                new DecisionListQuery(status, boundedPageSize, pageToken, q, topic, riskLevel, authorId,
-                    createdFrom, createdTo, committedFrom, committedTo), cancellationToken));
+            return Ok(await repository.ListAsync(
+                projectId, query, cancellationToken));
         }
         catch (DecisionValidationException ex)
         {
             return BadRequest(new Dictionary<string, string[]> { [ex.Field] = [ex.Message] });
         }
     }
+
 
     [HttpGet("graph")]
     public async Task<ActionResult<DecisionGraphResponse>> Graph(

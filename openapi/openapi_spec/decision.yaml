@@ -386,57 +386,38 @@ paths:
       tags:
       - Decisions
       summary: List decisions in workspace
-      description: |
-        Lists decisions in the selected project using the existing project View permission.
-        Active project members (including viewers) can list drafts and non-drafts.
-        Ordinary users require project context; superusers may omit it within their resolved tenant.
-        projectId takes precedence over x-project-id, then project_id.
+      description: 'Returns decisions across all projects where the requester is an
+        active member.
 
-        q matches a case-insensitive literal substring in title OR context_summary.
-        Percent and underscore are ordinary characters, not search wildcards.
-        All supplied filters are combined with AND; topic is an exact stored-value match.
-        Date ranges include the start and exclude the end. NULL committed_at values do not
-        match a supplied committed date bound. Empty q applies no search restriction.
+        Visibility rules:
+        - Non-draft decisions are visible to all members of the project.
+        - Draft decisions (DRAFT) are only visible to the creator.
 
-        Results are ordered by created_at DESC, id DESC. Pass nextPageToken unchanged as
-        pageToken with the same project and filters. Tokens encode the last row's created_at
-        and id; they grant no access. There is no cross-request snapshot: changes to filter
-        membership or deletion can change results. Edits to other fields do not move rows.
-        For one release, integer pageToken values are accepted as legacy OFFSETs (negative
-        values clamp to zero). Every nonterminal response returns a keyset token, including
-        requests starting with pageToken=0. Pagination field names remain camelCase.
+        Consumers SHOULD treat returned decisions as read-only records.
+
+
+        Search:
+
+        - Keyword search across contextSummary, signals.description, options.text,
+        reasoning
+
+
+        Filtering:
+
+        - status, riskLevel, creatorId, date range
+
+        '
       operationId: listDecisions
       parameters:
       - $ref: '#/components/parameters/Status'
       - $ref: '#/components/parameters/RiskLevel'
-      - $ref: '#/components/parameters/AuthorId'
-      - $ref: '#/components/parameters/Topic'
-      - $ref: '#/components/parameters/CreatedFrom'
-      - $ref: '#/components/parameters/CreatedTo'
-      - $ref: '#/components/parameters/CommittedFrom'
-      - $ref: '#/components/parameters/CommittedTo'
-      - name: projectId
-        in: query
-        schema:
-          type: integer
-          format: int32
-      - name: project_id
-        in: query
-        description: Legacy project context alias.
-        schema:
-          type: integer
-          format: int32
-      - name: x-project-id
-        in: header
-        schema:
-          type: integer
-          format: int32
+      - $ref: '#/components/parameters/CreatorId'
+      - $ref: '#/components/parameters/DateFrom'
+      - $ref: '#/components/parameters/DateTo'
       - $ref: '#/components/parameters/Search'
       - $ref: '#/components/parameters/PageSize'
       - $ref: '#/components/parameters/PageToken'
       responses:
-        '400':
-          description: Invalid token, filter type, reversed date range, or q longer than 200 characters.
         '200':
           description: Decision list
           content:
@@ -832,54 +813,31 @@ components:
       schema:
         $ref: '#/components/schemas/DecisionStatus'
     RiskLevel:
-      name: risk_level
+      name: riskLevel
       in: query
       required: false
       schema:
         $ref: '#/components/schemas/RiskLevel'
-    AuthorId:
-      name: author_id
+    CreatorId:
+      name: creatorId
       in: query
       required: false
       schema:
         type: integer
         format: int64
-    Topic:
-      name: topic
+    DateFrom:
+      name: from
       in: query
       required: false
-      description: Exact match against the stored topic; no normalization is applied.
-      schema:
-        type: string
-    CreatedFrom:
-      name: created_from
-      in: query
-      required: false
-      description: Inclusive created_at lower bound (ISO-8601 with UTC or an explicit offset).
+      description: Inclusive start date/time (ISO-8601).
       schema:
         type: string
         format: date-time
-    CreatedTo:
-      name: created_to
+    DateTo:
+      name: to
       in: query
       required: false
-      description: Exclusive created_at upper bound (ISO-8601 with UTC or an explicit offset).
-      schema:
-        type: string
-        format: date-time
-    CommittedFrom:
-      name: committed_from
-      in: query
-      required: false
-      description: Inclusive committed_at lower bound (ISO-8601 with UTC or an explicit offset).
-      schema:
-        type: string
-        format: date-time
-    CommittedTo:
-      name: committed_to
-      in: query
-      required: false
-      description: Exclusive committed_at upper bound (ISO-8601 with UTC or an explicit offset).
+      description: Exclusive end date/time (ISO-8601).
       schema:
         type: string
         format: date-time
@@ -887,7 +845,8 @@ components:
       name: q
       in: query
       required: false
-      description: Case-insensitive literal substring in title or context_summary; % and _ are literal.
+      description: Keyword search across contextSummary, signals.description, options.text,
+        reasoning.
       schema:
         type: string
         maxLength: 200
@@ -904,7 +863,6 @@ components:
       name: pageToken
       in: query
       required: false
-      description: Opaque created_at/id cursor. Legacy integer OFFSET tokens are accepted for one release.
       schema:
         type: string
   responses:
@@ -2083,7 +2041,6 @@ components:
         nextPageToken:
           type: string
           nullable: true
-          description: Opaque created_at/id keyset token; null on the last page. Pass unchanged as pageToken.
     ReviewListResponse:
       type: object
       required:

@@ -68,8 +68,7 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
 
     public Task<DecisionListResponse> ListAsync(int? projectId, DecisionListQuery query, CancellationToken ct)
     {
-        var (cursor, offset) = DecisionListPosition.Parse(query.PageToken);
-        var pageSize = Math.Clamp(query.PageSize, 1, 100);
+        var (cursor, offset, pageSize) = DecisionListValidator.Validate(query);
         var items = _decisions.Values
             .Where(decision => !projectId.HasValue || decision.ProjectId == projectId)
             .Where(decision => !query.Status.HasValue || decision.Status == query.Status)

@@ -57,13 +57,3 @@ The service validates the JWT itself and checks Decision project membership dire
 - `PATCH /api/decisions/drafts/{id}`
 
 The DTO names and JSON fields mirror the current Django Decision API where possible so the frontend can be migrated behind a backend adapter without a UI rewrite.
-
-## Decision list pagination
-
-Keyset pagination uses `created_at DESC, id DESC`. Legacy integer tokens remain supported for one release. Changes to filter membership may affect pagination results.
-
-Apply Django migration `0011` for existing tenants. SQL migration `003` supports standalone database setup.
-
-Run the isolated k6 performance test:
-
-`python3 k6/run_decision_keyset.py`
