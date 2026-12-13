@@ -107,10 +107,8 @@ describe('chatStore reaction updates', () => {
     const teammate = { id: 5, username: 'ticket' };
 
     it('ignores an older snapshot that arrives after a newer one', () => {
-      // ① Arrange: one message (id 10) in chat 2, no reactions yet
       useChatStore.getState().setMessages(2, [makeMessage()]);
 
-      // ② Act: the newer snapshot (version 200) arrives first ...
       useChatStore.getState().applyReactionSnapshot(
         10,
         [{ emoji: '😆', count: 2, users: [me, teammate] }],
@@ -118,7 +116,6 @@ describe('chatStore reaction updates', () => {
         me.id,
         2,
       );
-      // ... then an older snapshot (version 100) arrives late
       useChatStore.getState().applyReactionSnapshot(
         10,
         [{ emoji: '😆', count: 1, users: [teammate] }],
@@ -127,7 +124,6 @@ describe('chatStore reaction updates', () => {
         2,
       );
 
-      // ③ Assert: the late, older snapshot was ignored
       const [message] = useChatStore.getState().messages[2];
       expect(message.reactions).toEqual([
         { emoji: '😆', count: 2, users: [me, teammate], reacted_by_me: true },
@@ -136,10 +132,8 @@ describe('chatStore reaction updates', () => {
     });
 
     it('applies a newer snapshot over an older one', () => {
-      // ① Arrange: one message (id 10) in chat 2, no reactions yet
       useChatStore.getState().setMessages(2, [makeMessage()]);
 
-      // ② Act: an older snapshot arrives first, then a newer one with a different emoji
       useChatStore.getState().applyReactionSnapshot(
         10,
         [{ emoji: '👍', count: 1, users: [teammate] }],
@@ -155,7 +149,6 @@ describe('chatStore reaction updates', () => {
         2,
       );
 
-      // ③ Assert: the newer snapshot replaced the older one entirely (👍 is gone)
       const [message] = useChatStore.getState().messages[2];
       expect(message.reactions).toEqual([
         { emoji: '😆', count: 2, users: [me, teammate], reacted_by_me: true },
@@ -164,10 +157,8 @@ describe('chatStore reaction updates', () => {
     });
 
     it('computes reacted_by_me from the users list for the current user', () => {
-      // ① Arrange
       useChatStore.getState().setMessages(2, [makeMessage()]);
 
-      // ② Act: one snapshot with two emojis; I am only in the first one
       useChatStore.getState().applyReactionSnapshot(
         10,
         [
@@ -179,7 +170,6 @@ describe('chatStore reaction updates', () => {
         2,
       );
 
-      // ③ Assert: true where I am in users, false where I am not
       const [message] = useChatStore.getState().messages[2];
       expect(message.reactions).toEqual([
         { emoji: '😆', count: 2, users: [me, teammate], reacted_by_me: true },
@@ -188,26 +178,21 @@ describe('chatStore reaction updates', () => {
     });
 
     it('clears all reactions when the snapshot is empty', () => {
-      // ① Arrange: the message currently shows 👍 from me
       useChatStore.getState().setMessages(2, [
         makeMessage({
           reactions: [{ emoji: '👍', count: 1, users: [me], reacted_by_me: true }],
         }),
       ]);
 
-      // ② Act: the last reaction was removed, so the snapshot is empty
       useChatStore.getState().applyReactionSnapshot(10, [], 100, me.id, 2);
 
-      // ③ Assert: the empty snapshot cleared all reactions
       const [message] = useChatStore.getState().messages[2];
       expect(message.reactions).toEqual([]);
     });
 
     it('leaves other messages in the chat unchanged', () => {
-      // ① Arrange: two messages (id 10 and id 11) in chat 2
       useChatStore.getState().setMessages(2, [makeMessage(), makeMessage({ id: 11 })]);
 
-      // ② Act: a snapshot for message 10 only
       useChatStore.getState().applyReactionSnapshot(
         10,
         [{ emoji: '😆', count: 1, users: [teammate] }],
@@ -216,7 +201,6 @@ describe('chatStore reaction updates', () => {
         2,
       );
 
-      // ③ Assert: message 10 got the reaction, message 11 was not touched
       const [target, other] = useChatStore.getState().messages[2];
       expect(target.reactions).toEqual([
         { emoji: '😆', count: 1, users: [teammate], reacted_by_me: false },
@@ -238,7 +222,6 @@ describe('chatStore reaction updates', () => {
         2,
       );
 
-      // ③ Assert: the reply in the thread was updated too
       const [reply] = useChatStore.getState().threadReplies[99];
       expect(reply.reactions).toEqual([
         { emoji: '😆', count: 1, users: [teammate], reacted_by_me: false },
@@ -255,7 +238,6 @@ describe('chatStore reaction updates', () => {
         me.id,
         2,
       );
-      //  a different snapshot that claims the SAME version
       useChatStore.getState().applyReactionSnapshot(
         10,
         [{ emoji: '👍', count: 1, users: [teammate] }],
@@ -264,7 +246,6 @@ describe('chatStore reaction updates', () => {
         2,
       );
 
-      // Assert: the first snapshot is still there
       const [message] = useChatStore.getState().messages[2];
       expect(message.reactions).toEqual([
         { emoji: '😆', count: 2, users: [me, teammate], reacted_by_me: true }
@@ -273,7 +254,6 @@ describe('chatStore reaction updates', () => {
     });
 
     it('ignores a snapshot whose users are malformed', () => {
-      // ① Arrange: the message already shows 😆 at version 100
       useChatStore.getState().setMessages(2, [
         makeMessage({
           reactions: [{ emoji: '😆', count: 1, users: [me], reacted_by_me: true }],
@@ -281,7 +261,6 @@ describe('chatStore reaction updates', () => {
         }),
       ]);
 
-      // ② Act: a newer snapshot, but a user has no number id
       useChatStore.getState().applyReactionSnapshot(
         10,
         [{ emoji: '👍', count: 1, users: [{ id: undefined} as any] }],
@@ -290,14 +269,25 @@ describe('chatStore reaction updates', () => {
         2,
       );
 
-      // ③ Assert: nothing changed
       const [message] = useChatStore.getState().messages[2];
       expect(message.reactions).toEqual([{ emoji: '😆', count: 1, users: [me], reacted_by_me: true }]);
       expect(message.reactions_version).toBe(100);
     });
 
-    it('ignores a snapshot without a version', () => {
-      // ① Arrange: same starting message as above
+    it.each([
+      ['a negative count', [{ emoji: '👍', count: -1, users: [me] }], 200],
+      ['a fractional count', [{ emoji: '👍', count: 1.5, users: [me] }], 200],
+      ['a count that does not match users', [{ emoji: '👍', count: 1, users: [teammate,me] }], 200],
+      ['duplicate users in one group', [{ emoji: '👍', count: 2, users: [me,me] }], 200],
+      ['duplicate emoji groups', 
+      [
+        { emoji:'👍', count: 1, users: [me] },
+        { emoji:'👍', count: 1, users: [me] }
+      ], 
+      200
+      ],
+      ['a fractional version', [{ emoji:'👍', count: 1, users: [me] }], 200.5],
+    ])('ignores a snapshot with %s', (_label, reactions, version) => {
       useChatStore.getState().setMessages(2, [
         makeMessage({
           reactions: [{ emoji: '😆', count: 1, users: [me], reacted_by_me: true }],
@@ -305,7 +295,43 @@ describe('chatStore reaction updates', () => {
         }),
       ]);
 
-      // ② Act: a valid snapshot, but version is missing
+      useChatStore.getState().applyReactionSnapshot(10, reactions, version, me.id, 2);
+
+      const [message] = useChatStore.getState().messages[2];
+      expect(message.reactions).toEqual([{ emoji: '😆', count: 1, users: [me], reacted_by_me: true }]);
+      expect(message.reactions_version).toBe(100);
+    });
+
+    it('ignores a snapshot for an unknown message', () => {
+      useChatStore.getState().setMessages(2, [
+        makeMessage({
+        reactions: [{ emoji: '😆', count: 1, users: [me], reacted_by_me: true }],
+        reactions_version: 100,
+        }),
+      ]);
+
+      useChatStore.getState().applyReactionSnapshot(
+        999,
+        [{ emoji: '👍', count: 1, users: [{ id: undefined} as any] }],
+        200,
+        me.id,
+        2,
+      );
+
+      const [message] = useChatStore.getState().messages[2];
+      expect(message.reactions).toEqual([{ emoji: '😆', count: 1, users: [me], reacted_by_me: true }]);
+      expect(message.reactions_version).toBe(100);
+      expect(useChatStore.getState().messages[2]).toHaveLength(1);
+    });
+
+    it('ignores a snapshot without a version', () => {
+      useChatStore.getState().setMessages(2, [
+        makeMessage({
+          reactions: [{ emoji: '😆', count: 1, users: [me], reacted_by_me: true }],
+          reactions_version: 100,
+        }),
+      ]);
+
       useChatStore.getState().applyReactionSnapshot(
         10,
         [{ emoji: '👍', count: 1, users: [teammate] }],
@@ -319,4 +345,65 @@ describe('chatStore reaction updates', () => {
       expect(message.reactions_version).toBe(100);
     });
   });
+
+  describe('setMessages', () => {
+    const me = { id: 1, username: 'test_me' };
+    const teammate = { id: 2, username: 'test_teammate' };
+
+    it('keeps newer reactions when a REST page brings an older version', () => {
+      useChatStore.getState().setMessages(2, [
+        makeMessage({
+          seq: 1,
+          id: 10,
+          reactions: [{ emoji: '😆', count: 2, users: [me, teammate], reacted_by_me: true }],
+          reactions_version: 200,
+        }),
+      ]);
+
+      useChatStore.getState().setMessages(2, [
+        makeMessage({
+          seq: 1,
+          id: 10,
+          reactions: [{ emoji: '👍', count: 2, users: [me, teammate], reacted_by_me: true }],
+          reactions_version: 199,
+        }),
+      ]);
+
+      const [message] = useChatStore.getState().messages[2];
+      expect(useChatStore.getState().messages[2]).toHaveLength(1);
+      expect(message.reactions).toEqual([{ emoji: '😆', count: 2, users: [me, teammate], reacted_by_me: true }]);
+      expect(message.reactions_version).toBe(200);
+    });
+  });
+
+  describe('setThreadReplies', () => {
+    const me = { id: 1, username: 'test_me' };
+    const teammate = { id: 2, username: 'test_teammate' };
+
+    it('keeps newer reply reactions when a REST thread load brings an older version', () => {
+      useChatStore.getState().setThreadReplies(99, [
+        makeMessage({
+          seq: 1,
+          id: 10,
+          reactions: [{ emoji: '😆', count: 2, users: [me, teammate], reacted_by_me: true }],
+          reactions_version: 200,
+        }),
+      ]);
+
+      useChatStore.getState().setThreadReplies(99, [
+        makeMessage({
+          seq: 1,
+          id: 10,
+          reactions: [{ emoji: '👍', count: 2, users: [me, teammate], reacted_by_me: true }],
+          reactions_version: 199,
+        }),
+      ]);
+
+      const [message] = useChatStore.getState().threadReplies[99];
+      expect(useChatStore.getState().threadReplies[99]).toHaveLength(1);
+      expect(message.reactions).toEqual([{ emoji: '😆', count: 2, users: [me, teammate], reacted_by_me: true }]);
+      expect(message.reactions_version).toBe(200);
+    });
+  });
 });
+

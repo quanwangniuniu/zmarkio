@@ -23,6 +23,19 @@ function shouldMergeIncomingMessage(existing: Message, incoming: Message): boole
   return incomingCount > existingCount;
 }
 
+// Snapshots can arrive out of order; only a newer version may replace the stored one.
+function isNewerReactionVersion(stored: number | undefined, incoming: number | undefined): boolean {
+  if (incoming === undefined) return false;
+  if (stored === undefined) return true;
+  return incoming > stored;
+}
+
+function mergeMessage(existing: Message, incoming: Message): Message {
+  const merged = shouldMergeIncomingMessage(existing, incoming) ? { ...existing, ...incoming } : existing;
+  const newer = isNewerReactionVersion(existing.reactions_version, incoming.reactions_version) ? incoming : existing;
+  return { ...merged, reactions: newer.reactions, reactions_version: newer.reactions_version };
+}
+
 function messageSequence(message: Message): number | null {
   const seq = Number(message.seq);
   return Number.isSafeInteger(seq) && seq > 0 ? seq : null;
@@ -59,9 +72,8 @@ export function reorderMessagesBySequence(messages: Message[]): Message[] {
     const existing = bySequence.get(seq);
     bySequence.set(
       seq,
-      existing && !shouldMergeIncomingMessage(existing, message)
-        ? existing
-        : { ...existing, ...message },
+      existing ? mergeMessage(existing, message) : message
+
     );
   });
 
@@ -712,30 +724,23 @@ export const useChatStore = create<ChatState>()(
       applyReactionSnapshot: (messageId, reactions, version, currentUserId, chatId) => {
         const isValid = reactions.every(r =>
           typeof r.emoji === 'string' &&
-          typeof r.count === 'number' &&
-          (Array.isArray(r.users) &&
-          r.users.every(
-            u => typeof u.id === 'number'
-          ))
+          Number.isInteger(r.count) &&
+          r.count >= 0 &&
+          Array.isArray(r.users) &&
+          r.users.every(u => typeof u.id === 'number') &&
+          r.count === r.users.length &&
+          new Set(r.users.map(u => u.id)).size === r.users.length
         );
-        if (!isValid) return;
+        const isEmojiUnique = new Set(reactions.map(r => r.emoji)).size === reactions.length;
+        const isValidVersion = version === undefined || (typeof version === 'number' && Number.isSafeInteger(version) && version >= 0);
+        if (!isValid || !isValidVersion || !isEmojiUnique) return;
         set(state => {
           const currentId = currentUserId !== null ? Number(currentUserId) : null;
 
           const applyToMessage = (msg: Message): Message => {
             if (msg.id !== messageId) return msg;
-            // A snapshot without a version can't be ordered, so it might be stale; drop it.
-            if (version === undefined) {
-              return msg;
-            }
-            // Snapshots can arrive out of order; never let an older one overwrite a newer one.
-            if (
-              msg.reactions_version !== undefined &&
-              version <= msg.reactions_version
-            ) {
-              return msg;
-            }
-
+            // Snapshots can arrive out of order; only a newer version may replace the stored one.
+            if (!isNewerReactionVersion(msg.reactions_version, version)) return msg;
             return {
               ...msg,
               // The broadcast is shared by everyone, so work out reacted_by_me locally.
@@ -1154,10 +1159,13 @@ export const useChatStore = create<ChatState>()(
       setActiveThreadMessageId: (id) => set({ activeThreadMessageId: id }),
 
       setThreadReplies: (rootId, replies) =>
-        set((state) => ({
-          threadReplies: { ...state.threadReplies, [rootId]: reorderMessagesBySequence(replies) },
-          presenceByUserId: presenceFromMessages(state.presenceByUserId, replies),
-        })),
+        set((state) => {
+          const existing = state.threadReplies[rootId] ?? [];
+          return {
+            threadReplies: { ...state.threadReplies, [rootId]: reorderMessagesBySequence([...replies, ...existing]) },
+            presenceByUserId: presenceFromMessages(state.presenceByUserId, replies),
+          };
+        }),
 
       addThreadReply: (rootId, reply) =>
         set((state) => {

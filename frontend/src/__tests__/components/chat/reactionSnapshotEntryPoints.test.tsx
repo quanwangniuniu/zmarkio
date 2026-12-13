@@ -261,5 +261,27 @@ describe('reaction API responses are applied as versioned snapshots', () => {
       expect(entry.read().reactions).toEqual(held);
       expect(entry.read().reactions_version).toBe(200);
     });
+
+    it('keeps a WS snapshot that arrived while the failed request was in flight', async () => {
+      let rejectRequest!: (err: Error) => void;
+      api.mockReturnValue(new Promise((_resolve, reject) => { rejectRequest = reject; }));
+      entry.setup(held);
+      entry.prepare?.();
+      await act(async () => entry.click(action));
+
+      // While the request is still pending, the WebSocket delivers a newer snapshot.
+      const wsReactions = [{ emoji: '🎉', count: 1, users: [TEAMMATE] }];
+      act(() => {
+        useChatStore.getState().applyReactionSnapshot(10, wsReactions, 250, ME.id, CHAT_ID);
+      });
+
+      // Then the request fails.
+      await act(async () => { rejectRequest(new Error('network')); });
+
+      expect(api).toHaveBeenCalledWith(10, '👍');
+      expect(toast.error).toHaveBeenCalledTimes(1);
+      expect(entry.read().reactions).toEqual([{ emoji: '🎉', count: 1, users: [TEAMMATE], reacted_by_me: false }]);
+      expect(entry.read().reactions_version).toBe(250);
+    });
   });
 });
