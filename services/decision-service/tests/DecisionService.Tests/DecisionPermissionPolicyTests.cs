@@ -68,6 +68,16 @@ public sealed class DecisionPermissionPolicyTests
         Assert.Equal(expected, DecisionPermissionPolicy.CanEditDraftSignals(Decision(status, createdBy), access));
     }
 
+    [Theory]
+    [InlineData("{}", null)]
+    [InlineData("{\"reasoning\":null}", "reasoning")]
+    [InlineData("{\"reasoning\":\"Original\"}", null)]
+    public void DraftOwnerOnlyField_recognizes_explicit_reasoning_clear(string payload, string? expected)
+    {
+        var request = DraftMergePatchTests.Parse(payload);
+        Assert.Equal(expected, DecisionPermissionPolicy.DraftOwnerOnlyField(Decision(DecisionStatus.DRAFT, 1), request));
+    }
+
     private static DecisionDetailDto Decision(DecisionStatus status, int? createdBy)
     {
         return new DecisionDetailDto(

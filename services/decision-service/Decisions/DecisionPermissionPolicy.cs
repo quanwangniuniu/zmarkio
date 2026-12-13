@@ -73,7 +73,7 @@ public static class DecisionPermissionPolicy
         {
             { Signals: not null } => "signals",
             { Options: not null } => "options",
-            { Reasoning: { } reasoning } when reasoning != decision.Reasoning => "reasoning",
+            { HasReasoning: true } when request.Reasoning != decision.Reasoning => "reasoning",
             { ParentDecisionIds: not null } => "parentDecisionIds",
             _ => null,
         };

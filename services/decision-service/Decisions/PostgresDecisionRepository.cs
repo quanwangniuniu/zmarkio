@@ -283,19 +283,25 @@ public sealed class PostgresDecisionRepository(
             UPDATE decisions
             SET
                 updated_at = @now,
-                title = COALESCE(@title, title),
-                context_summary = COALESCE(@context_summary, context_summary),
-                reasoning = COALESCE(@reasoning, reasoning),
-                risk_level = COALESCE(@risk_level, risk_level),
-                confidence = COALESCE(@confidence, confidence),
+                title = CASE WHEN @has_title THEN @title ELSE title END,
+                context_summary = CASE WHEN @has_context_summary THEN @context_summary ELSE context_summary END,
+                reasoning = CASE WHEN @has_reasoning THEN @reasoning ELSE reasoning END,
+                risk_level = CASE WHEN @has_risk_level THEN @risk_level ELSE risk_level END,
+                confidence = CASE WHEN @has_confidence THEN @confidence ELSE confidence END,
                 topic = COALESCE(@topic, topic),
                 is_reference_case = COALESCE(@is_reference_case, is_reference_case),
-                planned_decision_date = COALESCE(@planned_decision_date, planned_decision_date),
+                planned_decision_date = CASE WHEN @has_planned_decision_date THEN @planned_decision_date ELSE planned_decision_date END,
                 last_edited_by_id = @actor_id
             WHERE id = @id
                 AND is_deleted = false
                 AND status IN ('PREDRAFT', 'DRAFT', 'AWAITING_APPROVAL')
             """;
+            command.Parameters.AddWithValue("has_title", request.HasTitle);
+            command.Parameters.AddWithValue("has_context_summary", request.HasContextSummary);
+            command.Parameters.AddWithValue("has_reasoning", request.HasReasoning);
+            command.Parameters.AddWithValue("has_risk_level", request.HasRiskLevel);
+            command.Parameters.AddWithValue("has_confidence", request.HasConfidenceScore);
+            command.Parameters.AddWithValue("has_planned_decision_date", request.HasPlannedDecisionDate);
             AddNullableText(command, "title", request.Title);
             AddNullableText(command, "context_summary", request.ContextSummary);
             AddNullableText(command, "reasoning", request.Reasoning);

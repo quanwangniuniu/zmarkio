@@ -35,6 +35,7 @@ public sealed class DraftOwnershipTests : IDisposable
         """{"signals":[{"metric":"CPC","movement":"UP","period":"LAST_7_DAYS"}]}""",
         """{"options":[{"text":"Hijacked","isSelected":true,"order":0}]}""",
         """{"reasoning":"Rewritten by someone else"}""",
+        """{"reasoning":null}""",
         """{"parentDecisionIds":[]}""",
     };
 

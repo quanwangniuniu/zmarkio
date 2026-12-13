@@ -85,6 +85,7 @@ urlpatterns = [
     path('api/', include('notifications.urls')),
     path("", include("django_prometheus.urls")),
     path("api/v1/zoom/", include("zoom_integration.urls")),
+    path("api/v1/salesforce/", include("salesforce_integration.urls")),
     path('api/', include('experience_group.urls')),
     path('api/', include('customer.urls')),
     path('api/tracking/', include('tracking.urls')),
