@@ -165,6 +165,15 @@ export default defineConfig({
       ],
     },
     {
+      /* Real-backend reaction sync between two users: needs the running Docker
+         stack and the two-user fixture (see the spec header). Skips without it. */
+      name: 'messages-real',
+      use: {
+        ...devices['Desktop Chrome'],
+      },
+      testMatch: /e2e[\\/]messages[\\/]messages-reaction-real\.spec\.ts$/,
+    },
+    {
       name: 'budget-mock',
       use: {
         ...devices['Desktop Chrome'],
