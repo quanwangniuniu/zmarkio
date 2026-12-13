@@ -124,4 +124,6 @@ class ReactionRaceTest(APITransactionTestCase):
         remaining = list(MessageReaction.objects.filter(message=self.message).values_list('user_id', flat=True))
         self.assertEqual(remaining, [self.bob.id])
         self.message.refresh_from_db()
-        self.assertEqual(self.message.reactions_version, 2)
+        # The direct create above counts too: 1 (setup) + 2 (remove and add)
+        self.assertEqual(self.message.reactions_version, 3)
+

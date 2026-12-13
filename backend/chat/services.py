@@ -17,7 +17,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.files import File
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Q, Prefetch, Max, F
+from django.db.models import Count, Q, Prefetch, Max
 from django.core.cache import cache
 from django.utils import timezone
 from django_redis import get_redis_connection
@@ -2468,8 +2468,7 @@ class ReactionService:
             else:
                 raise ValueError(f'Unknown mode: {mode}')
 
-            # Bump the version under the lock so it belongs to exactly this change
-            Message.objects.filter(pk=message.pk).update(reactions_version=F('reactions_version') + 1)
+            # The DB trigger has already bumped the version; read it back under the lock
             locked.refresh_from_db(fields=['reactions_version'])
             reactions_version = locked.reactions_version
 

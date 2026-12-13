@@ -184,3 +184,22 @@ def test_no_broadcast_when_the_transaction_rolls_back(setup, django_capture_on_c
     assert not MessageReaction.objects.filter(message=message).exists() 
     message.refresh_from_db()
     assert message.reactions_version == 0   
+
+def test_direct_reaction_insert_bumps_version(setup):
+    alice, bob, message = setup
+    MessageReaction.objects.create(message=message, user=alice, emoji='👍')
+    MessageReaction.objects.create(message=message, user=bob, emoji='👍')
+    message.refresh_from_db()
+
+    assert message.reactions_version == 2
+
+def test_deleting_a_user_bumps_version_of_their_reactions(setup):
+    alice, bob, message = setup
+    MessageReaction.objects.create(message=message, user=alice, emoji='👍')
+    MessageReaction.objects.create(message=message, user=bob, emoji='👍')
+    bob_id = bob.id 
+    bob.delete()
+    message.refresh_from_db()
+
+    assert not MessageReaction.objects.filter(message=message, user_id=bob_id).exists() 
+    assert message.reactions_version == 3
