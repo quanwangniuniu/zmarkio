@@ -28,22 +28,22 @@ internal static class DecisionReadinessValidator
 
         if (string.IsNullOrWhiteSpace(decision.ContextSummary))
         {
-            errors["ContextSummary"] = ["ContextSummary is required."];
+            errors["contextSummary"] = ["ContextSummary is required."];
         }
 
         if (string.IsNullOrWhiteSpace(decision.Reasoning))
         {
-            errors["Reasoning"] = ["Reasoning is required."];
+            errors["reasoning"] = ["Reasoning is required."];
         }
 
         if (decision.RiskLevel is null)
         {
-            errors["RiskLevel"] = ["RiskLevel is required."];
+            errors["riskLevel"] = ["RiskLevel is required."];
         }
 
         if (decision.ConfidenceScore is null)
         {
-            errors["ConfidenceScore"] = ["Confidence score is required."];
+            errors["confidenceScore"] = ["Confidence score is required."];
         }
 
         if (decision.Signals.Count() < minSignals)
@@ -58,7 +58,7 @@ internal static class DecisionReadinessValidator
 
         if (decision.Options.Count(option => option.IsSelected) != 1)
         {
-            errors["selected_option"] = ["Exactly one option must be selected."];
+            errors["selectedOption"] = ["Exactly one option must be selected."];
         }
 
         return errors;

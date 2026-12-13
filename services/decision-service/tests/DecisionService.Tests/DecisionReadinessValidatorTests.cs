@@ -16,14 +16,14 @@ public sealed class DecisionReadinessValidatorTests
     // Keep two options when testing selection so the minimum count still passes.
     [Theory]
     [InlineData("title", "title")]
-    [InlineData("context", "ContextSummary")]
-    [InlineData("reasoning", "Reasoning")]
-    [InlineData("risk", "RiskLevel")]
-    [InlineData("confidence", "ConfidenceScore")]
+    [InlineData("context", "contextSummary")]
+    [InlineData("reasoning", "reasoning")]
+    [InlineData("risk", "riskLevel")]
+    [InlineData("confidence", "confidenceScore")]
     [InlineData("no signals", "signals")]
     [InlineData("one option", "options")]
-    [InlineData("none selected", "selected_option")]
-    [InlineData("both selected", "selected_option")]
+    [InlineData("none selected", "selectedOption")]
+    [InlineData("both selected", "selectedOption")]
     public async Task Commit_reports_only_the_violated_rule(string scenario, string expectedField)
     {
         var ready = ReadyDraft();
