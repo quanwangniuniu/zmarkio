@@ -79,6 +79,28 @@ TASK_SURFACES = {
     ),
 }
 
+MEETING_SURFACES = {
+    'filter': (
+        ('date_from', 'Scheduled from'),
+        ('date_to', 'Scheduled to'),
+        ('is_archived', 'Archived'),
+        ('has_generated_decisions', 'Has generated decisions'),
+        ('has_generated_tasks', 'Has generated tasks'),
+    ),
+    'filter_type': (
+        ('planning', 'Planning'),
+        ('client-meeting', 'Client Meeting'),
+        ('stand-up', 'Stand-up'),
+        ('review-retrospective', 'Review & Retrospective'),
+    ),
+    'panel': (
+        ('knowledge_nav', 'Generated from this meeting'),
+    ),
+    'section': (
+        ('action_items', 'Action items'),
+    ),
+}
+
 MODULE_OPTION_FIELDS = {
     'csm': {
         'ticket_priority': OptionField(Ticket, 'priority', 'queue.project'),
@@ -105,6 +127,9 @@ MODULE_OPTION_FIELDS = {
     'tasks': {
         **{field: OptionField(None, field, None, LIST_ATTRIBUTES, items) for field, items in TASK_SURFACES.items()},
         'filter_status': OptionField(None, 'filter_status', None, ('enabled', 'order'), tuple(Task.Status.choices)),
+    },
+    'meetings': {
+        field: OptionField(None, field, None, LIST_ATTRIBUTES, items) for field, items in MEETING_SURFACES.items()
     },
 }
 

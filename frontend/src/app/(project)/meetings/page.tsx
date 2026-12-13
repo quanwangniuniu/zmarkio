@@ -25,13 +25,16 @@ import {
   advancedFilterToParams,
   type AdvancedFilterState,
 } from '@/components/meetings/AdvancedFilterDialog';
+import { useSelector } from 'react-redux';
+import type { RootState } from '@/store';
+import { useMeetingsConfig } from '@/hooks/useMeetingsConfig';
+import { selectMeetingTypeFilterOptions } from '@/store/modules/orgCustomization';
 
 const DEFAULT_TYPE_FALLBACKS = [
   'Planning',
   'Client Meeting',
   'Stand-up',
   'Review & Retrospective',
-  'Deployment Sync',
 ];
 
 function dedupeByKey<T>(rows: T[], key: (row: T) => string): T[] {
@@ -48,6 +51,7 @@ function dedupeByKey<T>(rows: T[], key: (row: T) => string): T[] {
 
 export default function MeetingsV2Page() {
   const { projectId, activeProject } = useActiveProjectForFlatRoute();
+  useMeetingsConfig(projectId);
 
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -127,6 +131,9 @@ export default function MeetingsV2Page() {
       a.label.localeCompare(b.label),
     );
   }, [rows]);
+  const typeFilterOptions = useSelector((state: RootState) =>
+    selectMeetingTypeFilterOptions(state, projectId ?? undefined, typeOptions),
+  );
 
   const typeSuggestions = useMemo(() => {
     const labels = typeOptions.map((t) => t.label);
@@ -164,7 +171,7 @@ export default function MeetingsV2Page() {
             onSearchChange={setSearch}
             typeSlug={typeSlug}
             onTypeSlugChange={setTypeSlug}
-            typeOptions={typeOptions}
+            typeOptions={typeFilterOptions}
             tagSlug={tagSlug}
             onTagSlugChange={setTagSlug}
             tagOptions={tagOptions}

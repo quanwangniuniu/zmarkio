@@ -17,7 +17,7 @@ import { useProjectStore } from '@/lib/projectStore';
 import { storeTaskConfig } from '@/lib/tasks/taskConfig';
 import { storeTasksModuleConfig } from '@/lib/tasks/tasksModuleConfig';
 import type { AppDispatch, RootState } from '@/store';
-import { loadSystemConfig, saveSystemConfig, selectSystemConfig, selectSystemConfigSaving } from '@/store/modules/orgCustomization';
+import { loadSystemConfig, saveSystemConfig, selectSystemConfig, selectSystemConfigSaving, setMeetingsConfig } from '@/store/modules/orgCustomization';
 import { getTaskTypeDefinition } from '@/lib/tasks/taskTypes';
 import { getDefaultFieldOptions } from '@/lib/tasks/typeFieldSchemas';
 import type { OptionConfig, SystemConfig, TaskConfig, TaskFieldOptionConfig } from '@/types/orgCustomization';
@@ -31,7 +31,7 @@ const sectionTitle = 'text-lg font-semibold text-gray-900 dark:text-gray-100';
 
 type ConfigListKey = 'task_types' | 'task_statuses' | 'task_priorities';
 
-type ModuleKey = 'csm' | 'decisions' | 'campaigns' | 'navigation' | 'tasks';
+type ModuleKey = 'csm' | 'decisions' | 'campaigns' | 'navigation' | 'tasks' | 'meetings';
 
 const MODULE_SECTIONS: Record<ModuleKey, { title: string; fields: Record<string, string> }> = {
   csm: { title: 'CSM', fields: { ticket_priority: 'Ticket Priorities' } },
@@ -64,6 +64,10 @@ const MODULE_SECTIONS: Record<ModuleKey, { title: string; fields: Record<string,
     title: 'Tasks Page',
     fields: { tab: 'Tabs', filter: 'Filters', filter_status: 'Status Filter' },
   },
+  meetings: {
+    title: 'Meetings Page',
+    fields: { filter: 'Advanced Filters', filter_type: 'Meeting Type Filter', panel: 'Detail Panels', section: 'Detail Sections' },
+  },
 };
 
 const MODULE_KEYS = Object.keys(MODULE_SECTIONS) as ModuleKey[];
@@ -77,6 +81,7 @@ const PAGE_ICONS: Record<ConfigPage, LucideIcon> = {
   campaigns: Megaphone,
   navigation: PanelLeft,
   tasks: ListFilter,
+  meetings: ListFilter,
 };
 
 const CONFIG_PAGES: { key: ConfigPage; title: string; icon: LucideIcon; items: { id: string; title: string }[] }[] = [
@@ -243,7 +248,7 @@ export default function SystemConfigPage() {
   const [config, setConfig] = useState<TaskConfig | null>(null);
   const [optionRows, setOptionRows] = useState<OptionRow[]>([]);
   const [optionType, setOptionType] = useState('');
-  const [moduleOptions, setModuleOptions] = useState<Record<ModuleKey, OptionConfig[]>>({ csm: [], decisions: [], campaigns: [], navigation: [], tasks: [] });
+  const [moduleOptions, setModuleOptions] = useState<Record<ModuleKey, OptionConfig[]>>({ csm: [], decisions: [], campaigns: [], navigation: [], tasks: [], meetings: [] });
   const [activePage, setActivePage] = useState<ConfigPage | 'all'>('all');
   const [scrollTarget, setScrollTarget] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState('task-types');
@@ -281,7 +286,7 @@ export default function SystemConfigPage() {
   const loadConfig = (next: SystemConfig) => {
     setConfig({ ...next.task, can_edit: next.can_edit });
     setOptionRows(buildOptionRows(next.task.task_field_options));
-    setModuleOptions({ csm: next.csm.options, decisions: next.decisions.options, campaigns: next.campaigns.options, navigation: next.navigation.options, tasks: next.tasks.options });
+    setModuleOptions({ csm: next.csm.options, decisions: next.decisions.options, campaigns: next.campaigns.options, navigation: next.navigation.options, tasks: next.tasks.options, meetings: next.meetings.options });
   };
 
   const dispatch = useDispatch<AppDispatch>();
@@ -350,6 +355,7 @@ export default function SystemConfigPage() {
           campaigns: { options: moduleOptions.campaigns },
           navigation: { options: moduleOptions.navigation },
           tasks: { options: moduleOptions.tasks },
+          meetings: { options: moduleOptions.meetings },
         },
       })).unwrap();
       storeTaskConfig(projectId, { ...saved.task, can_edit: saved.can_edit });
@@ -358,6 +364,7 @@ export default function SystemConfigPage() {
       storeCampaignConfig(projectId, { ...saved.campaigns, can_edit: saved.can_edit });
       storeNavigationConfig(projectId, { ...saved.navigation, can_edit: saved.can_edit });
       storeTasksModuleConfig(projectId, { ...saved.tasks, can_edit: saved.can_edit });
+      dispatch(setMeetingsConfig({ projectId, options: saved.meetings.options }));
       toast.success('System configuration saved');
     } catch (message) {
       toast.error(typeof message === 'string' ? message : 'Failed to save system configuration');

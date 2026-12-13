@@ -1,17 +1,18 @@
-import { createAsyncThunk, createSlice } from '@reduxjs/toolkit';
+import { createAsyncThunk, createSlice, type PayloadAction } from '@reduxjs/toolkit';
 import { fetchSystemConfig, saveSystemConfig as putSystemConfig } from '@/lib/api/orgCustomizationApi';
 import { getApiErrorDetail } from '@/lib/api/errorMessage';
-import type { SystemConfig, SystemConfigUpdate } from '@/types/orgCustomization';
+import type { OptionConfig, SystemConfig, SystemConfigUpdate } from '@/types/orgCustomization';
 
 type ProjectId = number | string;
 
 export interface OrgCustomizationState {
   systemConfigs: Record<string, SystemConfig>;
+  meetingsConfigs: Record<string, OptionConfig[]>;
   loading: boolean;
   saving: boolean;
 }
 
-const initialState: OrgCustomizationState = { systemConfigs: {}, loading: false, saving: false };
+const initialState: OrgCustomizationState = { systemConfigs: {}, meetingsConfigs: {}, loading: false, saving: false };
 
 export const loadSystemConfig = createAsyncThunk<SystemConfig, ProjectId, { rejectValue: string }>(
   'orgCustomization/loadSystemConfig',
@@ -39,7 +40,11 @@ export const saveSystemConfig = createAsyncThunk<
 const orgCustomizationSlice = createSlice({
   name: 'orgCustomization',
   initialState,
-  reducers: {},
+  reducers: {
+    setMeetingsConfig(state, action: PayloadAction<{ projectId: ProjectId; options: OptionConfig[] }>) {
+      state.meetingsConfigs[String(action.payload.projectId)] = action.payload.options;
+    },
+  },
   extraReducers: (builder) =>
     builder
       .addCase(loadSystemConfig.pending, (state) => {
@@ -64,4 +69,5 @@ const orgCustomizationSlice = createSlice({
       }),
 });
 
+export const { setMeetingsConfig } = orgCustomizationSlice.actions;
 export default orgCustomizationSlice.reducer;
