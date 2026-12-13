@@ -1,7 +1,7 @@
 import api from '@/lib/api';
 import { DecisionAPI } from '@/lib/api/decisionApi';
 
-jest.mock('@/lib/api', () => ({ __esModule: true, default: { post: jest.fn(), patch: jest.fn() } }));
+jest.mock('@/lib/api', () => ({ __esModule: true, default: { post: jest.fn(), patch: jest.fn(), get: jest.fn() } }));
 
 it('sends topic and parent IDs in the creation body with project context', async () => {
   (api.post as jest.Mock).mockResolvedValue({ data: { id: 113 } });
@@ -11,4 +11,21 @@ it('sends topic and parent IDs in the creation body with project context', async
     headers: { 'x-project-id': 10 }, params: { project_id: 10 },
   });
   expect(api.patch).not.toHaveBeenCalled();
+});
+
+it('passes opaque list tokens unchanged and accumulates every page', async () => {
+  (api.get as jest.Mock)
+    .mockResolvedValueOnce({ data: { items: [{ id: 3 }], nextPageToken: 'v1.opaque-token' } })
+    .mockResolvedValueOnce({ data: { items: [{ id: 2 }], nextPageToken: null } });
+
+  expect(await DecisionAPI.listDecisions(10, { status: 'DRAFT' })).toEqual({ items: [{ id: 3 }, { id: 2 }] });
+  expect(api.get).toHaveBeenNthCalledWith(1, '/api/decisions/', {
+    headers: { 'x-project-id': 10 },
+    params: { project_id: 10, status: 'DRAFT', pageSize: 100, pageToken: '0' },
+  });
+  expect(api.get).toHaveBeenNthCalledWith(2, '/api/decisions/', {
+    headers: { 'x-project-id': 10 },
+    params: { project_id: 10, status: 'DRAFT', pageSize: 100, pageToken: 'v1.opaque-token' },
+  });
+  expect(api.get).toHaveBeenCalledTimes(2);
 });

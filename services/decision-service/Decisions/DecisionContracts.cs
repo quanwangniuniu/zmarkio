@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Mvc;
 
 namespace DecisionService.Decisions;
 
@@ -105,6 +106,26 @@ public sealed record DecisionOptionDto(
     int Order,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt
+);
+
+public sealed record DecisionListQuery(
+    DecisionStatus? Status = null,
+    int PageSize = 20,
+    string? PageToken = null,
+    string? Q = null,
+    string? Topic = null,
+    [FromQuery(Name = "risk_level")]
+    DecisionRiskLevel? RiskLevel = null,
+    [FromQuery(Name = "author_id")]
+    long? AuthorId = null,
+    [FromQuery(Name = "created_from")]
+    DateTimeOffset? CreatedFrom = null,
+    [FromQuery(Name = "created_to")]
+    DateTimeOffset? CreatedTo = null,
+    [FromQuery(Name = "committed_from")]
+    DateTimeOffset? CommittedFrom = null,
+    [FromQuery(Name = "committed_to")]
+    DateTimeOffset? CommittedTo = null
 );
 
 public sealed record DecisionListResponse(

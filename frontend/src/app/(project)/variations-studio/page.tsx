@@ -6,7 +6,7 @@ import { Id } from "@/types/common";
 import { useSearchParams } from "next/navigation";
 import toast from "react-hot-toast";
 import * as yup from "yup";
-import { ArrowLeft, Loader2, Pencil } from "lucide-react";
+import { ArrowLeft, Download, Loader2, Pencil } from "lucide-react";
 
 import DashboardLayout from "@/components/dashboard/DashboardLayout";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
@@ -14,6 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   bulkDeleteVariations,
   bulkReviewVariations,
+  exportVariationsCsv,
   generateVariation,
   getLatestVariationBatch,
   initializeStudio,
@@ -23,6 +24,7 @@ import {
   updateVariation,
 } from "@/lib/api/adCopyVariationApi";
 import { facebookApi, type MetaCreativeDetail } from "@/lib/api/facebookApi";
+import { downloadBlob } from "@/lib/downloadBlob";
 import { useProjectStore } from "@/lib/projectStore";
 import { useBuildUrl } from "@/lib/buildUrl";
 import type {
@@ -1117,6 +1119,7 @@ function AiDraftsTab({
   const [loadingLatestBatch, setLoadingLatestBatch] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [bulkAction, setBulkAction] = useState<"review" | "delete-draft" | "delete-reviewed" | null>(null);
+  const [exporting, setExporting] = useState<boolean>(false);
   const [refreshKey, setRefreshKey] = useState<number>(0);
   const [editingRowId, setEditingRowId] = useState<number | null>(null);
   const [editingDraft, setEditingDraft] = useState<AdCopyVariationCopy>({});
@@ -1135,6 +1138,19 @@ function AiDraftsTab({
   const canDeleteSelectedReviewed = selectedCount > 0 && selectedCount === selectedReviewedRows.length;
   const allVisibleSelected = rows.length > 0 && rows.every((row) => selectedIds.has(row.id));
 
+  const listParams = useMemo(
+    () => ({
+      project_id: projectId ?? undefined,
+      platform: platformFilter,
+      status: statusParamForFilter(statusFilter),
+      source_mode: sourceFilter === "all" ? ("" as const) : sourceFilter,
+      creative:
+        creativeIdFilter !== null && Number.isFinite(creativeIdFilter) ? creativeIdFilter : undefined,
+      batch_id: batchFilter || undefined,
+    }),
+    [projectId, platformFilter, statusFilter, sourceFilter, creativeIdFilter, batchFilter]
+  );
+
   const refreshList = useCallback(() => {
     setRefreshKey((prev) => prev + 1);
   }, []);
@@ -1147,12 +1163,7 @@ function AiDraftsTab({
       .then(async () => {
         if (!active) return;
         const res = await listAiVariations({
-          project_id: projectId,
-          platform: platformFilter,
-          status: statusParamForFilter(statusFilter),
-          source_mode: sourceFilter === "all" ? "" : sourceFilter,
-          creative: creativeIdFilter !== null && Number.isFinite(creativeIdFilter) ? creativeIdFilter : undefined,
-          batch_id: batchFilter || undefined,
+          ...listParams,
           page,
           page_size: pageSize,
         });
@@ -1172,7 +1183,7 @@ function AiDraftsTab({
     return () => {
       active = false;
     };
-  }, [projectId, platformFilter, statusFilter, sourceFilter, creativeIdFilter, batchFilter, page, refreshKey]);
+  }, [projectId, listParams, page, refreshKey]);
 
   const resetToFirstPage = () => setPage(1);
 
@@ -1226,6 +1237,21 @@ function AiDraftsTab({
       toast.error(extractErrorMessage(err, "Failed to update draft."));
     } finally {
       setSavingEditId(null);
+    }
+  };
+
+  const handleExportCsv = async () => {
+    if (!projectId) return;
+    setExporting(true);
+    const toastId = toast.loading("Preparing export…");
+    try {
+      const { blob, filename } = await exportVariationsCsv(listParams);
+      downloadBlob(blob, filename);
+      toast.success("Export ready.", { id: toastId });
+    } catch (err) {
+      toast.error(extractErrorMessage(err, "Failed to export drafts."), { id: toastId });
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -1376,6 +1402,20 @@ function AiDraftsTab({
             placeholder="Creative ID"
             className="h-8 w-28 rounded-md border border-gray-200 bg-white px-2 text-[12px] text-gray-700 outline-none focus:ring-2 focus:ring-[#3CCED7]/30"
           />
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={!projectId || exporting}
+            title="Download the drafts matching these filters as CSV."
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-gray-200 bg-white px-2.5 text-[12px] font-medium text-gray-700 transition hover:border-[#3CCED7] hover:text-[#1a9ba3] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {exporting ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : (
+              <Download className="h-3 w-3" />
+            )}
+            {exporting ? "Exporting…" : "Export CSV"}
+          </button>
         </div>
       </div>
 
