@@ -1,13 +1,13 @@
-'use client';
+"use client";
 
-import Link from 'next/link';
-import { useBuildUrl } from '@/lib/buildUrl';
-import { useEffect, useState } from 'react';
-import { ArrowLeft, Sparkles } from 'lucide-react';
-import DecisionStatusPill from '@/components/decisions/DecisionStatusPill';
-import DecisionRiskPill from '@/components/decisions/DecisionRiskPill';
-import type { DecisionRiskLevel, DecisionStatus } from '@/types/decision';
-import type { ReactNode } from 'react';
+import Link from "next/link";
+import { useBuildUrl } from "@/lib/buildUrl";
+import { useEffect, useState } from "react";
+import { ArrowLeft, Sparkles } from "lucide-react";
+import DecisionStatusPill from "@/components/decisions/DecisionStatusPill";
+import DecisionRiskPill from "@/components/decisions/DecisionRiskPill";
+import type { DecisionRiskLevel, DecisionStatus } from "@/types/decision";
+import type { ReactNode } from "react";
 
 interface Props {
   projectId: number | string | null;
@@ -20,6 +20,7 @@ interface Props {
   editable: boolean;
   onTitleSave: (next: string) => void | Promise<void>;
   actionBar?: ReactNode;
+  error?: string | null;
 }
 
 export default function DecisionDetailHeader({
@@ -33,20 +34,21 @@ export default function DecisionDetailHeader({
   editable,
   onTitleSave,
   actionBar,
+  error,
 }: Props) {
-  const [local, setLocal] = useState(title ?? '');
+  const [local, setLocal] = useState(title ?? "");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    setLocal(title ?? '');
+    setLocal(title ?? "");
   }, [title]);
 
   const buildUrl = useBuildUrl();
-  const backHref = buildUrl('/decisions');
+  const backHref = buildUrl("/decisions");
 
   const handleBlur = async () => {
     const normalized = local.trim();
-    if (!editable || normalized === (title ?? '').trim()) return;
+    if (!editable || normalized === (title ?? "").trim()) return;
     setSaving(true);
     try {
       await onTitleSave(normalized);
@@ -67,7 +69,9 @@ export default function DecisionDetailHeader({
           >
             <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
           </Link>
-          <span className="truncate uppercase tracking-wider">{projectName || 'Project'}</span>
+          <span className="truncate uppercase tracking-wider">
+            {projectName || "Project"}
+          </span>
           {projectSeq != null && (
             <>
               <span className="text-gray-300">/</span>
@@ -91,7 +95,9 @@ export default function DecisionDetailHeader({
           />
         ) : (
           <h1 className="break-words text-xl font-semibold text-gray-900 sm:text-[22px]">
-            {title?.trim() || <span className="text-gray-300">Untitled decision</span>}
+            {title?.trim() || (
+              <span className="text-gray-300">Untitled decision</span>
+            )}
           </h1>
         )}
         <div className="mt-4 flex flex-wrap items-center gap-2 text-[12px] text-gray-500">
@@ -104,10 +110,18 @@ export default function DecisionDetailHeader({
             </span>
           )}
         </div>
+
+        {error && (
+          <div className="mt-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
+            {error}
+          </div>
+        )}
       </div>
 
       {actionBar && (
-        <div className="border-t border-gray-100 bg-gray-50/40 px-3 py-3 sm:px-6">{actionBar}</div>
+        <div className="border-t border-gray-100 bg-gray-50/40 px-3 py-3 sm:px-6">
+          {actionBar}
+        </div>
       )}
     </section>
   );

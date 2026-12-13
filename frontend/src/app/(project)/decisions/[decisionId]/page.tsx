@@ -1,48 +1,53 @@
-'use client';
+"use client";
 
-import { useCallback, useMemo, useState } from 'react';
-import { useParams, useRouter } from 'next/navigation';
-import toast from 'react-hot-toast';
-import DashboardLayout from '@/components/dashboard/DashboardLayout';
-import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
-import { useActiveProjectForFlatRoute } from '@/lib/useActiveProjectForFlatRoute';
-import { useBuildUrl } from '@/lib/buildUrl';
-import { DecisionAPI } from '@/lib/api/decisionApi';
-import { resolveDraftFields } from '@/lib/decisions/decisionDraftPatch';
+import { useCallback, useMemo, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import toast from "react-hot-toast";
+import DashboardLayout from "@/components/dashboard/DashboardLayout";
+import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
+import { useActiveProjectForFlatRoute } from "@/lib/useActiveProjectForFlatRoute";
+import { useBuildUrl } from "@/lib/buildUrl";
+import { DecisionAPI } from "@/lib/api/decisionApi";
+import { resolveDraftFields } from "@/lib/decisions/decisionDraftPatch";
 
-import DecisionDetailHeader from '@/components/decisions/detail/DecisionDetailHeader';
-import DecisionFSMActionBar from '@/components/decisions/detail/DecisionFSMActionBar';
-import DecisionPropertiesAside from '@/components/decisions/detail/DecisionPropertiesAside';
-import DecisionCommitChecklistAside from '@/components/decisions/detail/DecisionCommitChecklistAside';
-import DecisionContextSection from '@/components/decisions/detail/DecisionContextSection';
-import DecisionReasoningSection from '@/components/decisions/detail/DecisionReasoningSection';
-import DecisionOptionsSection from '@/components/decisions/detail/DecisionOptionsSection';
-import DecisionSignalsSection from '@/components/decisions/detail/DecisionSignalsSection';
-import DecisionReviewsSection from '@/components/decisions/detail/DecisionReviewsSection';
-import DecisionExecutionSummarySection from '@/components/decisions/detail/DecisionExecutionSummarySection';
-import DecisionLinkedTasksSection from '@/components/decisions/detail/DecisionLinkedTasksSection';
-import DecisionOriginMeetingBlock from '@/components/decisions/detail/DecisionOriginMeetingBlock';
-import DecisionConnectionsAside from '@/components/decisions/detail/DecisionConnectionsAside';
-import DecisionActivityAside from '@/components/decisions/detail/DecisionActivityAside';
-import DecisionSnapshotAside from '@/components/decisions/detail/DecisionSnapshotAside';
-import DecisionCommitDialog, { type FieldError } from '@/components/decisions/detail/DecisionCommitDialog';
-import DecisionApproveDialog from '@/components/decisions/detail/DecisionApproveDialog';
-import DecisionArchiveDialog from '@/components/decisions/detail/DecisionArchiveDialog';
-import DecisionReviewDialog from '@/components/decisions/detail/DecisionReviewDialog';
-import DecisionSignalDialog from '@/components/decisions/detail/DecisionSignalDialog';
-import DraftOwnerNotice from '@/components/decisions/detail/DraftOwnerNotice';
-import DecisionDeleteDialog from '@/components/decisions/DecisionDeleteDialog';
-import ConfirmDialog from '@/components/tasks/detail/ConfirmDialog';
-import { useDecisionDetail, extractError } from '@/components/decisions/detail/hooks/useDecisionDetail';
-import { useProjectRole } from '@/components/decisions/detail/hooks/useProjectRole';
-import { useDraftOwnerLock } from '@/components/decisions/detail/hooks/useDraftOwnerLock';
+import DecisionDetailHeader from "@/components/decisions/detail/DecisionDetailHeader";
+import DecisionFSMActionBar from "@/components/decisions/detail/DecisionFSMActionBar";
+import DecisionPropertiesAside from "@/components/decisions/detail/DecisionPropertiesAside";
+import DecisionCommitChecklistAside from "@/components/decisions/detail/DecisionCommitChecklistAside";
+import DecisionContextSection from "@/components/decisions/detail/DecisionContextSection";
+import DecisionReasoningSection from "@/components/decisions/detail/DecisionReasoningSection";
+import DecisionOptionsSection from "@/components/decisions/detail/DecisionOptionsSection";
+import DecisionSignalsSection from "@/components/decisions/detail/DecisionSignalsSection";
+import DecisionReviewsSection from "@/components/decisions/detail/DecisionReviewsSection";
+import DecisionExecutionSummarySection from "@/components/decisions/detail/DecisionExecutionSummarySection";
+import DecisionLinkedTasksSection from "@/components/decisions/detail/DecisionLinkedTasksSection";
+import DecisionOriginMeetingBlock from "@/components/decisions/detail/DecisionOriginMeetingBlock";
+import DecisionConnectionsAside from "@/components/decisions/detail/DecisionConnectionsAside";
+import DecisionActivityAside from "@/components/decisions/detail/DecisionActivityAside";
+import DecisionSnapshotAside from "@/components/decisions/detail/DecisionSnapshotAside";
+import DecisionCommitDialog, {
+  type FieldError,
+} from "@/components/decisions/detail/DecisionCommitDialog";
+import DecisionApproveDialog from "@/components/decisions/detail/DecisionApproveDialog";
+import DecisionArchiveDialog from "@/components/decisions/detail/DecisionArchiveDialog";
+import DecisionReviewDialog from "@/components/decisions/detail/DecisionReviewDialog";
+import DecisionSignalDialog from "@/components/decisions/detail/DecisionSignalDialog";
+import DraftOwnerNotice from "@/components/decisions/detail/DraftOwnerNotice";
+import DecisionDeleteDialog from "@/components/decisions/DecisionDeleteDialog";
+import ConfirmDialog from "@/components/tasks/detail/ConfirmDialog";
+import {
+  useDecisionDetail,
+  extractError,
+} from "@/components/decisions/detail/hooks/useDecisionDetail";
+import { useProjectRole } from "@/components/decisions/detail/hooks/useProjectRole";
+import { useDraftOwnerLock } from "@/components/decisions/detail/hooks/useDraftOwnerLock";
 import type {
   DecisionOptionDraft,
   DecisionRiskLevel,
   DecisionSignal,
-} from '@/types/decision';
+} from "@/types/decision";
 
-const EDITABLE_STATUSES = new Set(['PREDRAFT', 'DRAFT']);
+const EDITABLE_STATUSES = new Set(["PREDRAFT", "DRAFT"]);
 
 function DecisionDetailContent() {
   const router = useRouter();
@@ -65,11 +70,16 @@ function DecisionDetailContent() {
   const [reviewOpen, setReviewOpen] = useState(false);
   const [signalDialogOpen, setSignalDialogOpen] = useState(false);
   const [signalEdit, setSignalEdit] = useState<DecisionSignal | null>(null);
-  const [pendingSignalDelete, setPendingSignalDelete] = useState<DecisionSignal | null>(null);
+  const [pendingSignalDelete, setPendingSignalDelete] =
+    useState<DecisionSignal | null>(null);
   const [signalDeleting, setSignalDeleting] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [busy, setBusy] = useState({ commit: false, approve: false, archive: false });
+  const [busy, setBusy] = useState({
+    commit: false,
+    approve: false,
+    archive: false,
+  });
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const isEditingStatus = status ? EDITABLE_STATUSES.has(status) : false;
@@ -79,29 +89,36 @@ function DecisionDetailContent() {
   const ownerLocked = useDraftOwnerLock(status, ownerId, canApproveOrReview);
   const ownerEditable = editable && !ownerLocked;
   const draftFields = resolveDraftFields(detail.draft, committed);
-  const title = draftFields.title ?? '';
-  const contextSummary = draftFields.contextSummary ?? '';
-  const reasoning = draftFields.reasoning ?? '';
+  const title = draftFields.title ?? "";
+  const contextSummary = draftFields.contextSummary ?? "";
+  const reasoning = draftFields.reasoning ?? "";
   const riskLevel = (draftFields.riskLevel ?? null) as DecisionRiskLevel | null;
   const confidenceScore = draftFields.confidenceScore ?? null;
-  const options: DecisionOptionDraft[] = (detail.draft?.options as any) ?? (committed?.options as any) ?? [];
+  const options: DecisionOptionDraft[] =
+    (detail.draft?.options as any) ?? (committed?.options as any) ?? [];
   const signals = detail.signals;
   const projectSeq = detail.draft?.projectSeq ?? committed?.projectSeq ?? null;
-  const createdByAgent = detail.draft?.createdByAgent ?? committed?.createdByAgent ?? false;
+  const createdByAgent =
+    detail.draft?.createdByAgent ?? committed?.createdByAgent ?? false;
   const originMeeting =
-    ((detail.draft as any)?.originMeeting ??
-      (detail.draft as any)?.origin_meeting ??
-      (committed as any)?.originMeeting ??
-      (committed as any)?.origin_meeting) ??
+    (detail.draft as any)?.originMeeting ??
+    (detail.draft as any)?.origin_meeting ??
+    (committed as any)?.originMeeting ??
+    (committed as any)?.origin_meeting ??
     null;
   const commitRecord = (committed as any)?.commitRecord ?? null;
-  const stateTransitions = ((committed as any)?.stateTransitions ?? []) as any[];
+  const stateTransitions = ((committed as any)?.stateTransitions ??
+    []) as any[];
   const plannedDecisionDate = detail.draft?.plannedDecisionDate ?? null;
 
   // ---- Load reviews once committed ----
   const loadReviews = useCallback(async () => {
     if (!decisionId) return;
-    if (status === 'COMMITTED' || status === 'REVIEWED' || status === 'ARCHIVED') {
+    if (
+      status === "COMMITTED" ||
+      status === "REVIEWED" ||
+      status === "ARCHIVED"
+    ) {
       try {
         const res = await DecisionAPI.listReviews(decisionId, projectId);
         const arr = Array.isArray(res) ? res : res?.items ?? [];
@@ -129,30 +146,31 @@ function DecisionDetailContent() {
   // ---- Patch helpers ----
   const handleTitleSave = async (next: string) => {
     await detail.patchDraft({ title: next || null });
-    toast.success('Saved');
+    clearFieldError("title");
+    toast.success("Saved");
   };
   const handleContextSave = async (next: string) => {
     await detail.patchDraft({ contextSummary: next });
-    clearFieldError('contextSummary');
+    clearFieldError("contextSummary");
   };
   const handleReasoningSave = async (next: string) => {
     await detail.patchDraft({ reasoning: next });
-    clearFieldError('reasoning');
+    clearFieldError("reasoning");
   };
   const handleRiskChange = async (next: DecisionRiskLevel | null) => {
     await detail.patchDraft({ riskLevel: next });
-    clearFieldError('riskLevel');
+    clearFieldError("riskLevel");
   };
   const handleConfidenceChange = async (next: number | null) => {
     await detail.patchDraft({ confidenceScore: next });
-    clearFieldError('confidenceScore');
+    clearFieldError("confidenceScore");
   };
   const handlePlannedDateChange = async (next: string | null) => {
     await detail.patchDraft({ plannedDecisionDate: next });
   };
   const handleOptionsSave = async (next: DecisionOptionDraft[]) => {
     await detail.patchDraft({ options: next });
-    clearFieldError('options', 'selectedOption');
+    clearFieldError("options", "selectedOption");
   };
 
   // ---- FSM actions ----
@@ -162,23 +180,25 @@ function DecisionDetailContent() {
     try {
       await DecisionAPI.commit(decisionId, projectId);
       toast.success(
-        riskLevel === 'HIGH' ? 'Decision submitted for approval' : 'Decision committed',
+        riskLevel === "HIGH"
+          ? "Decision submitted for approval"
+          : "Decision committed",
       );
       setFieldErrors({});
-      router.replace(buildUrl('/decisions'));
+      router.replace(buildUrl("/decisions"));
       return null;
     } catch (err: any) {
       const body = err?.response?.data;
-      const field_errors: FieldError[] | undefined = body?.error?.details?.fieldErrors;
-      if (field_errors && field_errors.length > 0) {
-        const mapping: Record<string, string> = {};
-        field_errors.forEach((fe) => {
-          mapping[fe.field] = fe.message;
-        });
-        setFieldErrors(mapping);
-        return field_errors;
-      }
-      toast.error(extractError(err, 'Commit failed'));
+
+      Object.keys(err.response.data).map((key: string) => {
+        const errMsgArr = (body[key] = body[key]);
+        if (errMsgArr && Array.isArray(errMsgArr)) {
+          body[key] = errMsgArr.join(",");
+        }
+      });
+
+      setFieldErrors(body);
+      toast.error(extractError(err, "Commit failed"));
       return null;
     } finally {
       setBusy((b) => ({ ...b, commit: false }));
@@ -190,10 +210,10 @@ function DecisionDetailContent() {
     setBusy((b) => ({ ...b, approve: true }));
     try {
       await DecisionAPI.approve(decisionId, projectId);
-      toast.success('Decision approved');
+      toast.success("Decision approved");
       await detail.refetch();
     } catch (err) {
-      toast.error(extractError(err, 'Approval failed'));
+      toast.error(extractError(err, "Approval failed"));
       throw err;
     } finally {
       setBusy((b) => ({ ...b, approve: false }));
@@ -205,10 +225,10 @@ function DecisionDetailContent() {
     setBusy((b) => ({ ...b, archive: true }));
     try {
       await DecisionAPI.archive(decisionId, projectId);
-      toast.success('Decision archived');
+      toast.success("Decision archived");
       await detail.refetch();
     } catch (err) {
-      toast.error(extractError(err, 'Archive failed'));
+      toast.error(extractError(err, "Archive failed"));
       throw err;
     } finally {
       setBusy((b) => ({ ...b, archive: false }));
@@ -217,23 +237,27 @@ function DecisionDetailContent() {
 
   const performSaveDraft = async () => {
     // Save-as-you-type is already live; button provides explicit feedback.
-    toast.success('All changes saved');
+    toast.success("All changes saved");
   };
 
   const performPromoteToDraft = async () => {
     if (!decisionId) return;
     try {
       await detail.patchDraft({});
-      toast.success('Promoted to draft');
+      toast.success("Promoted to draft");
     } catch {
       // patchDraft already toasts on error
     }
   };
 
-  const performAddReview = async (payload: { outcomeText: string; reflectionText: string; decisionQuality: 'GOOD' | 'ACCEPTABLE' | 'POOR' }) => {
+  const performAddReview = async (payload: {
+    outcomeText: string;
+    reflectionText: string;
+    decisionQuality: "GOOD" | "ACCEPTABLE" | "POOR";
+  }) => {
     if (!decisionId) return;
     await DecisionAPI.createReview(decisionId, payload as any, projectId);
-    toast.success('Review submitted');
+    toast.success("Review submitted");
     await loadReviews();
     await detail.refetch();
   };
@@ -243,10 +267,10 @@ function DecisionDetailContent() {
     setDeleting(true);
     try {
       await DecisionAPI.deleteDecision(decisionId, projectId);
-      toast.success('Decision deleted');
-      router.push(buildUrl('/decisions'));
+      toast.success("Decision deleted");
+      router.push(buildUrl("/decisions"));
     } catch (err) {
-      toast.error(extractError(err, 'Delete failed'));
+      toast.error(extractError(err, "Delete failed"));
     } finally {
       setDeleting(false);
     }
@@ -265,14 +289,19 @@ function DecisionDetailContent() {
     if (!decisionId || !ownerEditable) return;
     try {
       if (signalEdit?.id) {
-        await DecisionAPI.updateSignal(decisionId, signalEdit.id, payload, projectId);
+        await DecisionAPI.updateSignal(
+          decisionId,
+          signalEdit.id,
+          payload,
+          projectId,
+        );
       } else {
         await DecisionAPI.createSignal(decisionId, payload, projectId);
       }
-      toast.success(signalEdit?.id ? 'Signal updated' : 'Signal added');
+      toast.success(signalEdit?.id ? "Signal updated" : "Signal added");
       await detail.refreshSignals();
     } catch (err: any) {
-      toast.error(extractError(err, 'Failed to save signal'));
+      toast.error(extractError(err, "Failed to save signal"));
       throw err;
     }
   };
@@ -280,12 +309,16 @@ function DecisionDetailContent() {
     if (!decisionId || !ownerEditable || !pendingSignalDelete?.id) return;
     setSignalDeleting(true);
     try {
-      await DecisionAPI.deleteSignal(decisionId, pendingSignalDelete.id, projectId);
-      toast.success('Signal deleted');
+      await DecisionAPI.deleteSignal(
+        decisionId,
+        pendingSignalDelete.id,
+        projectId,
+      );
+      toast.success("Signal deleted");
       await detail.refreshSignals();
       setPendingSignalDelete(null);
     } catch (err) {
-      toast.error(extractError(err, 'Failed to delete signal'));
+      toast.error(extractError(err, "Failed to delete signal"));
     } finally {
       setSignalDeleting(false);
     }
@@ -294,17 +327,19 @@ function DecisionDetailContent() {
   const handleReviewInPage = (firstField: string | null) => {
     if (!firstField) return;
     const anchorMap: Record<string, string> = {
-      contextSummary: 'decision-section-context',
-      reasoning: 'decision-section-reasoning',
-      options: 'decision-section-options',
-      selectedOption: 'decision-section-options',
-      signals: 'decision-section-signals',
-      riskLevel: 'decision-section-properties',
-      confidenceScore: 'decision-section-properties',
+      contextSummary: "decision-section-context",
+      reasoning: "decision-section-reasoning",
+      options: "decision-section-options",
+      selectedOption: "decision-section-options",
+      signals: "decision-section-signals",
+      riskLevel: "decision-section-properties",
+      confidenceScore: "decision-section-properties",
     };
     const id = anchorMap[firstField];
     if (id) {
-      document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      document
+        .getElementById(id)
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   };
 
@@ -331,13 +366,13 @@ function DecisionDetailContent() {
     return (
       <DashboardLayout alerts={[]} upcomingMeetings={[]}>
         <div className="mx-auto w-full max-w-[1440px] px-3 py-3 text-sm text-gray-500 sm:px-6 sm:py-4">
-          {detail.error || 'Decision not found.'}
+          {detail.error || "Decision not found."}
         </div>
       </DashboardLayout>
     );
   }
 
-  const archivedClass = status === 'ARCHIVED' ? 'opacity-60' : '';
+  const archivedClass = status === "ARCHIVED" ? "opacity-60" : "";
 
   const actionBar = (
     <DecisionFSMActionBar
@@ -372,23 +407,27 @@ function DecisionDetailContent() {
             editable={editable}
             onTitleSave={handleTitleSave}
             actionBar={actionBar}
+            error={fieldErrors.title}
           />
 
-          {status === 'ARCHIVED' && (
+          {status === "ARCHIVED" && (
             <div className="mt-3 rounded-md border border-gray-200 bg-white px-3 py-2 text-[12px] text-gray-600 sm:mt-4">
-              This decision has been archived. History, reviews, and snapshot are preserved but no further changes can be made.
+              This decision has been archived. History, reviews, and snapshot
+              are preserved but no further changes can be made.
             </div>
           )}
 
           <div className="mt-3 grid min-w-0 gap-3 sm:mt-4 sm:gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
             <main className="min-w-0 space-y-3 sm:space-y-5">
               <DecisionContextSection
-                value={contextSummary ?? ''}
+                value={contextSummary ?? ""}
                 editable={editable}
                 error={fieldErrors.contextSummary}
                 onSave={handleContextSave}
               />
-              {editable && ownerLocked && <DraftOwnerNotice ownerId={ownerId} members={members} />}
+              {editable && ownerLocked && (
+                <DraftOwnerNotice ownerId={ownerId} members={members} />
+              )}
               <DecisionOptionsSection
                 value={options}
                 editable={ownerEditable}
@@ -397,7 +436,7 @@ function DecisionDetailContent() {
                 onSave={handleOptionsSave}
               />
               <DecisionReasoningSection
-                value={reasoning ?? ''}
+                value={reasoning ?? ""}
                 editable={ownerEditable}
                 error={fieldErrors.reasoning}
                 onSave={handleReasoningSave}
@@ -413,20 +452,27 @@ function DecisionDetailContent() {
               <DecisionLinkedTasksSection
                 decisionId={decisionId}
                 projectId={projectId}
-                editable={status !== 'ARCHIVED' && canEdit}
+                editable={status !== "ARCHIVED" && canEdit}
                 onCreateTask={() => {
                   const q = new URLSearchParams();
-                  q.set('link_decision', String(detail.committed?.slug ?? decisionId));
+                  q.set(
+                    "link_decision",
+                    String(detail.committed?.slug ?? decisionId),
+                  );
                   router.push(buildUrl(`/tasks/new?${q.toString()}`));
                 }}
               />
-              {(status === 'COMMITTED' || status === 'REVIEWED' || status === 'ARCHIVED') && (
+              {(status === "COMMITTED" ||
+                status === "REVIEWED" ||
+                status === "ARCHIVED") && (
                 <DecisionExecutionSummarySection signals={signals} />
               )}
-              {(status === 'COMMITTED' || status === 'REVIEWED' || status === 'ARCHIVED') && (
+              {(status === "COMMITTED" ||
+                status === "REVIEWED" ||
+                status === "ARCHIVED") && (
                 <DecisionReviewsSection
                   reviews={reviews}
-                  canAddReview={status !== 'ARCHIVED' && canApproveOrReview}
+                  canAddReview={status !== "ARCHIVED" && canApproveOrReview}
                   onAddReview={() => setReviewOpen(true)}
                 />
               )}
@@ -435,19 +481,29 @@ function DecisionDetailContent() {
             <aside className="min-w-0 space-y-3 sm:space-y-5">
               {editable && (
                 <DecisionCommitChecklistAside
-                  contextSummary={contextSummary ?? ''}
+                  contextSummary={contextSummary ?? ""}
                   options={options}
-                  reasoning={reasoning ?? ''}
+                  reasoning={reasoning ?? ""}
                   signals={signals}
                   riskLevel={riskLevel}
                   confidenceScore={confidenceScore}
                   onJump={(id) => {
                     const el = document.getElementById(id);
                     if (!el) return;
-                    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    el.classList.add('ring-2', 'ring-[#3CCED7]', 'ring-offset-2', 'rounded-md');
+                    el.scrollIntoView({ behavior: "smooth", block: "center" });
+                    el.classList.add(
+                      "ring-2",
+                      "ring-[#3CCED7]",
+                      "ring-offset-2",
+                      "rounded-md",
+                    );
                     setTimeout(() => {
-                      el.classList.remove('ring-2', 'ring-[#3CCED7]', 'ring-offset-2', 'rounded-md');
+                      el.classList.remove(
+                        "ring-2",
+                        "ring-[#3CCED7]",
+                        "ring-offset-2",
+                        "rounded-md",
+                      );
                     }, 1500);
                   }}
                 />
@@ -472,19 +528,30 @@ function DecisionDetailContent() {
                 onConfidenceChange={handleConfidenceChange}
                 onPlannedDateChange={handlePlannedDateChange}
               />
-              <DecisionOriginMeetingBlock origin={originMeeting as any} projectId={projectId} />
+              <DecisionOriginMeetingBlock
+                origin={originMeeting as any}
+                projectId={projectId}
+              />
               <DecisionConnectionsAside
                 decisionId={decisionId}
                 projectId={projectId}
                 mySeq={projectSeq ?? null}
               />
-              {(status === 'COMMITTED' || status === 'REVIEWED' || status === 'ARCHIVED') && (
+              {(status === "COMMITTED" ||
+                status === "REVIEWED" ||
+                status === "ARCHIVED") && (
                 <DecisionActivityAside transitions={stateTransitions} />
               )}
-              {(status === 'COMMITTED' || status === 'REVIEWED' || status === 'ARCHIVED') && (
+              {(status === "COMMITTED" ||
+                status === "REVIEWED" ||
+                status === "ARCHIVED") && (
                 <DecisionSnapshotAside
                   snapshot={(commitRecord as any)?.validation_snapshot ?? null}
-                  committedAt={(commitRecord as any)?.committedAt ?? committed?.committedAt ?? null}
+                  committedAt={
+                    (commitRecord as any)?.committedAt ??
+                    committed?.committedAt ??
+                    null
+                  }
                 />
               )}
             </aside>
@@ -516,7 +583,7 @@ function DecisionDetailContent() {
       />
       <DecisionSignalDialog
         open={signalDialogOpen}
-        mode={signalEdit?.id ? 'edit' : 'create'}
+        mode={signalEdit?.id ? "edit" : "create"}
         initial={signalEdit}
         onOpenChange={setSignalDialogOpen}
         onSubmit={handleSignalSubmit}
