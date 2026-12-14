@@ -52,8 +52,8 @@ function apiHeaders(user: Credential): Record<string, string> {
   return headers;
 }
 
-/** Opens the chat in a new browser window, signed in as this user. */
-async function openChatAs(browser: Browser, user: Credential, chatSlug: string, messageId: number): Promise<Page> {
+/** A new browser window signed in as this user. */
+async function signedInPage(browser: Browser, user: Credential): Promise<Page> {
   const context = await browser.newContext();
   await context.addInitScript((seed) => {
     window.localStorage.setItem(
@@ -77,6 +77,12 @@ async function openChatAs(browser: Browser, user: Credential, chatSlug: string, 
   }, { token: user.token, organizationToken: user.organization_token ?? null, userId: user.user_id });
 
   const page = await context.newPage();
+  return page;
+}
+
+/** Opens the chat in a new browser window, signed in as this user. */
+async function openChatAs(browser: Browser, user: Credential, chatSlug: string, messageId: number): Promise<Page> {
+  const page = await signedInPage(browser, user);
   await page.goto(`/messages/${chatSlug}`);
   await expect(page.locator(`#message-${messageId}`)).toBeVisible({ timeout: 30_000 });
   return page;
@@ -88,10 +94,12 @@ const thumbsUpPill = (page: Page, messageId: number) =>
 
 test.describe('Reactions between two real users', () => {
   test.skip(!fs.existsSync(FIXTURE_PATH), `Fixture missing: ${FIXTURE_PATH}. See the comment at the top of this file.`);
-  test.describe.configure({ timeout: 120_000 });
+  // All tests share one chat and bob's one notification card for it, so run them one at a time
+  test.describe.configure({ mode: 'default', timeout: 120_000 });
 
   let fixture: Fixture;
   let messageId: number;
+  let content: string;
   let alice: Credential;
   let bob: Credential;
 
@@ -99,10 +107,17 @@ test.describe('Reactions between two real users', () => {
     fixture = readFixture();
     [alice, bob] = fixture.users;
 
+    // The fixture command turns chat notifications off; bob needs them on for the drawer test
+    const settings = await request.patch(`/api/chat/chats/${fixture.chat_slug}/notification_settings/`, {
+      headers: apiHeaders(bob),
+      data: { notification_level: 'all' },
+    });
+    expect(settings.ok()).toBeTruthy();
+
     // A fresh message from alice for each test, created through the real API.
     const response = await request.post('/api/chat/messages/', {
       headers: apiHeaders(alice),
-      data: { chat: fixture.chat_id, content: `reaction e2e ${Date.now()}` },
+      data: { chat: fixture.chat_id, content: (content = `reaction e2e ${Date.now()}`) },
     });
     expect(response.ok()).toBeTruthy();
     messageId = (await response.json()).id;
@@ -168,5 +183,38 @@ test.describe('Reactions between two real users', () => {
     expect(thumbsUp?.users.map((user) => user.id)).toEqual([bob.user_id]);
     // seed add, then one change each
     expect(body.reactions_version).toBe(3);
+  });
+
+  test('the notification drawer picks up a reaction while it stays open', async ({ browser, request }) => {
+    // 1. bob signs in
+    const bobPage = await signedInPage(browser, bob);
+    let lastChatResponseAt = Date.now();
+    bobPage.on('response', (response) => {
+      if (response.url().includes('/api/chat/')) lastChatResponseAt = Date.now();
+    });
+
+    // 2. Wait for the notification card (Celery creates it a moment later), then open the drawer
+    const card = bobPage.getByRole('button').filter({ hasText: content });
+    await expect(async () => {
+      await bobPage.goto('/notifications');
+      await expect(card).toBeVisible({ timeout: 5_000 });
+    }).toPass({ timeout: 30_000 });
+    await card.click();
+
+    const drawerMessage = bobPage.getByRole('dialog').locator(`#drawer-message-${messageId}`);
+    await expect(drawerMessage).toBeVisible({ timeout: 15_000 });
+    // The drawer loads its messages more than once; wait until it is done,
+    // so the 🎉 below can only reach the drawer over the WebSocket
+    await expect.poll(() => Date.now() - lastChatResponseAt, { timeout: 15_000 }).toBeGreaterThan(1_500);
+
+    // 3. Alice reacts through the real API while bob's drawer stays open
+    const react = await request.post(`/api/chat/messages/${messageId}/react/`, {
+      headers: apiHeaders(alice),
+      data: { emoji: '🎉' },
+    });
+    expect(react.ok()).toBeTruthy();
+
+    // 4. The drawer shows 🎉 without a refresh
+    await expect(drawerMessage.getByRole('button').filter({ hasText: '🎉' })).toBeVisible({ timeout: 15_000 });
   });
 });

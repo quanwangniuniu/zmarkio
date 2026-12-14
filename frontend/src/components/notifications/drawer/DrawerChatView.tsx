@@ -154,6 +154,14 @@ export default function DrawerChatView({
         }
       }
     }, [chatId, typingUserId]),
+    onReactionUpdate: useCallback((event: ChatWsEvent) => {
+      const r = event.reaction;
+      // Only handle reactions for this chat
+      if (!r || r.chat_id !== chatId) return;
+      if (Array.isArray(r.reactions)) {
+        useChatStore.getState().applyReactionSnapshot(r.message_id, r.reactions, r.reactions_version, userId, r.chat_id);
+      }
+    }, [chatId, userId]),
   });
 
   // Cleanup typing timeout on unmount
