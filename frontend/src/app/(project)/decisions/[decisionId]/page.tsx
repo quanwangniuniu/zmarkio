@@ -49,6 +49,17 @@ import type {
 
 const EDITABLE_STATUSES = new Set(["PREDRAFT", "DRAFT"]);
 
+function normalizeFieldErrors(data: unknown): Record<string, string> {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return {};
+
+  const errors: Record<string, string> = {};
+  for (const [field, message] of Object.entries(data)) {
+    if (typeof message === "string") errors[field] = message;
+    else if (Array.isArray(message)) errors[field] = message.join(",");
+  }
+  return errors;
+}
+
 function DecisionDetailContent() {
   const router = useRouter();
   const buildUrl = useBuildUrl();
@@ -188,16 +199,7 @@ function DecisionDetailContent() {
       router.replace(buildUrl("/decisions"));
       return null;
     } catch (err: any) {
-      const body = err?.response?.data;
-
-      Object.keys(err.response.data).map((key: string) => {
-        const errMsgArr = (body[key] = body[key]);
-        if (errMsgArr && Array.isArray(errMsgArr)) {
-          body[key] = errMsgArr.join(",");
-        }
-      });
-
-      setFieldErrors(body);
+      setFieldErrors(normalizeFieldErrors(err?.response?.data));
       toast.error(extractError(err, "Commit failed"));
       return null;
     } finally {
@@ -212,9 +214,11 @@ function DecisionDetailContent() {
       await DecisionAPI.approve(decisionId, projectId);
       toast.success("Decision approved");
       await detail.refetch();
-    } catch (err) {
+    } catch (err: any) {
+      setFieldErrors(normalizeFieldErrors(err?.response?.data));
+
       toast.error(extractError(err, "Approval failed"));
-      throw err;
+      return err;
     } finally {
       setBusy((b) => ({ ...b, approve: false }));
     }
@@ -227,9 +231,11 @@ function DecisionDetailContent() {
       await DecisionAPI.archive(decisionId, projectId);
       toast.success("Decision archived");
       await detail.refetch();
-    } catch (err) {
+    } catch (err: any) {
+      setFieldErrors(normalizeFieldErrors(err?.response?.data));
+
       toast.error(extractError(err, "Archive failed"));
-      throw err;
+      return err;
     } finally {
       setBusy((b) => ({ ...b, archive: false }));
     }
@@ -256,8 +262,15 @@ function DecisionDetailContent() {
     decisionQuality: "GOOD" | "ACCEPTABLE" | "POOR";
   }) => {
     if (!decisionId) return;
-    await DecisionAPI.createReview(decisionId, payload as any, projectId);
-    toast.success("Review submitted");
+    try {
+      await DecisionAPI.createReview(decisionId, payload as any, projectId);
+
+      toast.success("Review submitted");
+    } catch (err: any) {
+      setFieldErrors(normalizeFieldErrors(err?.response?.data));
+      return err;
+    }
+
     await loadReviews();
     await detail.refetch();
   };
