@@ -31,7 +31,7 @@ public interface IDecisionRepository
     Task<TopicLabelDeleteResult> DeleteTopicLabelAsync(int projectId, string topic, CancellationToken ct);
     Task<IReadOnlyList<DecisionReviewDto>?> ListReviewsAsync(string lookup, CancellationToken ct);
     Task<DecisionDetailDto?> CreateReviewAsync(string lookup, int? actorId, DecisionReviewInput input, CancellationToken ct);
-
+    Task<DecisionHistoryResponse?> ListHistoryAsync(string lookup, int pageSize, long? pageToken, CancellationToken ct);
 }
 
 public enum TopicLabelDeleteResult
@@ -528,6 +528,41 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
         DecisionTransitionAction.MarkReviewed,
         ct
         ) ?? await GetAsync(lookup, ct);
+    }
+
+    public Task<DecisionHistoryResponse?> ListHistoryAsync(string lookup, int pageSize, long? pageToken, CancellationToken ct)
+    {
+        var decision = Find(lookup);
+        if (decision is null)
+        {
+            return Task.FromResult<DecisionHistoryResponse?>(null);
+        }
+
+        // In-memory transitions have no database id; they are append-only, so the
+        // 1-based position stands in for it. No user records here, so ActorName is null.
+        var items = decision.StateTransitions
+            .Select((transition, index) => new DecisionHistoryItemDto(
+                index + 1,
+                transition.FromStatus,
+                transition.ToStatus,
+                transition.TriggeredBy,
+                null,
+                transition.Timestamp
+            ))
+            .Where(item => pageToken is null || item.Id < pageToken)
+            .OrderByDescending(item => item.Id)
+            .Take(pageSize + 1)
+            .ToList();
+        var hasMore = items.Count > pageSize;
+        if (hasMore)
+        {
+            items.RemoveAt(pageSize);
+        }
+
+        return Task.FromResult<DecisionHistoryResponse?>(new DecisionHistoryResponse(
+            items,
+            hasMore ? items[^1].Id.ToString() : null
+        ));
     }
 
     private DecisionRecord? Find(string lookup)

@@ -362,3 +362,17 @@ public sealed record DecisionReviewInput(
     string ReflectionText,
     string DecisionQuality
 );
+
+public sealed record DecisionHistoryResponse(
+    IReadOnlyList<DecisionHistoryItemDto> Items,
+    string? NextPageToken
+);
+
+public sealed record DecisionHistoryItemDto(
+    long Id,
+    DecisionStatus FromStatus,
+    DecisionStatus ToStatus,
+    int? ActorId,
+    string? ActorName,
+    DateTimeOffset Timestamp
+);

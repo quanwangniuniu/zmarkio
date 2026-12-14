@@ -320,6 +320,29 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
             : Created($"/api/decisions/{lookup}/reviews", ActionResponse("Decision reviewed", decision));
     }
 
+    [HttpGet("{lookup}/history")]
+    public async Task<ActionResult<DecisionHistoryResponse>> ListHistory(
+        [FromRoute] string lookup,
+        [FromQuery] int pageSize = 20,
+        [FromQuery] long? nextPageToken = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var existing = await repository.GetAsync(lookup, cancellationToken);
+        if (existing is null)
+        {
+            return NotFound(new { detail = "Not found." });
+        }
+        var access = await accessService.AuthorizeAsync(Request, existing.ProjectId ?? ProjectId(), DecisionAccessAction.View, cancellationToken);
+        if (access is not { Allowed: true })
+        {
+            return DecisionAccessResponses.UnauthorizedOrForbidden(access);
+        }
+        var boundedPageSize = Math.Clamp(pageSize, 1, 100);
+        var history = await repository.ListHistoryAsync(lookup, boundedPageSize, nextPageToken, cancellationToken);
+        return history is null ? NotFound(new { detail = "Not found." }) : Ok(history);
+    }
+
     private async Task<ActionResult<DecisionActionResponse>> Transition(
         string lookup,
         DecisionTransitionAction transitionAction,
