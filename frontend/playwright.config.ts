@@ -148,7 +148,6 @@ export default defineConfig({
         /e2e[\\/]messages[\\/]messages-link-preview\.spec\.ts$/,
         /e2e[\\/]messages[\\/]messages-ordering-jitter\.spec\.ts$/,
         /e2e[\\/]messages[\\/]messages-participant-removal\.spec\.ts$/,
-        /e2e[\\/]messages[\\/]messages-reaction-sync\.spec\.ts$/,
       ],
     },
     {
@@ -167,7 +166,8 @@ export default defineConfig({
     },
     {
       /* Real-backend reaction sync between two users: needs the running Docker
-         stack and the two-user fixture (see the spec header). Skips without it. */
+         stack and the two-user fixture (see the spec header). Skips without it.
+         Not wired into CI; run it by hand before merging reaction changes. */
       name: 'messages-real',
       use: {
         ...devices['Desktop Chrome'],
