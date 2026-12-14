@@ -1,6 +1,6 @@
 // Chat state management with Zustand
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { combine, persist } from 'zustand/middleware';
 import type { ChatState, Chat, Message, OutboxEntry, OutboxAckCommit, PendingAttachment } from '@/types/chat';
 import { getUnreadCount, sendMessage, getMessage } from './api/chatApi';
 
@@ -1161,8 +1161,13 @@ export const useChatStore = create<ChatState>()(
       setThreadReplies: (rootId, replies) =>
         set((state) => {
           const existing = state.threadReplies[rootId] ?? [];
+          const combine = replies.map((reply) => {
+            const old = existing.find((e) => e.id === reply.id);
+            return old ? mergeMessage(old, reply) : reply;
+          });
+
           return {
-            threadReplies: { ...state.threadReplies, [rootId]: reorderMessagesBySequence([...replies, ...existing]) },
+            threadReplies: { ...state.threadReplies, [rootId]: reorderMessagesBySequence(combine) },
             presenceByUserId: presenceFromMessages(state.presenceByUserId, replies),
           };
         }),

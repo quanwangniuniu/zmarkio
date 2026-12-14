@@ -404,6 +404,19 @@ describe('chatStore reaction updates', () => {
       expect(message.reactions).toEqual([{ emoji: '😆', count: 2, users: [me, teammate], reacted_by_me: true }]);
       expect(message.reactions_version).toBe(200);
     });
+
+    it('drops replies that are no longer in the REST thread load', () => {
+      useChatStore.getState().setThreadReplies(99, [
+        makeMessage({ seq: 1, id: 10 }),
+        makeMessage({ seq: 2, id: 11 }),
+      ]);
+
+      useChatStore.getState().setThreadReplies(99, [makeMessage({ seq: 1, id: 10 })]);
+
+      const replies = useChatStore.getState().threadReplies[99];
+      expect(replies).toHaveLength(1);
+      expect(replies[0].id).toBe(10);
+    });
   });
 });
 
