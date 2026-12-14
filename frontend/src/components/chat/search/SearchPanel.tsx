@@ -16,11 +16,12 @@ import type { MessageSearchResult, Chat } from '@/types/chat';
 import SearchResultItem from './SearchResultItem';
 import type { SearchFilters } from '@/hooks/useMessageSearch';
 import { useAuthStore } from '@/lib/authStore';
+import type { OptionConfig } from '@/types/orgCustomization';
 import { messagesFilterLabel, visibleMessagesFilters, type MessagesFilterKey } from '@/lib/messages/messagesModuleConfig';
-import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
 
 interface Props {
   projectId: number | string | null;
+  messageOptions?: OptionConfig[];
   chats?: Chat[];
   onSelectResult: (result: MessageSearchResult) => void;
   onClose: () => void;
@@ -34,18 +35,17 @@ type FilterKey = MessagesFilterKey;
 
 interface FilterOption {
   key: FilterKey;
-  label: string;
   shortcut: string;
   icon: React.ReactNode;
 }
 
 const FILTER_OPTIONS: FilterOption[] = [
-  { key: 'fromUser',       label: 'From someone',    shortcut: 'from:',   icon: <User className="h-4 w-4" /> },
-  { key: 'inChat',         label: 'In channel',       shortcut: 'in:',     icon: <Hash className="h-4 w-4" /> },
-  { key: 'inConversation', label: 'In conversation',  shortcut: 'in:',     icon: <MessageSquare className="h-4 w-4" /> },
-  { key: 'has',            label: 'Has file',         shortcut: 'has:',    icon: <Paperclip className="h-4 w-4" /> },
-  { key: 'dateAfter',      label: 'After date',       shortcut: 'after:',  icon: <Calendar className="h-4 w-4" /> },
-  { key: 'dateBefore',     label: 'Before date',      shortcut: 'before:', icon: <Calendar className="h-4 w-4" /> },
+  { key: 'fromUser',       shortcut: 'from:',   icon: <User className="h-4 w-4" /> },
+  { key: 'inChat',         shortcut: 'in:',     icon: <Hash className="h-4 w-4" /> },
+  { key: 'inConversation', shortcut: 'in:',     icon: <MessageSquare className="h-4 w-4" /> },
+  { key: 'has',            shortcut: 'has:',    icon: <Paperclip className="h-4 w-4" /> },
+  { key: 'dateAfter',      shortcut: 'after:',  icon: <Calendar className="h-4 w-4" /> },
+  { key: 'dateBefore',     shortcut: 'before:', icon: <Calendar className="h-4 w-4" /> },
 ];
 
 // ── Active filter chip ─────────────────────────────────────────────────────
@@ -355,11 +355,9 @@ function getHistoryMeta(entry: string): { isFilter: boolean; icon: React.ReactNo
   return { isFilter: false, icon: <Search className="h-3 w-3" /> };
 }
 
-export default function SearchPanel({ projectId, chats = [], onSelectResult, onClose, initialFilters, filterSignal }: Props) {
+export default function SearchPanel({ projectId, messageOptions, chats = [], onSelectResult, onClose, initialFilters, filterSignal }: Props) {
   const currentUser = useAuthStore((s) => s.user);
   const currentUsername = currentUser?.username ?? '';
-
-  useOptionConfigVersion();
 
   const inputRef = useRef<HTMLInputElement>(null);
   const filterInputRef = useRef<HTMLInputElement>(null);
@@ -558,13 +556,12 @@ export default function SearchPanel({ projectId, chats = [], onSelectResult, onC
   const showIdle = query.trim().length < 2 && !hasAnyFilter;
   const showEmpty = !isLoading && !showIdle && visibleResults.length === 0 && !error;
 
-  const visibleFilterOptions = visibleMessagesFilters().flatMap((key) => {
+  const visibleFilterOptions = visibleMessagesFilters(messageOptions).flatMap((key) => {
     const option = FILTER_OPTIONS.find((item) => item.key === key);
-
-    return option ? [{...option, label: messagesFilterLabel(key) }] : [];
+    return option ? [{ ...option, label: messagesFilterLabel(messageOptions, key) }] : [];
   });
 
-  const filterOptionLabel = (key: FilterKey) => messagesFilterLabel(key);
+  const filterOptionLabel = (key: FilterKey) => messagesFilterLabel(messageOptions, key);
 
   return (
     <div className="flex h-full flex-col bg-white">

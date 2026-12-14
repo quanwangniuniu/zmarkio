@@ -8,10 +8,13 @@ import { useChatData } from '@/hooks/useChatData';
 import { useNotificationSSE } from '@/hooks/useNotificationSSE';
 import ChatWidgetButton from './ChatWidgetButton';
 import ChatWidgetWindow from './ChatWidgetWindow';
-import { isMessagesPanelEnabled } from '@/lib/messages/messagesModuleConfig';
+import { useSelector } from 'react-redux';
+import type { RootState } from '@/store';
+import { selectSystemConfig } from '@/store/modules/orgCustomization';
 import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
 import { useProjectStore } from '@/lib/projectStore';
 import { isMessagesNavEnabled } from '@/lib/navigation/navigationConfig';
+import { isMessagesPanelEnabled } from '@/lib/messages/messagesModuleConfig';
 
 interface ChatWidgetProps {
   // Optional: If provided, auto-switch to this project (from URL context)
@@ -24,7 +27,14 @@ export default function ChatWidget({ contextProjectId }: ChatWidgetProps = {}) {
   useOptionConfigVersion();
   const activeProject = useProjectStore((s) => s.activeProject);
 
-  const chatWidgetEnabled = !activeProject || isMessagesPanelEnabled('chat_widget');
+  const systemConfig = useSelector((state: RootState) =>
+    selectSystemConfig(state, activeProject?.id)
+  );
+
+  const chatWidgetEnabled = !activeProject || isMessagesPanelEnabled(
+    systemConfig?.messages.options, 'chat_widget'
+  );
+
   const messagesNavEnabled = !activeProject || isMessagesNavEnabled();
   const unreadCountNeeded = chatWidgetEnabled || messagesNavEnabled;
 

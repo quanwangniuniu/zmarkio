@@ -47,7 +47,9 @@ import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
 import type { OptionTarget } from '@/lib/orgCustomization/optionConfig';
 import { loadTaskConfig } from '@/lib/tasks/taskConfig';
 import { loadTasksModuleConfig } from '@/lib/tasks/tasksModuleConfig';
-import { loadMessagesModuleConfig } from '@/lib/messages/messagesModuleConfig';
+import { useDispatch } from 'react-redux';
+import type { AppDispatch } from '@/store';
+import { loadSystemConfig } from '@/store/modules/orgCustomization';
 
 const getInitials = (name?: string | null): string => {
   if (!name) return '?';
@@ -186,6 +188,7 @@ export default function DashboardSidebar() {
   const [canEditConfig, setCanEditConfig] = useState(false);
   const { projects, loading, fetchProjects } = useProjects();
   const activeProject = useProjectStore((state) => state.activeProject);
+  const dispatch = useDispatch<AppDispatch>();
   const hasProjectStoreHydrated = useProjectStore((state) => state.hasHydrated);
   const user = useAuthStore((state) => state.user);
   const authLoading = useAuthStore((state) => state.loading);
@@ -249,14 +252,14 @@ export default function DashboardSidebar() {
     loadCampaignConfig(activeProject.id);
     loadNavigationConfig(activeProject.id);
     loadTasksModuleConfig(activeProject.id);
-    loadMessagesModuleConfig(activeProject.id);
+    dispatch(loadSystemConfig(activeProject.id));
     loadTaskConfig(activeProject.id).then((config) => {
       if (!cancelled) setCanEditConfig(Boolean(config?.can_edit));
     });
     return () => {
       cancelled = true;
     };
-  }, [activeProject?.id]);
+  }, [activeProject?.id, dispatch]);
 
   const toggle = (label: string) => {
     setExpanded((prev) =>

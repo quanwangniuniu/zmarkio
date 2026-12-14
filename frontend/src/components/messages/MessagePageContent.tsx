@@ -12,8 +12,10 @@ import { useProjectMembers } from '@/hooks/useProjectMembers';
 import { useProjectStore } from '@/lib/projectStore';
 import { buildUrl } from '@/lib/buildUrl';
 import { getChat, resolveLegacyChatSlug } from '@/lib/api/chatApi';
-import { isMessagesSectionEnabled, loadMessagesPageConfig } from '@/lib/messages/messagesModuleConfig';
-import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
+import { isMessagesSectionEnabled } from '@/lib/messages/messagesModuleConfig';
+import { useDispatch, useSelector } from 'react-redux';
+import type { AppDispatch, RootState } from '@/store';
+import { loadSystemConfig, selectSystemConfig } from '@/store/modules/orgCustomization';
 import {
   buildMessagesPath,
   chatsForProjectKey,
@@ -49,12 +51,19 @@ export default function MessagePageContent() {
   const currentUser = useAuthStore(state => state.user);
   const currentUserId = currentUser?.id ? Number(currentUser.id) : 0;
   const activeProject = useProjectStore((s) => s.activeProject);
+  const dispatch = useDispatch<AppDispatch>();
   const projects = useProjectStore((s) => s.projects);
   const hasProjectStoreHydrated = useProjectStore((s) => s.hasHydrated);
   const selectedProjectId = useChatStore((state) => state.selectedProjectId);
   const setSelectedProjectId = useChatStore((state) => state.setSelectedProjectId);
-  useOptionConfigVersion();
-  const projectSelectorEnabled = isMessagesSectionEnabled('project_selector');
+  const systemConfig = useSelector((state: RootState) =>
+    selectSystemConfig(state, activeProject?.id)
+  );
+
+  const projectSelectorEnabled = isMessagesSectionEnabled(
+    systemConfig?.messages.options, 'project_selector'
+  );
+
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [isCreateChannelDialogOpen, setIsCreateChannelDialogOpen] = useState(false);
   const [isConversationDrawerOpen, setIsConversationDrawerOpen] = useState(false);
@@ -97,13 +106,16 @@ export default function MessagePageContent() {
     ) ?? null;
   }, [selectedProjectId, activeProject, activeProjectKey, projects]);
 
-  const messagesConfigProjectKey = selectedProject?.id ?? selectedProjectId;
+  const messagesConfigProjectId = selectedProject?.id;
 
+  const messagesConfig = useSelector((state: RootState) =>
+    selectSystemConfig(state, messagesConfigProjectId)
+  )?.messages;
   useEffect(() => {
-    if (messagesConfigProjectKey != null) {
-      loadMessagesPageConfig(messagesConfigProjectKey);
+    if (messagesConfigProjectId != null) {
+      dispatch(loadSystemConfig(messagesConfigProjectId));
     }
-  }, [messagesConfigProjectKey]);
+  }, [messagesConfigProjectId, dispatch]);
 
   // Chat store state
   const currentChatId = useChatStore(state => state.currentChatId);
@@ -676,6 +688,7 @@ export default function MessagePageContent() {
 
       <SlackMessagesLayout
         selectedProjectId={selectedProjectId}
+        messageOptions={messagesConfig?.options}
         chats={filteredChats}
         currentChatId={currentChatId}
         onSelectChat={handleSelectChat}
@@ -709,6 +722,7 @@ export default function MessagePageContent() {
             <div className="h-full">
               <SearchPanel
                 projectId={selectedProjectId}
+                messageOptions={messagesConfig?.options}
                 chats={chats}
                 onSelectResult={handleSelectSearchResult}
                 onClose={() => setIsSearchOpen(false)}

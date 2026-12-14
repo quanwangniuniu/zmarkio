@@ -7,7 +7,9 @@ import AgentSidePanel from '@/components/agent/AgentSidePanel';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/lib/authStore';
 import { useProjectStore } from '@/lib/projectStore';
-import { loadMessagesModuleConfig } from '@/lib/messages/messagesModuleConfig';
+import { useDispatch } from 'react-redux';
+import type { AppDispatch } from '@/store';
+import { loadSystemConfig } from '@/store/modules/orgCustomization';
 import { loadNavigationConfig } from '@/lib/navigation/navigationConfig';
 import { useStripProjectIdFromUrl } from '@/lib/useStripProjectIdFromUrl';
 import { usePermissionEditControl } from '@/hooks/usePermissionEditControl';
@@ -56,6 +58,7 @@ const Layout: React.FC<LayoutProps> = ({
   const router = useRouter();
   useStripProjectIdFromUrl();
   const activeProject = useProjectStore((s) => s.activeProject);
+  const dispatch = useDispatch<AppDispatch>();
   const contextProjectId =
     activeProject?.slug != null
       ? String(activeProject.slug)
@@ -66,9 +69,9 @@ const Layout: React.FC<LayoutProps> = ({
   useEffect(() => {
     if (activeProject?.id != null) {
       loadNavigationConfig(activeProject.id);
-      loadMessagesModuleConfig(activeProject.id);
+      dispatch(loadSystemConfig(activeProject.id));
     }
-  }, [activeProject?.id]);
+  }, [activeProject?.id, dispatch]);
 
   // Get user from auth store
   const { user: authUser, logout } = useAuthStore();

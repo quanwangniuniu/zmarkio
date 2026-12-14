@@ -5,9 +5,11 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Bot, X, Plus, History } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import MockChatPanel from './MockChatPanel';
-import { isMessagesPanelEnabled } from '@/lib/messages/messagesModuleConfig';
-import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
+import { useSelector } from 'react-redux';
+import type { RootState } from '@/store';
+import { selectSystemConfig } from '@/store/modules/orgCustomization';
 import { useProjectStore } from '@/lib/projectStore';
+import { isMessagesPanelEnabled } from '@/lib/messages/messagesModuleConfig';
 
 // --- Radial menu config (supports up to 5 actions) ---
 
@@ -58,13 +60,14 @@ const BTN_SIZE = 40;
 const BTN_OFFSET = FAB_CENTER - BTN_SIZE / 2; // 28px
 
 export default function ChatFAB() {
-  useOptionConfigVersion();
   const activeProject = useProjectStore((s) => s.activeProject);
+  const systemConfig = useSelector((state: RootState) =>
+    selectSystemConfig(state, activeProject?.id)
+  );
 
-  if (activeProject && !isMessagesPanelEnabled('chat_fab')) {
+  if (activeProject && !isMessagesPanelEnabled(systemConfig?.messages.options, 'chat_fab')) {
     return null;
   }
-
   return <ChatFABContent />;
 }
 

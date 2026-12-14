@@ -20,8 +20,8 @@ import {
 import { TEMP_MUTE_OPTIONS, formatMutedUntil, getTemporaryMuteUntil, isParticipantCurrentlyMuted } from '@/lib/chatMute';
 import toast from 'react-hot-toast';
 import type { MessagesNavView } from './NavRail';
+import type { OptionConfig } from '@/types/orgCustomization';
 import { messagesTabLabel, visibleMessagesTabs } from '@/lib/messages/messagesModuleConfig';
-import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
 import FilesSidebarView from './FilesSidebarView';
 import ActivitySidebarView from './ActivitySidebarView';
 import ProjectMembersSection from './ProjectMembersSection';
@@ -47,6 +47,7 @@ interface HomeSidebarProps {
   view: MessagesNavView;
   onChangeView: (view: MessagesNavView) => void;
   selectedProjectId: number | string | null;
+  messageOptions?: OptionConfig[];
   chats: Chat[];
   currentChatId: number | null;
   onSelectChat: (chatId: number) => void;
@@ -528,6 +529,7 @@ export default function HomeSidebar({
   view,
   onChangeView,
   selectedProjectId,
+  messageOptions,
   chats,
   currentChatId,
   onSelectChat,
@@ -545,8 +547,6 @@ export default function HomeSidebar({
 }: HomeSidebarProps) {
   const currentUserId = useAuthStore((s) => (s.user?.id ? Number(s.user.id) : null));
   const currentUsername = useAuthStore((s) => s.user?.username ?? null)
-
-  useOptionConfigVersion();
 
   // ---- custom sidebar sections ----
   const {
@@ -1141,9 +1141,9 @@ export default function HomeSidebar({
     { id: 'files', icon: <FolderOpen className="w-3.5 h-3.5" />, testid: 'messages-nav-files' },
   ];
 
-  const visibleTabItems = visibleMessagesTabs().flatMap((id) => {
+  const visibleTabItems = visibleMessagesTabs(messageOptions).flatMap((id) => {
     const tab = tabItems.find((item) => item.id === id);
-    return tab?[tab]: [];
+    return tab ? [tab] : [];
   });
 
   return (
@@ -1173,7 +1173,7 @@ export default function HomeSidebar({
               data-testid={tab.testid}
             >
               {tab.icon}
-              {messagesTabLabel(tab.id)}
+              {messagesTabLabel(messageOptions, tab.id)}
             </button>
           );
         })}

@@ -38,6 +38,10 @@ jest.mock('@/lib/projectStore', () => ({
     selector({ activeProject: { id: 1 } }),
 }));
 
+jest.mock('react-redux', () => ({
+  useSelector: jest.fn(),
+}));
+
 jest.mock('@/lib/chatStore', () => ({
   useChatStore: (selector: any) =>
     selector(mockChatState),
