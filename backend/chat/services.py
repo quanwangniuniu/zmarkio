@@ -2474,7 +2474,15 @@ class ReactionService:
 
             # Snapshot the reactions under the same lock so they match the version
             rows = MessageReaction.objects.filter(message=message).select_related('user').order_by('created_at', 'id')
-            reactions = aggregate_reactions(rows)
+            reactions = aggregate_reactions(rows, current_user_id=user.id)
+            # The broadcast goes to everyone; each client works out reacted_by_me from users
+            broadcast_reactions = []
+            for group in aggregate_reactions(rows):
+                new_group = {}
+                for k, v in group.items():
+                    if k != 'reacted_by_me':
+                        new_group[k] = v
+                broadcast_reactions.append(new_group)
 
             # Broadcast only after the change is committed
             tenant_schema = current_tenant_schema()
@@ -2483,7 +2491,7 @@ class ReactionService:
                 user.id,
                 emoji,
                 action_taken,
-                reactions=reactions,
+                reactions=broadcast_reactions,
                 reactions_version=reactions_version,
                 tenant_schema=tenant_schema,
             ))

@@ -203,3 +203,32 @@ def test_deleting_a_user_bumps_version_of_their_reactions(setup):
 
     assert not MessageReaction.objects.filter(message=message, user_id=bob_id).exists() 
     assert message.reactions_version == 3
+
+
+def test_react_api_marks_reacted_by_me_for_the_actor(setup):
+    alice, _bob, message = setup
+    client = APIClient()
+    client.force_authenticate(user=alice)
+    url = reverse('message-react', kwargs={'pk': message.id})
+
+    with patch('chat.tasks.notify_reaction_update.delay'):
+        response = client.post(url, {'emoji': '👍'}, format='json')
+
+    assert response.status_code == 200
+    assert response.data['message']['reactions'][0]['reacted_by_me'] is True
+
+
+def test_reaction_broadcast_omits_reacted_by_me(setup, django_capture_on_commit_callbacks):
+    alice, _bob, message = setup
+    client = APIClient()
+    client.force_authenticate(user=alice)
+    url = reverse('message-react', kwargs={'pk': message.id})
+
+    with patch('chat.tasks.notify_reaction_update.delay') as notify:
+        with django_capture_on_commit_callbacks(execute=True):
+            client.post(url, {'emoji': '👍'}, format='json')
+
+    notify.assert_called_once()
+    broadcast = notify.call_args.kwargs['reactions']
+    assert broadcast[0]['count'] == 1
+    assert 'reacted_by_me' not in broadcast[0]
