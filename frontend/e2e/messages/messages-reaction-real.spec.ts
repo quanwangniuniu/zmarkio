@@ -77,8 +77,19 @@ async function openChatAs(browser: Browser, user: Credential, chatSlug: string, 
   }, { token: user.token, organizationToken: user.organization_token ?? null, userId: user.user_id });
 
   const page = await context.newPage();
+  // The server joins the socket to its groups before accepting it, then sends
+  // presence_snapshot; once that arrives, this window will get the broadcast
+  // The app may reopen its socket while loading, so listen on every chat socket
+  let socketReady = false;
+  page.on('websocket', (ws) => {
+    if (!ws.url().includes('/ws/chat/')) return;
+    ws.on('framereceived', (frame) => {
+      if (String(frame.payload).includes('presence_snapshot')) socketReady = true;
+    });
+  });
   await page.goto(`/messages/${chatSlug}`);
   await expect(page.locator(`#message-${messageId}`)).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => socketReady, { timeout: 30_000 }).toBe(true);
   return page;
 }
 
@@ -94,6 +105,7 @@ test.describe('Reactions between two real users', () => {
   let messageId: number;
   let alice: Credential;
   let bob: Credential;
+  let pages: Page[] = [];
 
   test.beforeEach(async ({ request }) => {
     fixture = readFixture();
@@ -116,6 +128,9 @@ test.describe('Reactions between two real users', () => {
   });
 
   test.afterEach(async ({ request }) => {
+    // Close both windows (and their sockets) so nothing carries over to a retry
+    await Promise.all(pages.map((page) => page.context().close()));
+    pages = [];
     // Best-effort cleanup; a leftover message does not affect the next run.
     await request.delete(`/api/chat/messages/${messageId}/`, { headers: apiHeaders(alice) }).catch(() => undefined);
   });
@@ -123,6 +138,7 @@ test.describe('Reactions between two real users', () => {
   test('a reaction from one user shows up in the other window without a refresh', async ({ browser, request }) => {
     const alicePage = await openChatAs(browser, alice, fixture.chat_slug, messageId);
     const bobPage = await openChatAs(browser, bob, fixture.chat_slug, messageId);
+    pages.push(alicePage, bobPage);
     await expect(thumbsUpPill(bobPage, messageId)).toContainText('1');
 
     // Bob adds his 👍 → alice sees 2 through the WebSocket
@@ -136,8 +152,10 @@ test.describe('Reactions between two real users', () => {
     await expect(thumbsUpPill(bobPage, messageId)).toContainText('1');
 
     const saved = await request.get(`/api/chat/messages/${messageId}/`, { headers: apiHeaders(alice) });
+    expect(saved.ok()).toBeTruthy();
     const body = await saved.json();
     const thumbsUp = (body.reactions as ReactionGroup[]).find((group) => group.emoji === '👍');
+    expect(thumbsUp?.count).toBe(1);
     expect(thumbsUp?.users.map((user) => user.id)).toEqual([alice.user_id]);
   });
 });
