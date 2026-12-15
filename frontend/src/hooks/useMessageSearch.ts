@@ -27,7 +27,7 @@ const DEFAULT_FILTERS: SearchFilters = {
 const DEBOUNCE_MS = 300;
 const PAGE_SIZE = 20;
 
-export function useMessageSearch() {
+export function useMessageSearch(projectScope?: number | string | null) {
   const [query, setQueryRaw] = useState('');
   const [filters, setFilters] = useState<SearchFilters>(DEFAULT_FILTERS);
   const [results, setResults] = useState<MessageSearchResult[]>([]);
@@ -41,24 +41,28 @@ export function useMessageSearch() {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const doSearch = useCallback(async (q: string, f: SearchFilters, cursor: string | null, fallbackOffset: number) => {
+    // Cancel in-flight request
+    abortRef.current?.abort();
+
     const hasFilters = !!(f.fromUser || f.inChat || f.has || f.dateAfter || f.dateBefore || f.threadsOnly || f.mentionsMe);
 
-    if (q.trim().length < 2 && !hasFilters) {
+    if (projectScope == null || (q.trim().length < 2 && !hasFilters)) {
       setResults([]);
       setTotal(0);
       setNextCursor(null);
       setLoadedCount(0);
       setIsLoading(false);
+      setError(null);
       return;
     }
 
-    // Cancel in-flight request
-    abortRef.current?.abort();
-    abortRef.current = new AbortController();
+    const controller = new AbortController();
+    abortRef.current = controller;
 
     const params: SearchMessagesParams = {
       q: q.trim(),
       limit: PAGE_SIZE,
+      project_id: projectScope,
     };
     if (cursor) params.cursor = cursor;
     else if (fallbackOffset > 0) params.offset = fallbackOffset;
@@ -74,7 +78,10 @@ export function useMessageSearch() {
     setError(null);
 
     try {
-      const data = await searchMessages(params);
+      const data = await searchMessages(params, controller.signal);
+
+      if (controller.signal.aborted) return;
+
       if (!cursor && fallbackOffset === 0) {
         setResults(data.results);
       } else {
@@ -84,23 +91,42 @@ export function useMessageSearch() {
       setNextCursor(data.next_cursor ?? null);
       setLoadedCount(fallbackOffset + data.results.length);
     } catch (err: any) {
-      if (err?.name === 'CanceledError' || err?.name === 'AbortError') return;
+      if (controller.signal.aborted || err?.name === 'CanceledError' || err?.name === 'AbortError') return;
       setError('Search failed. Please try again.');
     } finally {
-      setIsLoading(false);
+      if (!controller.signal.aborted) {
+        setIsLoading(false);
+      }
     }
-  }, []);
+  }, [projectScope]);
 
-  // Debounced search on query/filter change
+  // Clear previous results when switching projects
+  useEffect(() => {
+    abortRef.current?.abort();
+
+    setResults([]);
+    setTotal(0);
+    setNextCursor(null);
+    setLoadedCount(0);
+    setError(null);
+    setIsLoading(false);
+  }, [projectScope]);
+
+  // Debounced search on query/filter/project scope change
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
+    abortRef.current?.abort();
+
     debounceRef.current = setTimeout(() => {
+      debounceRef.current = null;
       setNextCursor(null);
       setLoadedCount(0);
       doSearch(query, filters, null, 0);
     }, DEBOUNCE_MS);
+
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
+      abortRef.current?.abort();
     };
   }, [query, filters, doSearch]);
 
@@ -109,11 +135,14 @@ export function useMessageSearch() {
   }, []);
 
   const loadMore = useCallback(() => {
-    if (isLoading || results.length >= total) return;
+    if (debounceRef.current !== null || isLoading || results.length >= total) return;
     doSearch(query, filters, nextCursor, nextCursor ? results.length : loadedCount);
   }, [isLoading, results.length, total, query, filters, nextCursor, loadedCount, doSearch]);
 
   const reset = useCallback(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = null;
+    abortRef.current?.abort();
     setQueryRaw('');
     setFilters(DEFAULT_FILTERS);
     setResults([]);
@@ -121,6 +150,7 @@ export function useMessageSearch() {
     setNextCursor(null);
     setLoadedCount(0);
     setError(null);
+    setIsLoading(false);
   }, []);
 
   return {

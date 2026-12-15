@@ -1,9 +1,10 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import HomeSidebar from '@/components/messages/LeftSidebar/HomeSidebar';
 import type { Chat, ChatParticipant } from '@/types/chat';
 import type { ProjectMemberData } from '@/lib/api/projectApi';
+import type { OptionConfig } from '@/types/orgCustomization';
 
 // ── Mocks ──────────────────────────────────────────────────
 
@@ -97,6 +98,30 @@ const defaultProps = {
   isLoadingMembers: false,
   onStartDM: jest.fn(),
 };
+
+const option = (
+  field: string,
+  value: string,
+  overrides: Partial<OptionConfig> = {}
+): OptionConfig => ({
+  field,
+  value,
+  default_label: value,
+  label: null,
+  color: null,
+  enabled: true,
+  order: 0,
+  is_default: false,
+  editable: [],
+  ...overrides,
+});
+
+const defaultMessageOptions = [
+  option('nav_rail', 'home', { default_label: 'Home', order: 0 }),
+  option('nav_rail', 'dms', { default_label: 'DMs', order: 1 }),
+  option('nav_rail', 'activity', { default_label: 'Activity', order: 2 }),
+  option('nav_rail', 'files', { default_label: 'Files', order: 3 }),
+];
 
 // ── Tests ──────────────────────────────────────────────────
 
@@ -226,5 +251,114 @@ describe('HomeSidebar — Project members integration', () => {
     expect(screen.getByText('Project members')).toBeInTheDocument();
     const skeletons = container.querySelectorAll('.skeleton-fade');
     expect(skeletons.length).toBeGreaterThan(0);
+  });
+});
+
+describe('HomeSidebar — Navigation customisation', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('renders all navigation tabs when enabled in the configuration', async () => {
+    await act(async () => {
+      render(
+        <HomeSidebar
+          {...defaultProps}
+          messageOptions={defaultMessageOptions}
+        />
+      );
+    });
+
+    const nav = screen.getByTestId('messages-nav-rail');
+    const buttons = within(nav).getAllByRole('button');
+
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      'Home', 'DMs', 'Activity', 'Files',
+    ]);
+  });
+
+  it('hides, renames and reorders navigation tabs', async () => {
+    const options = [
+      option('nav_rail', 'home', { default_label: 'Home', order: 1 }),
+      option('nav_rail', 'dms', { label: 'Direct Messages', order: 2 }),
+      option('nav_rail', 'activity', { enabled: false, order: 3 }),
+      option('nav_rail', 'files', { default_label: 'Files', order: 0 }),
+    ];
+
+    await act(async () => {
+      render(
+        <HomeSidebar
+          {...defaultProps}
+          messageOptions={options}
+        />
+      );
+    });
+
+    const nav = screen.getByTestId('messages-nav-rail');
+    const buttons = within(nav).getAllByRole('button');
+
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      'Files', 'Home', 'Direct Messages',
+    ]);
+    expect(within(nav).queryByTestId('messages-nav-activity')).not.toBeInTheDocument();
+  });
+
+  it('uses the original navigation identifier when a renamed tab is clicked', async () => {
+    const options = defaultMessageOptions.map((item) =>
+      item.value === 'dms'
+        ? { ...item, label: 'Direct Messages' }
+        : item
+    );
+
+    const onChangeView = jest.fn();
+
+    await act(async () => {
+      render(
+        <HomeSidebar
+          {...defaultProps}
+          messageOptions={options}
+          onChangeView={onChangeView}
+        />
+      );
+    });
+
+    const nav = screen.getByTestId('messages-nav-rail');
+
+    fireEvent.click(
+      within(nav).getByRole('button', { name: 'Direct Messages' })
+    );
+
+    expect(onChangeView).toHaveBeenCalledWith('dms');
+  });
+
+  it('updates navigation when the configuration changes after rendering', async () => {
+    const { rerender } = render(
+      <HomeSidebar
+        {...defaultProps}
+        messageOptions={defaultMessageOptions}
+      />
+    );
+
+    const nav = screen.getByTestId('messages-nav-rail');
+
+    expect(within(nav).getByTestId('messages-nav-activity')).toBeInTheDocument();
+
+    const options = defaultMessageOptions.map((item) =>
+      item.value === 'activity'
+        ? { ...item, enabled: false }
+        : item
+    );
+
+    await act(async () => {
+      rerender(
+        <HomeSidebar
+          {...defaultProps}
+          messageOptions={options}
+        />
+      );
+    });
+
+    expect(within(nav).queryByTestId('messages-nav-activity')).not.toBeInTheDocument();
+    expect(within(nav).getByTestId('messages-nav-home')).toBeInTheDocument();
   });
 });

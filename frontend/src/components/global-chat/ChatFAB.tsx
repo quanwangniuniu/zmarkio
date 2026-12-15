@@ -1,10 +1,15 @@
 'use client';
 
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Bot, X, Plus, History } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import MockChatPanel from './MockChatPanel';
+import { useSelector } from 'react-redux';
+import type { RootState } from '@/store';
+import { selectSystemConfig } from '@/store/modules/orgCustomization';
+import { useProjectStore } from '@/lib/projectStore';
+import { isMessagesPanelEnabled } from '@/lib/messages/messagesModuleConfig';
 
 // --- Radial menu config (supports up to 5 actions) ---
 
@@ -55,10 +60,30 @@ const BTN_SIZE = 40;
 const BTN_OFFSET = FAB_CENTER - BTN_SIZE / 2; // 28px
 
 export default function ChatFAB() {
+  const activeProject = useProjectStore((s) => s.activeProject);
+  const systemConfig = useSelector((state: RootState) =>
+    selectSystemConfig(state, activeProject?.id)
+  );
+
+  if (activeProject && !isMessagesPanelEnabled(systemConfig?.messages.options, 'chat_fab')) {
+    return null;
+  }
+  return <ChatFABContent />;
+}
+
+function ChatFABContent() {
   const [isOpen, setIsOpen] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
   const [activeSession, setActiveSession] = useState<string | null>(null);
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (leaveTimer.current) {
+        clearTimeout(leaveTimer.current);
+      }
+    };
+  }, []);
 
   const keepOpen = useCallback(() => {
     if (leaveTimer.current) { clearTimeout(leaveTimer.current); leaveTimer.current = null; }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { CheckSquare, GitBranch, Headset, LayoutList, ListFilter, Megaphone, PanelLeft, type LucideIcon } from 'lucide-react';
+import { CheckSquare, GitBranch, Headset, LayoutList, ListFilter, Megaphone, PanelLeft, type LucideIcon, MessageSquare } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useDispatch, useSelector } from 'react-redux';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
@@ -31,7 +31,7 @@ const sectionTitle = 'text-lg font-semibold text-gray-900 dark:text-gray-100';
 
 type ConfigListKey = 'task_types' | 'task_statuses' | 'task_priorities';
 
-type ModuleKey = 'csm' | 'decisions' | 'campaigns' | 'navigation' | 'tasks';
+type ModuleKey = 'csm' | 'decisions' | 'campaigns' | 'navigation' | 'tasks' | 'messages';
 
 const MODULE_SECTIONS: Record<ModuleKey, { title: string; fields: Record<string, string> }> = {
   csm: { title: 'CSM', fields: { ticket_priority: 'Ticket Priorities' } },
@@ -64,6 +64,10 @@ const MODULE_SECTIONS: Record<ModuleKey, { title: string; fields: Record<string,
     title: 'Tasks Page',
     fields: { tab: 'Tabs', filter: 'Filters', filter_status: 'Status Filter' },
   },
+  messages: {
+    title: 'Messages Page',
+    fields: { nav_rail: 'Navigation Tabs', filter: 'Search Filters', panel: 'Chat Panels', section: 'Project Selection' },
+  },
 };
 
 const MODULE_KEYS = Object.keys(MODULE_SECTIONS) as ModuleKey[];
@@ -77,6 +81,7 @@ const PAGE_ICONS: Record<ConfigPage, LucideIcon> = {
   campaigns: Megaphone,
   navigation: PanelLeft,
   tasks: ListFilter,
+  messages: MessageSquare,
 };
 
 const CONFIG_PAGES: { key: ConfigPage; title: string; icon: LucideIcon; items: { id: string; title: string }[] }[] = [
@@ -243,7 +248,7 @@ export default function SystemConfigPage() {
   const [config, setConfig] = useState<TaskConfig | null>(null);
   const [optionRows, setOptionRows] = useState<OptionRow[]>([]);
   const [optionType, setOptionType] = useState('');
-  const [moduleOptions, setModuleOptions] = useState<Record<ModuleKey, OptionConfig[]>>({ csm: [], decisions: [], campaigns: [], navigation: [], tasks: [] });
+  const [moduleOptions, setModuleOptions] = useState<Record<ModuleKey, OptionConfig[]>>({ csm: [], decisions: [], campaigns: [], navigation: [], tasks: [], messages: [] });
   const [activePage, setActivePage] = useState<ConfigPage | 'all'>('all');
   const [scrollTarget, setScrollTarget] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState('task-types');
@@ -281,7 +286,7 @@ export default function SystemConfigPage() {
   const loadConfig = (next: SystemConfig) => {
     setConfig({ ...next.task, can_edit: next.can_edit });
     setOptionRows(buildOptionRows(next.task.task_field_options));
-    setModuleOptions({ csm: next.csm.options, decisions: next.decisions.options, campaigns: next.campaigns.options, navigation: next.navigation.options, tasks: next.tasks.options });
+    setModuleOptions({ csm: next.csm.options, decisions: next.decisions.options, campaigns: next.campaigns.options, navigation: next.navigation.options, tasks: next.tasks.options, messages: next.messages.options });
   };
 
   const dispatch = useDispatch<AppDispatch>();
@@ -350,6 +355,7 @@ export default function SystemConfigPage() {
           campaigns: { options: moduleOptions.campaigns },
           navigation: { options: moduleOptions.navigation },
           tasks: { options: moduleOptions.tasks },
+          messages: { options: moduleOptions.messages },
         },
       })).unwrap();
       storeTaskConfig(projectId, { ...saved.task, can_edit: saved.can_edit });

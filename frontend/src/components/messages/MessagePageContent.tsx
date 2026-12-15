@@ -10,9 +10,12 @@ import { useChatData } from '@/hooks/useChatData';
 import { useProjectMemberRoles } from '@/hooks/useProjectMemberRoles';
 import { useProjectMembers } from '@/hooks/useProjectMembers';
 import { useProjectStore } from '@/lib/projectStore';
-import { activateProjectForNavigation } from '@/lib/notificationRoutes';
 import { buildUrl } from '@/lib/buildUrl';
 import { getChat, resolveLegacyChatSlug } from '@/lib/api/chatApi';
+import { isMessagesSectionEnabled } from '@/lib/messages/messagesModuleConfig';
+import { useDispatch, useSelector } from 'react-redux';
+import type { AppDispatch, RootState } from '@/store';
+import { loadSystemConfig, selectSystemConfig } from '@/store/modules/orgCustomization';
 import {
   buildMessagesPath,
   chatsForProjectKey,
@@ -29,6 +32,8 @@ import SearchPanel from '@/components/chat/search/SearchPanel';
 import SavedItemsPanel from '@/components/chat/SavedItemsPanel';
 import ChatCommandPalette from '@/components/chat/ChatCommandPalette';
 import BrowseChannelsDialog from '@/components/chat/BrowseChannelsDialog';
+import ProjectSelector from './ProjectSelector';
+import type { ProjectData } from '@/lib/api/projectApi';
 import type { MessageSearchResult } from '@/types/chat';
 import type { SearchFilters } from '@/hooks/useMessageSearch';
 
@@ -46,8 +51,19 @@ export default function MessagePageContent() {
   const currentUser = useAuthStore(state => state.user);
   const currentUserId = currentUser?.id ? Number(currentUser.id) : 0;
   const activeProject = useProjectStore((s) => s.activeProject);
+  const dispatch = useDispatch<AppDispatch>();
+  const projects = useProjectStore((s) => s.projects);
   const hasProjectStoreHydrated = useProjectStore((s) => s.hasHydrated);
-  const [selectedProjectId, setSelectedProjectId] = useState<number | string | null>(null);
+  const selectedProjectId = useChatStore((state) => state.selectedProjectId);
+  const setSelectedProjectId = useChatStore((state) => state.setSelectedProjectId);
+  const systemConfig = useSelector((state: RootState) =>
+    selectSystemConfig(state, activeProject?.id)
+  );
+
+  const projectSelectorEnabled = isMessagesSectionEnabled(
+    systemConfig?.messages.options, 'project_selector'
+  );
+
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [isCreateChannelDialogOpen, setIsCreateChannelDialogOpen] = useState(false);
   const [isConversationDrawerOpen, setIsConversationDrawerOpen] = useState(false);
@@ -65,14 +81,50 @@ export default function MessagePageContent() {
     [activeProject?.slug, activeProject?.id],
   );
 
+  const previousActiveProjectKey = useRef(activeProjectKey);
+
+  const selectedProject = useMemo(() => {
+    if (selectedProjectId == null) return null;
+
+    if (
+      activeProject &&
+      projectKeysMatch(
+        selectedProjectId,
+        activeProjectKey,
+        activeProject,
+      )
+    ) {
+      return activeProject;
+    }
+
+    return projects.find((project) =>
+      projectKeysMatch(
+        selectedProjectId,
+        preferredProjectKey(project),
+        project,
+      )
+    ) ?? null;
+  }, [selectedProjectId, activeProject, activeProjectKey, projects]);
+
+  const messagesConfigProjectId = selectedProject?.id;
+
+  const messagesConfig = useSelector((state: RootState) =>
+    selectSystemConfig(state, messagesConfigProjectId)
+  )?.messages;
+  useEffect(() => {
+    if (messagesConfigProjectId != null) {
+      dispatch(loadSystemConfig(messagesConfigProjectId));
+    }
+  }, [messagesConfigProjectId, dispatch]);
+
   // Chat store state
   const currentChatId = useChatStore(state => state.currentChatId);
   const setCurrentChat = useChatStore(state => state.setCurrentChat);
   const chatsByProject = useChatStore(state => state.chatsByProject);
   // Get chats for the selected project only (independent from widget)
   const chats = useMemo(
-    () => chatsForProjectKey(chatsByProject, selectedProjectId, activeProject),
-    [chatsByProject, selectedProjectId, activeProject],
+    () => chatsForProjectKey(chatsByProject, selectedProjectId, selectedProject),
+    [chatsByProject, selectedProjectId, selectedProject],
   );
 
   const { roleByUserId } = useProjectMemberRoles(selectedProjectId);
@@ -90,6 +142,7 @@ export default function MessagePageContent() {
   const lastChatActivity = useChatStore(state => state.lastChatActivity);
   const hasFetchedRef = useRef<string | null>(null);
   const legacyMigrateRef = useRef<number | null>(null);
+  const switchingFromChatSlugRef = useRef<string | null>(null);
 
   const resolveChatSlug = useCallback(
     (chatId: number): string | undefined => {
@@ -149,27 +202,65 @@ export default function MessagePageContent() {
   }, [isAuthenticated, selectedProjectId, lastChatActivity, fetchChats]);
 
   useEffect(() => {
-    if (
-      activeProjectKey != null &&
-      !projectKeysMatch(activeProjectKey, selectedProjectId, activeProject)
-    ) {
+    const globalProjectChanged = !projectKeysMatch(
+      previousActiveProjectKey.current,
+      activeProjectKey,
+      activeProject,
+    );
+
+    previousActiveProjectKey.current = activeProjectKey;
+
+    if (selectedProjectId == null || globalProjectChanged) {
       setSelectedProjectId(activeProjectKey);
     }
-  }, [activeProjectKey, activeProject, selectedProjectId]);
+  }, [activeProjectKey, activeProject, selectedProjectId, setSelectedProjectId]);
 
   const syncSelectedProject = useCallback(
     (raw: number | string | null | undefined) => {
-      const next = normalizeProjectKey(raw, activeProject);
-      if (next != null && !projectKeysMatch(next, selectedProjectId, activeProject)) {
+      if (raw == null) return selectedProjectId;
+
+      const targetProject =
+        projects.find((project) =>
+          projectKeysMatch(raw, preferredProjectKey(project), project)
+        ) ??
+        (
+          activeProject &&
+          projectKeysMatch(raw, activeProjectKey, activeProject)
+            ? activeProject
+            : null
+        );
+
+      const next = normalizeProjectKey(raw, targetProject);
+
+      if (
+        next != null &&
+        !projectKeysMatch(next, selectedProjectId, targetProject)
+      ) {
         setSelectedProjectId(next);
       }
+
       return next;
     },
-    [activeProject, selectedProjectId],
+    [
+      projects,
+      activeProject,
+      activeProjectKey,
+      selectedProjectId,
+      setSelectedProjectId,
+    ],
   );
 
   // Open chat from /messages/<chatSlug> path.
   useEffect(() => {
+    if (
+      switchingFromChatSlugRef.current &&
+      switchingFromChatSlugRef.current === chatSlugFromPath
+    ) {
+      return;
+    }
+
+    switchingFromChatSlugRef.current = null;
+
     if (!chatSlugFromPath) return;
 
     const fromStore = Object.values(chatsByProject)
@@ -186,13 +277,11 @@ export default function MessagePageContent() {
 
     let cancelled = false;
     void getChat(chatSlugFromPath)
-      .then(async (chat) => {
+      .then((chat) => {
         if (cancelled) return;
+
         useChatStore.getState().addChat(chat);
-        const projectKey = syncSelectedProject(chat.project_id ?? chat.project);
-        if (projectKey) {
-          await activateProjectForNavigation(projectKey);
-        }
+        syncSelectedProject(chat.project_id ?? chat.project);
         setCurrentChat(chat.id);
       })
       .catch(() => {
@@ -274,6 +363,38 @@ export default function MessagePageContent() {
   const projectSelectionLoading =
     selectedProjectId === null && (!hasProjectStoreHydrated || hasProjectCandidate);
   
+  const handleSelectProject = (project: ProjectData) => {
+    const nextProjectKey = preferredProjectKey(project);
+
+    if (
+      nextProjectKey == null ||
+      projectKeysMatch(nextProjectKey, selectedProjectId, project)
+    ) {
+      return;
+    }
+
+    switchingFromChatSlugRef.current = chatSlugFromPath;
+
+    setSelectedProjectId(nextProjectKey);
+    setCurrentChat(null);
+
+    setSearchQuery('');
+    setIsSearchOpen(false);
+    setIsSavedOpen(false);
+    setIsBrowseOpen(false);
+    setIsCreateDialogOpen(false);
+    setIsCreateChannelDialogOpen(false);
+    setIsCommandPaletteOpen(false);
+    setIsConversationDrawerOpen(false);
+    setSearchInitialFilters(undefined);
+    setDetailsSignal(null);
+
+    navigateMessages({
+      chatSlug: null,
+      messageId: null,
+      replace: true,
+    });
+  };
   const handleSelectChat = (chatId: number) => {
     setIsSearchOpen(false);
     setIsSavedOpen(false);
@@ -350,7 +471,7 @@ export default function MessagePageContent() {
     try {
       const newChat = await createNewChat({
         type: 'private',
-        project_id: activeProject?.id ?? selectedProjectId,
+        project_id: selectedProject?.id ?? selectedProjectId,
         participant_ids: [targetUserId],
       });
       setCurrentChat(newChat.id);
@@ -362,7 +483,7 @@ export default function MessagePageContent() {
     } catch {
       // createNewChat already shows a toast on error
     }
-  }, [activeProject?.id, selectedProjectId, chats, createNewChat, setCurrentChat, navigateMessages]);
+  }, [selectedProject?.id, selectedProjectId, chats, createNewChat, setCurrentChat, navigateMessages]);
 
   // When the user clicks a search result: navigate to that chat + message
   const handleSelectSearchResult = useCallback(
@@ -409,7 +530,7 @@ export default function MessagePageContent() {
     ) => {
       setIsSavedOpen(false);
 
-      let targetProjectId = savedProjectId || null;
+      const targetProjectId = savedProjectId || null;
 
       let targetChat = targetProjectId
         ? chatsByProject[targetProjectId]?.find((chat) => Number(chat.id) === Number(chatId))
@@ -432,11 +553,7 @@ export default function MessagePageContent() {
       }
 
       const rawProjectId = targetChat?.project_id ?? targetChat?.project ?? targetProjectId ?? selectedProjectId;
-      const projectKey = syncSelectedProject(rawProjectId);
-      if (projectKey) {
-        targetProjectId = projectKey;
-        await activateProjectForNavigation(projectKey);
-      }
+      syncSelectedProject(rawProjectId);
 
       let chatSlug = targetChat?.slug;
       if (!chatSlug) {
@@ -456,7 +573,7 @@ export default function MessagePageContent() {
         replace: false,
       });
     },
-    [chatsByProject, navigateMessages, syncSelectedProject, setCurrentChat],
+    [chatsByProject, selectedProjectId, navigateMessages, syncSelectedProject, setCurrentChat],
   );
 
   // Sidebar chat-list filter input (mobile drawer only).
@@ -485,8 +602,19 @@ export default function MessagePageContent() {
         <div className="flex min-w-0 flex-1 items-center gap-2 md:flex-none">
           <MessageSquare className="h-5 w-5 shrink-0 text-[#3CCED7]" />
           <h1 className="shrink-0 text-lg font-semibold text-gray-900">Messages</h1>
-          {activeProject?.name && (
-            <span className="min-w-0 truncate text-sm text-gray-400 sm:ml-2">· {activeProject.name}</span>
+          {projectSelectorEnabled ? (
+            selectedProjectId != null && (
+              <ProjectSelector
+                selectedProjectId={selectedProjectId}
+                onSelectProject={handleSelectProject}
+              />
+            )
+          ) : (
+            selectedProject?.name && (
+              <span className="min-w-0 truncate text-sm text-gray-400 sm:ml-2">
+                · {selectedProject.name}
+              </span>
+            )
           )}
         </div>
         <button
@@ -560,6 +688,7 @@ export default function MessagePageContent() {
 
       <SlackMessagesLayout
         selectedProjectId={selectedProjectId}
+        messageOptions={messagesConfig?.options}
         chats={filteredChats}
         currentChatId={currentChatId}
         onSelectChat={handleSelectChat}
@@ -593,6 +722,7 @@ export default function MessagePageContent() {
             <div className="h-full">
               <SearchPanel
                 projectId={selectedProjectId}
+                messageOptions={messagesConfig?.options}
                 chats={chats}
                 onSelectResult={handleSelectSearchResult}
                 onClose={() => setIsSearchOpen(false)}
@@ -654,13 +784,13 @@ export default function MessagePageContent() {
           <CreateChatDialog
             isOpen={isCreateDialogOpen}
             onClose={() => setIsCreateDialogOpen(false)}
-            projectId={String(selectedProjectId)}
+            projectId={String(selectedProject?.id ?? selectedProjectId)}
             onChatCreated={handleChatCreated}
           />
           <CreateChatDialog
             isOpen={isCreateChannelDialogOpen}
             onClose={() => setIsCreateChannelDialogOpen(false)}
-            projectId={String(selectedProjectId)}
+            projectId={String(selectedProject?.id ?? selectedProjectId)}
             onChatCreated={handleChannelCreated}
             variant="channel"
           />

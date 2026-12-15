@@ -5,6 +5,7 @@ import {
   configureNavItems,
   loadNavigationConfig,
   storeNavigationConfig,
+  isMessagesNavEnabled,
 } from '@/lib/navigation/navigationConfig';
 import type { OptionConfig, OptionModuleConfig } from '@/types/orgCustomization';
 
@@ -58,5 +59,23 @@ describe('navigation config', () => {
   it('leaves the default sidebar untouched when nothing is configured', () => {
     expect(configureNavItems(manageItems, NAV_MANAGE)).toEqual(manageItems);
     expect(configureNavItems(contentItems)).toBe(contentItems);
+  });
+
+  it('enables Messages by default', () => {
+    expect(isMessagesNavEnabled()).toBe(true);
+  });
+
+  it('reflects changes to Messages navigation visibility', () => {
+    storeNavigationConfig(1, moduleConfig([
+      option('collaborate', 'messages', { enabled: false }),
+    ]));
+
+    expect(isMessagesNavEnabled()).toBe(false);
+
+    storeNavigationConfig(1, moduleConfig([
+      option('collaborate', 'messages', { enabled: true }),
+    ]));
+
+    expect(isMessagesNavEnabled()).toBe(true);
   });
 });

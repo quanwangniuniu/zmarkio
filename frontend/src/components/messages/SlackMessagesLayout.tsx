@@ -1,14 +1,17 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import type { Chat } from '@/types/chat';
 import type { ProjectMemberData } from '@/lib/api/projectApi';
 import type { MessagesNavView } from '@/components/messages/LeftSidebar/NavRail';
 import HomeSidebar from '@/components/messages/LeftSidebar/HomeSidebar';
+import type { OptionConfig } from '@/types/orgCustomization';
+import { defaultMessagesTab, visibleMessagesTabs } from '@/lib/messages/messagesModuleConfig';
 
 interface SlackMessagesLayoutProps {
   selectedProjectId: number | string | null;
+  messageOptions?: OptionConfig[];
 
   chats: Chat[];
   currentChatId: number | null;
@@ -35,6 +38,7 @@ interface SlackMessagesLayoutProps {
 
 export default function SlackMessagesLayout({
   selectedProjectId,
+  messageOptions,
   chats,
   currentChatId,
   onSelectChat,
@@ -54,13 +58,24 @@ export default function SlackMessagesLayout({
   onSearchInChat,
   onOpenChannelDetails,
 }: SlackMessagesLayoutProps) {
-  const [navView, setNavView] = useState<MessagesNavView>('home');
+  const defaultTab = defaultMessagesTab(messageOptions);
+
+  const [navView, setNavView] = useState<MessagesNavView>(defaultTab);
+
+  const activeView = visibleMessagesTabs(messageOptions).includes(navView)
+    ? navView
+    : defaultTab;
+
+  useEffect(() => {
+    setNavView(activeView);
+  }, [activeView]);
 
   const sidebarContent = (
     <HomeSidebar
-      view={navView}
+      view={activeView}
       onChangeView={setNavView}
       selectedProjectId={selectedProjectId}
+      messageOptions={messageOptions}
       chats={chats}
       currentChatId={currentChatId}
       onSelectChat={(chatId) => {
