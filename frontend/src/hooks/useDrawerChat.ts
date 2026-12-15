@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import { useChatStore, getChatSlugById, reorderMessagesBySequence } from '@/lib/chatStore';
 import { useAuthStore } from '@/lib/authStore';
-import { getChat, getMessages, sendMessage, markChatAsRead, resolveLegacyChatSlug } from '@/lib/api/chatApi';
+import { getChat, getMessages, sendMessage, markChatAsRead } from '@/lib/api/chatApi';
 import type { Chat, Message, SendMessageRequest } from '@/types/chat';
 import type { TiptapJSONContent } from '@/types/comment';
 import toast from 'react-hot-toast';
@@ -132,8 +132,7 @@ export function useDrawerChat({
     try {
       setIsLoading(true);
       setError(null);
-      const chatSlug = getChatSlugById(chatId) ?? await resolveLegacyChatSlug(chatId);
-      const chatData = await getChat(chatSlug);
+      const chatData = await getChat(chatId);
       setChat(chatData);
     } catch (err: any) {
       const errorMsg = err?.response?.data?.detail || 'Failed to load chat';

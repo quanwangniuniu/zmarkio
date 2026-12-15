@@ -274,9 +274,7 @@ export default function ChatWindow({ chat, onBack, roleByUserId, routeChatSlug, 
   const handleSocketReactionUpdate = useCallback((event: ChatWsEvent) => {
     const r = event.reaction;
     if (!r) return;
-    if (Array.isArray(r.reactions)) {
-      useChatStore.getState().applyReactionSnapshot(r.message_id, r.reactions, r.reactions_version, currentUserId, r.chat_id);
-    }
+    useChatStore.getState().applyReactionUpdate(r.message_id, r.emoji, r.action, r.user, currentUserId);
   }, [currentUserId]);
 
   const handleSocketPinUpdate = useCallback((event: ChatWsEvent) => {
@@ -761,25 +759,29 @@ export default function ChatWindow({ chat, onBack, roleByUserId, routeChatSlug, 
 
   const handleReactionAdd = useCallback(async (messageId: number, emoji: string) => {
     if (!currentUserId) return;
-    const { applyReactionSnapshot } = useChatStore.getState();
+    const { applyReactionUpdate, updateMessage } = useChatStore.getState();
+    const actor = { id: currentUserId, username: user?.username ?? '' };
+    applyReactionUpdate(messageId, emoji, 'added', actor, currentUserId);
     try {
       const response = await addReaction(messageId, emoji);
-      applyReactionSnapshot(messageId, response.message.reactions ?? [], response.reactions_version, currentUserId, response.message.chat);
+      updateMessage(messageId, { reactions: response.message.reactions ?? [] });
     } catch {
-      toast.error('Failed to add reaction');
+      applyReactionUpdate(messageId, emoji, 'removed', actor, currentUserId);
     }
-  }, [currentUserId]);
+  }, [currentUserId, user]);
 
   const handleReactionRemove = useCallback(async (messageId: number, emoji: string) => {
     if (!currentUserId) return;
-    const { applyReactionSnapshot } = useChatStore.getState();
+    const { applyReactionUpdate, updateMessage } = useChatStore.getState();
+    const actor = { id: currentUserId, username: user?.username ?? '' };
+    applyReactionUpdate(messageId, emoji, 'removed', actor, currentUserId);
     try {
       const response = await removeReaction(messageId, emoji);
-      applyReactionSnapshot(messageId, response.message.reactions ?? [], response.reactions_version, currentUserId, response.message.chat);
+      updateMessage(messageId, { reactions: response.message.reactions ?? [] });
     } catch {
-      toast.error('Failed to remove reaction');
+      applyReactionUpdate(messageId, emoji, 'added', actor, currentUserId);
     }
-  }, [currentUserId]);
+  }, [currentUserId, user]);
 
   const handleQuoteReply = useCallback((message: Message) => {
     setReplyingTo(message);

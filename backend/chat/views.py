@@ -19,7 +19,7 @@ from django.core.cache import cache
 from django.http import HttpResponse
 from django.conf import settings
 from datetime import datetime
-from .models import Chat, ChatParticipant, LinkPreview, Message, ChatType, ChannelVisibility, MessageAttachment, PinnedMessage, SavedMessage, ScheduledMessage
+from .models import Chat, ChatParticipant, LinkPreview, Message, MessageStatus, ChatType, ChannelVisibility, MessageAttachment, MessageReaction, PinnedMessage, SavedMessage, ScheduledMessage
 from .serializers import (
     ChatSerializer,
     ChatListSerializer,
@@ -48,7 +48,6 @@ from .serializers import (
 )
 from .services import (
     ChatService,
-    ReactionService,
     ChatStarService,
     LinkPreviewFetchError,
     MessageService,
@@ -1306,17 +1305,42 @@ class MessageViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         emoji = serializer.validated_data['emoji']
 
-        action_taken, reactions, reactions_version = ReactionService.apply(message, request.user, emoji, 'toggle')
+        # Check if reaction already exists
+        existing = MessageReaction.objects.filter(
+            message=message,
+            user=request.user,
+            emoji=emoji
+        ).first()
+
+        if existing:
+            # Toggle off - remove reaction
+            existing.delete()
+            action_taken = 'removed'
+        else:
+            # Add new reaction
+            MessageReaction.objects.create(
+                message=message,
+                user=request.user,
+                emoji=emoji
+            )
+            action_taken = 'added'
+
+        # Notify via WebSocket
+        from .tasks import notify_reaction_update
+        notify_reaction_update.delay(
+            message.id,
+            request.user.id,
+            emoji,
+            action_taken,
+            tenant_schema=current_tenant_schema(),
+        )
 
         # Return updated reactions
+        message.refresh_from_db()
         response_serializer = MessageWithAttachmentsSerializer(message, context={'request': request})
-        message_data = response_serializer.data
-        message_data['reactions'] = reactions
-        message_data['reactions_version'] = reactions_version
         return Response({
             'status': action_taken,
-            'message': message_data,
-            'reactions_version': reactions_version,
+            'message': response_serializer.data
         })
 
     @action(detail=True, methods=['delete'], url_path='react/(?P<emoji>[^/.]+)')
@@ -1346,23 +1370,35 @@ class MessageViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        result = ReactionService.apply(message, request.user, emoji, 'remove')
-        if result is None:
+        # Find and delete the reaction
+        deleted_count, _ = MessageReaction.objects.filter(
+            message=message,
+            user=request.user,
+            emoji=emoji
+        ).delete()
+
+        if deleted_count == 0:
             return Response(
                 {'error': 'Reaction not found'},
                 status=status.HTTP_404_NOT_FOUND
             )
-        action_taken, reactions, reactions_version = result
+
+        # Notify via WebSocket
+        from .tasks import notify_reaction_update
+        notify_reaction_update.delay(
+            message.id,
+            request.user.id,
+            emoji,
+            'removed',
+            tenant_schema=current_tenant_schema(),
+        )
 
         # Return updated reactions
+        message.refresh_from_db()
         response_serializer = MessageWithAttachmentsSerializer(message, context={'request': request})
-        message_data = response_serializer.data
-        message_data['reactions'] = reactions
-        message_data['reactions_version'] = reactions_version
         return Response({
-            'status': action_taken,
-            'message': message_data,
-            'reactions_version': reactions_version,
+            'status': 'removed',
+            'message': response_serializer.data
         })
 
     @action(detail=True, methods=['post'])

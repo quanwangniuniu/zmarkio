@@ -1,6 +1,6 @@
 // Chat state management with Zustand
 import { create } from 'zustand';
-import { combine, persist } from 'zustand/middleware';
+import { persist } from 'zustand/middleware';
 import type { ChatState, Chat, Message, OutboxEntry, OutboxAckCommit, PendingAttachment } from '@/types/chat';
 import { getUnreadCount, sendMessage, getMessage } from './api/chatApi';
 
@@ -21,19 +21,6 @@ function shouldMergeIncomingMessage(existing: Message, incoming: Message): boole
   const existingCount = existing.attachments?.length ?? 0;
   const incomingCount = incoming.attachments?.length ?? 0;
   return incomingCount > existingCount;
-}
-
-// Snapshots can arrive out of order; only a newer version may replace the stored one.
-function isNewerReactionVersion(stored: number | undefined, incoming: number | undefined): boolean {
-  if (incoming === undefined) return false;
-  if (stored === undefined) return true;
-  return incoming > stored;
-}
-
-function mergeMessage(existing: Message, incoming: Message): Message {
-  const merged = shouldMergeIncomingMessage(existing, incoming) ? { ...existing, ...incoming } : existing;
-  const newer = isNewerReactionVersion(existing.reactions_version, incoming.reactions_version) ? incoming : existing;
-  return { ...merged, reactions: newer.reactions, reactions_version: newer.reactions_version };
 }
 
 function messageSequence(message: Message): number | null {
@@ -72,8 +59,9 @@ export function reorderMessagesBySequence(messages: Message[]): Message[] {
     const existing = bySequence.get(seq);
     bySequence.set(
       seq,
-      existing ? mergeMessage(existing, message) : message
-
+      existing && !shouldMergeIncomingMessage(existing, message)
+        ? existing
+        : { ...existing, ...message },
     );
   });
 
@@ -721,42 +709,70 @@ export const useChatStore = create<ChatState>()(
         });
       },
 
-      applyReactionSnapshot: (messageId, reactions, version, currentUserId, chatId) => {
-        const isValid = reactions.every(r =>
-          typeof r.emoji === 'string' &&
-          Number.isInteger(r.count) &&
-          r.count >= 0 &&
-          Array.isArray(r.users) &&
-          r.users.every(u => typeof u.id === 'number') &&
-          r.count === r.users.length &&
-          new Set(r.users.map(u => u.id)).size === r.users.length
-        );
-        const isEmojiUnique = new Set(reactions.map(r => r.emoji)).size === reactions.length;
-        const isValidVersion = version === undefined || (typeof version === 'number' && Number.isSafeInteger(version) && version >= 0);
-        if (!isValid || !isValidVersion || !isEmojiUnique) return;
+      applyReactionUpdate: (messageId, emoji, action, user, currentUserId) => {
         set(state => {
+          const newMessages = { ...state.messages };
+          const actorId = Number(user.id);
           const currentId = currentUserId !== null ? Number(currentUserId) : null;
 
           const applyToMessage = (msg: Message): Message => {
             if (msg.id !== messageId) return msg;
-            // Snapshots can arrive out of order; only a newer version may replace the stored one.
-            if (!isNewerReactionVersion(msg.reactions_version, version)) return msg;
-            return {
-              ...msg,
-              // The broadcast is shared by everyone, so work out reacted_by_me locally.
-              reactions: reactions.map(r => ({
-                ...r,
-                reacted_by_me: currentId !== null && r.users.some(u => Number(u.id) === currentId),
-              })),
-              reactions_version: version,
-            };
+            const existing = msg.reactions ?? [];
+            if (action === 'added') {
+              const idx = existing.findIndex(r => r.emoji === emoji);
+              if (idx >= 0) {
+                if (existing[idx].users.some(u => Number(u.id) === actorId)) return msg;
+                const updated = existing.map((r, i) => i !== idx ? r : {
+                  ...r,
+                  count: r.count + 1,
+                  users: [...r.users, user],
+                  reacted_by_me: r.reacted_by_me || actorId === currentId,
+                });
+                return { ...msg, reactions: updated };
+              } else {
+                return {
+                  ...msg,
+                  reactions: [
+                    ...existing,
+                    {
+                      emoji,
+                      count: 1,
+                      users: [user],
+                      reacted_by_me: actorId === currentId,
+                    },
+                  ],
+                };
+              }
+            }
+
+            const reaction = existing.find(r => r.emoji === emoji);
+            if (!reaction || !reaction.users.some(u => Number(u.id) === actorId)) {
+              return msg;
+            }
+
+            const updated = existing
+              .map(r => {
+                if (r.emoji !== emoji) return r;
+                const users = r.users.filter(u => Number(u.id) !== actorId);
+                return {
+                  ...r,
+                  count: users.length,
+                  users,
+                  reacted_by_me: actorId === currentId ? false : r.reacted_by_me,
+                };
+              })
+              .filter(r => r.count > 0);
+
+            return { ...msg, reactions: updated };
           };
 
-          const newMessages = { ...state.messages };
-          if (chatId !== undefined && newMessages[chatId] !== undefined) {
+          // Update main timeline messages
+          Object.keys(newMessages).forEach(chatIdStr => {
+            const chatId = parseInt(chatIdStr);
             newMessages[chatId] = newMessages[chatId].map(applyToMessage);
-          }
+          });
 
+          // Update thread replies so reaction updates propagate there too
           const newThreadReplies = { ...state.threadReplies };
           Object.keys(newThreadReplies).forEach(rootIdStr => {
             const rootId = parseInt(rootIdStr);
@@ -766,7 +782,16 @@ export const useChatStore = create<ChatState>()(
             }
           });
 
-          return { messages: newMessages, threadReplies: newThreadReplies };
+          // Seed presence from the reactor — no-op while ReactionUser carries no
+          // is_online, but keeps the "observe a user → seed presence" invariant honest.
+          const nextPresenceByUserId = { ...state.presenceByUserId };
+          collectUserPresence(user, nextPresenceByUserId);
+
+          return {
+            messages: newMessages,
+            threadReplies: newThreadReplies,
+            presenceByUserId: nextPresenceByUserId,
+          };
         });
       },
 
@@ -1159,18 +1184,10 @@ export const useChatStore = create<ChatState>()(
       setActiveThreadMessageId: (id) => set({ activeThreadMessageId: id }),
 
       setThreadReplies: (rootId, replies) =>
-        set((state) => {
-          const existing = state.threadReplies[rootId] ?? [];
-          const combine = replies.map((reply) => {
-            const old = existing.find((e) => e.id === reply.id);
-            return old ? mergeMessage(old, reply) : reply;
-          });
-
-          return {
-            threadReplies: { ...state.threadReplies, [rootId]: reorderMessagesBySequence(combine) },
-            presenceByUserId: presenceFromMessages(state.presenceByUserId, replies),
-          };
-        }),
+        set((state) => ({
+          threadReplies: { ...state.threadReplies, [rootId]: reorderMessagesBySequence(replies) },
+          presenceByUserId: presenceFromMessages(state.presenceByUserId, replies),
+        })),
 
       addThreadReply: (rootId, reply) =>
         set((state) => {

@@ -7,7 +7,7 @@ import toast from 'react-hot-toast';
 import type { NotificationItem } from '@/types/notifications';
 import type { Message } from '@/types/chat';
 import { useDrawerChat } from '@/hooks/useDrawerChat';
-import { addReaction, setMessageReminder, revokeMessage, deleteMessage, hideMessage, forwardBatch, removeReaction } from '@/lib/api/chatApi';
+import { addReaction, setMessageReminder, revokeMessage, deleteMessage, hideMessage, forwardBatch } from '@/lib/api/chatApi';
 import { useChatStore } from '@/lib/chatStore';
 import { useChatData } from '@/hooks/useChatData';
 import { useProjectMembers } from '@/hooks/useProjectMembers';
@@ -154,14 +154,6 @@ export default function DrawerChatView({
         }
       }
     }, [chatId, typingUserId]),
-    onReactionUpdate: useCallback((event: ChatWsEvent) => {
-      const r = event.reaction;
-      // Only handle reactions for this chat
-      if (!r || r.chat_id !== chatId) return;
-      if (Array.isArray(r.reactions)) {
-        useChatStore.getState().applyReactionSnapshot(r.message_id, r.reactions, r.reactions_version, userId, r.chat_id);
-      }
-    }, [chatId, userId]),
   });
 
   // Cleanup typing timeout on unmount
@@ -212,39 +204,26 @@ export default function DrawerChatView({
     if (!chatId) return;
     try {
       const result = await addReaction(messageId, emoji);
-      // Apply the server snapshot; its version stops it overwriting a newer broadcast
+      // Update message in store with new reactions
       if (result.message) {
-        useChatStore.getState().applyReactionSnapshot(
-          messageId, result.message.reactions ?? [], result.reactions_version, currentUserId ?? null, chatId,
-        );
+        const { updateMessage } = useChatStore.getState();
+        updateMessage(messageId, { reactions: result.message.reactions });
       }
     } catch (err: any) {
       console.error('Failed to add reaction:', err);
       toast.error('Failed to add reaction');
     }
-  }, [chatId, currentUserId]);
+  }, [chatId]);
 
-  // Clicking an existing reaction removes it if it's mine, otherwise adds it
+  // Handle clicking on existing reaction (toggle)
   const handleReactionClick = useCallback(async (
     messageId: number,
     emoji: string,
     isReactedByMe: boolean
   ) => {
-    if (isReactedByMe) {
-      try {
-        const result = await removeReaction(messageId, emoji);
-        if (result.message) {
-          useChatStore.getState().applyReactionSnapshot(
-            messageId, result.message.reactions ?? [], result.reactions_version, currentUserId ?? null, chatId,
-          );
-        }
-      } catch {
-        toast.error('Failed to remove reaction');
-      }
-    } else {
-      await handleEmojiReaction(messageId, emoji);
-    }
-  }, [handleEmojiReaction, chatId, currentUserId]);
+    // Same logic as handleEmojiReaction - toggle behavior is handled by backend
+    await handleEmojiReaction(messageId, emoji);
+  }, [handleEmojiReaction]);
 
   const handleQuoteReply = (message: Message) => {
     setQuoteMessage(message);
