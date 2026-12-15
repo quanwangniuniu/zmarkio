@@ -138,7 +138,7 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
             .ApplyAsync(MigratedDatabase.MigrationsDirectory(), CancellationToken.None);
 
         Assert.Empty(appliedAgain);
-        Assert.Equal(2, await database.Count("SELECT count(*) FROM decision_schema_migrations"));
+        Assert.Equal(3, await database.Count("SELECT count(*) FROM decision_schema_migrations"));
     }
 
     [Fact]
@@ -178,7 +178,7 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
         Assert.Equal(sessionId, detail.AgentSessionId);
 
         var summary = Assert.Single(
-            (await repository.ListAsync(ProjectId, null, 100, 0, CancellationToken.None)).Items,
+            (await repository.ListAsync(ProjectId, new DecisionListQuery(null, 100), CancellationToken.None)).Items,
             item => item.Id == created.Id);
         Assert.True(summary.CreatedByAgent);
         Assert.Equal(sessionId, summary.AgentSessionId);
@@ -199,9 +199,9 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
     {
         var created = await repository.CreateAsync(OtherProjectId, UserId, Draft("Listed"), CancellationToken.None);
 
-        Assert.Contains((await repository.ListAsync(OtherProjectId, DecisionStatus.DRAFT, 100, 0, CancellationToken.None)).Items, item => item.Id == created.Id);
-        Assert.DoesNotContain((await repository.ListAsync(OtherProjectId, DecisionStatus.COMMITTED, 100, 0, CancellationToken.None)).Items, item => item.Id == created.Id);
-        Assert.DoesNotContain((await repository.ListAsync(ProjectId, null, 100, 0, CancellationToken.None)).Items, item => item.Id == created.Id);
+        Assert.Contains((await repository.ListAsync(OtherProjectId, new DecisionListQuery(DecisionStatus.DRAFT, 100), CancellationToken.None)).Items, item => item.Id == created.Id);
+        Assert.DoesNotContain((await repository.ListAsync(OtherProjectId, new DecisionListQuery(DecisionStatus.COMMITTED, 100), CancellationToken.None)).Items, item => item.Id == created.Id);
+        Assert.DoesNotContain((await repository.ListAsync(ProjectId, new DecisionListQuery(null, 100), CancellationToken.None)).Items, item => item.Id == created.Id);
     }
 
     [Fact]
@@ -880,7 +880,7 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
         var stopwatch = Stopwatch.StartNew();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => repository.ListAsync(ProjectId, null, 10, 0, cancellation.Token));
+            () => repository.ListAsync(ProjectId, new DecisionListQuery(null, 10), cancellation.Token));
 
         Assert.InRange(stopwatch.Elapsed, TimeSpan.FromMilliseconds(400), TimeSpan.FromSeconds(5));
         Assert.Equal(0, await database.Count("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'"));
