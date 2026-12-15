@@ -6,7 +6,7 @@ import path from 'node:path';
  * Two real users reacting to the same message.
  *
  * Nothing is mocked: both windows are signed in as real accounts, clicks go
- * through Django (transaction + row lock), the snapshot is broadcast by Celery
+ * through Django, the change is broadcast by Celery
  * through Redis and the real WebSocket, and the database is read back over the
  * API at the end.
  *
