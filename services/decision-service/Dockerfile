@@ -10,7 +10,12 @@ RUN dotnet publish DecisionService.csproj -c Release -o /app/publish --no-restor
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 
-RUN apt-get update \
+RUN for attempt in 1 2 3; do \
+        apt-get update && break; \
+        [ "$attempt" -lt 3 ] || exit 1; \
+        rm -rf /var/lib/apt/lists/*; \
+        sleep "$attempt"; \
+    done \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 
