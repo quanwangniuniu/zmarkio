@@ -78,3 +78,15 @@ it('saves once the invalid option is deleted', () => {
   expect(screen.queryByText('Option text cannot be empty.')).not.toBeInTheDocument();
   expect(onSave).toHaveBeenCalledWith(existing);
 });
+
+it('leaves the check to the parent when skipTextCheck is set', () => {
+  const onSave = jest.fn();
+  render(<DecisionOptionsSection value={existing} editable onSave={onSave} skipTextCheck />);
+  const input = screen.getByPlaceholderText('Option 1');
+
+  fireEvent.change(input, { target: { value: 'x'.repeat(1001) } });
+  fireEvent.blur(input);
+
+  expect(onSave).toHaveBeenCalledWith([{ ...existing[0], text: 'x'.repeat(1001) }]);
+  expect(screen.queryByText('Option text must be 1000 characters or fewer.')).not.toBeInTheDocument();
+});

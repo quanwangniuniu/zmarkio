@@ -209,9 +209,11 @@ export default function DecisionTreeDetailPanel({
 
   const handleSaveAll = async () => {
     if (!panelDraft) return;
-    const titleError = decisionFieldError('title', localTitle.trim());
-    if (titleError) {
-      toast.error(titleError);
+    const error =
+      decisionFieldError('title', localTitle.trim()) ||
+      panelDraft.options.map((option) => decisionFieldError('optionText', option.text)).find(Boolean);
+    if (error) {
+      toast.error(error);
       return;
     }
     setSaving(true);
@@ -409,6 +411,7 @@ export default function DecisionTreeDetailPanel({
                 value={displayOptions}
                 editable={ownerFieldsEditable}
                 onSave={(next) => setPanelDraft((d) => (d ? { ...d, options: next } : d))}
+                skipTextCheck
               />
               <DecisionReasoningSection
                 value={displayReasoning}

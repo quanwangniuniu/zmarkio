@@ -12,6 +12,8 @@ interface Props {
   error?: string | null;
   selectedError?: string | null;
   onSave: (next: DecisionOptionDraft[]) => void | Promise<void>;
+  // The side panel checks option text itself when Save is clicked.
+  skipTextCheck?: boolean;
 }
 
 export default function DecisionOptionsSection({
@@ -20,6 +22,7 @@ export default function DecisionOptionsSection({
   error,
   selectedError,
   onSave,
+  skipTextCheck,
 }: Props) {
   const [local, setLocal] = useState<DecisionOptionDraft[]>(value ?? []);
   const [saving, setSaving] = useState(false);
@@ -36,7 +39,7 @@ export default function DecisionOptionsSection({
   const commit = async (next: DecisionOptionDraft[]) => {
     setLocal(next);
     if (!editable) return;
-    const message = optionsError(next);
+    const message = skipTextCheck ? '' : optionsError(next);
     setTextError(message);
     if (message) return;
     setSaving(true);
