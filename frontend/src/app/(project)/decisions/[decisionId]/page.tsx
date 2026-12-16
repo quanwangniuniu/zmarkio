@@ -27,11 +27,11 @@ import DecisionActivityAside from "@/components/decisions/detail/DecisionActivit
 import DecisionSnapshotAside from "@/components/decisions/detail/DecisionSnapshotAside";
 import DecisionCommitDialog, {
   type FieldError,
-} from "@/components/decisions/detail/DecisionCommitDialog";
-import DecisionApproveDialog from "@/components/decisions/detail/DecisionApproveDialog";
-import DecisionArchiveDialog from "@/components/decisions/detail/DecisionArchiveDialog";
-import DecisionReviewDialog from "@/components/decisions/detail/DecisionReviewDialog";
-import DecisionSignalDialog from "@/components/decisions/detail/DecisionSignalDialog";
+} from "@/components/decisions/detail/dialogs/DecisionCommitDialog";
+import DecisionApproveDialog from "@/components/decisions/detail/dialogs/DecisionApproveDialog";
+import DecisionArchiveDialog from "@/components/decisions/detail/dialogs/DecisionArchiveDialog";
+import DecisionReviewDialog from "@/components/decisions/detail/dialogs/DecisionReviewDialog";
+import DecisionSignalDialog from "@/components/decisions/detail/dialogs/DecisionSignalDialog";
 import DraftOwnerNotice from "@/components/decisions/detail/DraftOwnerNotice";
 import DecisionDeleteDialog from "@/components/decisions/DecisionDeleteDialog";
 import ConfirmDialog from "@/components/tasks/detail/ConfirmDialog";

@@ -15,7 +15,7 @@ import DecisionPropertiesAside from '@/components/decisions/detail/DecisionPrope
 import DecisionReasoningSection from '@/components/decisions/detail/DecisionReasoningSection';
 import DecisionSignalDialog, {
   type SignalFormPayload,
-} from '@/components/decisions/detail/DecisionSignalDialog';
+} from '@/components/decisions/detail/dialogs/DecisionSignalDialog';
 import DecisionSignalsSection from '@/components/decisions/detail/DecisionSignalsSection';
 import DraftOwnerNotice from '@/components/decisions/detail/DraftOwnerNotice';
 import { useDecisionDetail } from '@/components/decisions/detail/hooks/useDecisionDetail';
