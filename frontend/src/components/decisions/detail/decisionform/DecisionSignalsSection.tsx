@@ -9,6 +9,7 @@ import type { DecisionSignal } from '@/types/decision';
 interface Props {
   signals: DecisionSignal[];
   editable: boolean;
+  required?: boolean;
   topError?: string | null;
   onAdd: () => void;
   onEdit: (signal: DecisionSignal) => void;
@@ -18,6 +19,7 @@ interface Props {
 export default function DecisionSignalsSection({
   signals,
   editable,
+  required,
   topError,
   onAdd,
   onEdit,
@@ -25,13 +27,16 @@ export default function DecisionSignalsSection({
 }: Props) {
   useOptionConfigVersion();
   return (
-    <section
-      id="decision-section-signals"
-      className="rounded-lg bg-white p-4 shadow-sm ring-1 ring-gray-100 sm:rounded-xl sm:p-5"
-    >
-      <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+    <section id="decision-section-signals">
+      <div className="mb-2 sm:mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <h2 className="text-[13px] font-semibold uppercase tracking-wide text-gray-900">
           Signals
+          {required && (
+            <>
+              <span aria-hidden="true" className="ml-1 text-red-600">*</span>
+              <span className="sr-only"> (required)</span>
+            </>
+          )}
           {signals.length > 0 && (
             <span className="ml-2 text-[11px] font-medium normal-case text-gray-400">
               {signals.length}

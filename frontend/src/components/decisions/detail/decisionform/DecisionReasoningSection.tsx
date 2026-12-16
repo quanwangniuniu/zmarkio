@@ -3,13 +3,14 @@
 import { useEffect, useState } from 'react';
 
 interface Props {
+  required?: boolean;
   value: string;
   editable: boolean;
   error?: string | null;
   onSave: (next: string) => void | Promise<void>;
 }
 
-export default function DecisionReasoningSection({ value, editable, error, onSave }: Props) {
+export default function DecisionReasoningSection({ value, editable, required, error, onSave }: Props) {
   const [local, setLocal] = useState(value ?? '');
   const [saving, setSaving] = useState(false);
 
@@ -28,18 +29,22 @@ export default function DecisionReasoningSection({ value, editable, error, onSav
   };
 
   return (
-    <section
-      id="decision-section-reasoning"
-      className="rounded-lg bg-white p-4 shadow-sm ring-1 ring-gray-100 sm:rounded-xl sm:p-5"
-    >
-      <div className="mb-3 flex items-center justify-between">
+    <section id="decision-section-reasoning">
+      <div className="mb-2 sm:mb-3 flex items-center justify-between">
         <h2 className="text-[13px] font-semibold uppercase tracking-wide text-gray-900">
           Reasoning
+          {required && (
+            <>
+              <span aria-hidden="true" className="ml-1 text-red-600">*</span>
+              <span className="sr-only"> (required)</span>
+            </>
+          )}
         </h2>
         {saving && <span className="text-[11px] text-gray-400">Saving…</span>}
       </div>
       {editable ? (
         <textarea
+          aria-required={required}
           id="decision-field-reasoning"
           value={local}
           onChange={(e) => setLocal(e.target.value)}
