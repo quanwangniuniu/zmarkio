@@ -1,12 +1,13 @@
-'use client';
+"use client";
 
-import { useEffect, useState } from 'react';
-import { Check, Plus, Trash2 } from 'lucide-react';
-import type { DecisionOptionDraft } from '@/types/decision';
+import { useEffect, useState } from "react";
+import { Check, Plus, Trash2 } from "lucide-react";
+import type { DecisionOptionDraft } from "@/types/decision";
 
 interface Props {
   value: DecisionOptionDraft[];
   editable: boolean;
+  required?: boolean;
   error?: string | null;
   selectedError?: string | null;
   onSave: (next: DecisionOptionDraft[]) => void | Promise<void>;
@@ -15,6 +16,7 @@ interface Props {
 export default function DecisionOptionsSection({
   value,
   editable,
+  required,
   error,
   selectedError,
   onSave,
@@ -38,7 +40,7 @@ export default function DecisionOptionsSection({
   };
 
   const addOption = () => {
-    commit([...local, { text: '', isSelected: false, order: local.length }]);
+    commit([...local, { text: "", isSelected: false, order: local.length }]);
   };
 
   const updateText = (index: number, text: string) => {
@@ -47,7 +49,7 @@ export default function DecisionOptionsSection({
   };
 
   const commitText = async (index: number) => {
-    if (local[index]?.text === (value?.[index]?.text ?? '')) return;
+    if (local[index]?.text === (value?.[index]?.text ?? "")) return;
     await commit(local);
   };
 
@@ -57,18 +59,25 @@ export default function DecisionOptionsSection({
   };
 
   const deleteOption = (index: number) => {
-    const next = local.filter((_, i) => i !== index).map((opt, i) => ({ ...opt, order: i }));
+    const next = local
+      .filter((_, i) => i !== index)
+      .map((opt, i) => ({ ...opt, order: i }));
     commit(next);
   };
 
   return (
-    <section
-      id="decision-section-options"
-      className="rounded-lg bg-white p-4 shadow-sm ring-1 ring-gray-100 sm:rounded-xl sm:p-5"
-    >
-      <div className="mb-3 flex items-center justify-between">
+    <section id="decision-section-options">
+      <div className="mb-2 sm:mb-3 flex items-center justify-between">
         <h2 className="text-[13px] font-semibold uppercase tracking-wide text-gray-900">
           Options
+          {required && (
+            <>
+              <span aria-hidden="true" className="ml-1 text-red-600">
+                *
+              </span>
+              <span className="sr-only"> (required)</span>
+            </>
+          )}
           {local.length > 0 && (
             <span className="ml-2 text-[11px] font-medium normal-case text-gray-400">
               {local.length}
@@ -78,38 +87,34 @@ export default function DecisionOptionsSection({
         {saving && <span className="text-[11px] text-gray-400">Saving…</span>}
       </div>
 
-      {(error || selectedError) && (
-        <div className="mb-3 space-y-1">
-          {error && (
-            <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
-              {error}
-            </div>
-          )}
-          {selectedError && (
-            <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
-              {selectedError}
-            </div>
-          )}
-        </div>
-      )}
-
       {local.length === 0 ? (
-        <p id="decision-field-options" className="rounded-md text-xs text-gray-400 transition">
+        <p
+          id="decision-field-options"
+          className="rounded-md text-xs text-gray-400 transition"
+        >
           No options yet.
         </p>
       ) : (
-        <ul id="decision-field-options" className="space-y-2 rounded-md transition">
+        <ul
+          id="decision-field-options"
+          className="space-y-2 rounded-md transition"
+        >
           {local.map((opt, i) => (
-            <li key={opt.id ?? `new-${i}`} className="group flex items-start gap-2">
+            <li
+              key={opt.id ?? `new-${i}`}
+              className="group flex items-start gap-2"
+            >
               {editable ? (
                 <button
                   type="button"
                   onClick={() => selectOption(i)}
-                  aria-label={opt.isSelected ? 'Selected option' : 'Mark as selected'}
+                  aria-label={
+                    opt.isSelected ? "Selected option" : "Mark as selected"
+                  }
                   className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
                     opt.isSelected
-                      ? 'border-transparent bg-[#3CCED7] text-white'
-                      : 'border-gray-300 text-transparent hover:border-[#3CCED7]'
+                      ? "border-transparent bg-[#3CCED7] text-white"
+                      : "border-gray-300 text-transparent hover:border-[#3CCED7]"
                   }`}
                 >
                   <Check className="h-3 w-3" />
@@ -118,7 +123,9 @@ export default function DecisionOptionsSection({
                 <span
                   aria-hidden="true"
                   className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${
-                    opt.isSelected ? 'bg-[#3CCED7] text-white' : 'bg-gray-100 text-gray-300'
+                    opt.isSelected
+                      ? "bg-[#3CCED7] text-white"
+                      : "bg-gray-100 text-gray-300"
                   }`}
                 >
                   {opt.isSelected && <Check className="h-3 w-3" />}
@@ -126,7 +133,7 @@ export default function DecisionOptionsSection({
               )}
               {editable ? (
                 <textarea
-                  value={opt.text ?? ''}
+                  value={opt.text ?? ""}
                   onChange={(e) => updateText(i, e.target.value)}
                   onBlur={() => commitText(i)}
                   rows={1}
@@ -152,6 +159,21 @@ export default function DecisionOptionsSection({
             </li>
           ))}
         </ul>
+      )}
+
+      {(error || selectedError) && (
+        <div className="mb-3 space-y-1">
+          {error && (
+            <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
+              {error}
+            </div>
+          )}
+          {selectedError && (
+            <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
+              {selectedError}
+            </div>
+          )}
+        </div>
       )}
 
       {editable && (
