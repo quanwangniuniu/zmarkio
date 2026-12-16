@@ -19,13 +19,13 @@ describe('FilterDropdown', () => {
       </div>
     );
 
-    await user.click(screen.getByRole('button', { name: /Alpha/i }));
+    await user.click(screen.getByRole('button', { name: /Status:/i }));
     expect(screen.getByRole('option', { name: 'Gamma' })).toBeInTheDocument();
     await user.click(screen.getByRole('option', { name: 'Gamma' }));
     expect(onChange).toHaveBeenCalledWith('c');
 
     // Re-open then close via outside click
-    await user.click(screen.getByRole('button', { name: /Gamma|Alpha|Select/i }));
+    await user.click(screen.getByRole('button', { name: /Status:/i }));
     fireEvent.mouseDown(screen.getByText('outside'));
   });
 
