@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
+import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import DashboardLayout from "@/components/dashboard/DashboardLayout";
@@ -10,17 +12,10 @@ import { useBuildUrl } from "@/lib/buildUrl";
 import { DecisionAPI } from "@/lib/api/decisionApi";
 import { resolveDraftFields } from "@/lib/decisions/decisionDraftPatch";
 
-import DecisionDetailHeader from "@/components/decisions/detail/DecisionDetailHeader";
-import DecisionFSMActionBar from "@/components/decisions/detail/DecisionFSMActionBar";
-import DecisionPropertiesSection from "@/components/decisions/detail/decisionform/DecisionPropertiesSection";
+import DecisionForm from "@/components/decisions/detail/decisionform";
 import DecisionCommitChecklistAside from "@/components/decisions/detail/DecisionCommitChecklistAside";
-import DecisionContextSection from "@/components/decisions/detail/decisionform/DecisionContextSection";
-import DecisionReasoningSection from "@/components/decisions/detail/decisionform/DecisionReasoningSection";
-import DecisionOptionsSection from "@/components/decisions/detail/decisionform/DecisionOptionsSection";
-import DecisionSignalsSection from "@/components/decisions/detail/decisionform/DecisionSignalsSection";
 import DecisionReviewsSection from "@/components/decisions/detail/DecisionReviewsSection";
 import DecisionExecutionSummarySection from "@/components/decisions/detail/DecisionExecutionSummarySection";
-import DecisionLinkedTasksSection from "@/components/decisions/detail/decisionform/DecisionLinkedTasksSection";
 import DecisionOriginMeetingBlock from "@/components/decisions/detail/DecisionOriginMeetingBlock";
 import DecisionConnectionsAside from "@/components/decisions/detail/DecisionConnectionsAside";
 import DecisionActivityAside from "@/components/decisions/detail/DecisionActivityAside";
@@ -32,7 +27,6 @@ import DecisionApproveDialog from "@/components/decisions/detail/dialogs/Decisio
 import DecisionArchiveDialog from "@/components/decisions/detail/dialogs/DecisionArchiveDialog";
 import DecisionReviewDialog from "@/components/decisions/detail/dialogs/DecisionReviewDialog";
 import DecisionSignalDialog from "@/components/decisions/detail/dialogs/DecisionSignalDialog";
-import DraftOwnerNotice from "@/components/decisions/detail/decisionform/DraftOwnerNotice";
 import DecisionDeleteDialog from "@/components/decisions/DecisionDeleteDialog";
 import ConfirmDialog from "@/components/tasks/detail/ConfirmDialog";
 import {
@@ -193,7 +187,7 @@ function DecisionDetailContent() {
       toast.success(
         riskLevel === "HIGH"
           ? "Decision submitted for approval"
-          : "Decision committed",
+          : "Decision committed"
       );
       setFieldErrors({});
       router.replace(buildUrl("/decisions"));
@@ -306,7 +300,7 @@ function DecisionDetailContent() {
           decisionId,
           signalEdit.id,
           payload,
-          projectId,
+          projectId
         );
       } else {
         await DecisionAPI.createSignal(decisionId, payload, projectId);
@@ -325,7 +319,7 @@ function DecisionDetailContent() {
       await DecisionAPI.deleteSignal(
         decisionId,
         pendingSignalDelete.id,
-        projectId,
+        projectId
       );
       toast.success("Signal deleted");
       await detail.refreshSignals();
@@ -335,6 +329,12 @@ function DecisionDetailContent() {
     } finally {
       setSignalDeleting(false);
     }
+  };
+
+  const handleCreateTask = () => {
+    const q = new URLSearchParams();
+    q.set("link_decision", String(detail.committed?.slug ?? decisionId));
+    router.push(buildUrl(`/tasks/new?${q.toString()}`));
   };
 
   const handleReviewInPage = (firstField: string | null) => {
@@ -387,42 +387,29 @@ function DecisionDetailContent() {
 
   const archivedClass = status === "ARCHIVED" ? "opacity-60" : "";
 
-  const actionBar = (
-    <DecisionFSMActionBar
-      status={status}
-      canEdit={canEdit}
-      canApproveOrReview={canApproveOrReview}
-      committing={busy.commit}
-      approving={busy.approve}
-      archiving={busy.archive}
-      onDelete={() => setDeleteOpen(true)}
-      onSaveDraft={performSaveDraft}
-      onCommit={() => setCommitOpen(true)}
-      onApprove={() => setApproveOpen(true)}
-      onArchive={() => setArchiveOpen(true)}
-      onAddReview={() => setReviewOpen(true)}
-      onPromoteToDraft={performPromoteToDraft}
-    />
-  );
-
   return (
     <DashboardLayout alerts={[]} upcomingMeetings={[]}>
       <div className={`bg-gray-50 ${archivedClass}`}>
         <div className="mx-auto max-w-[1440px] px-3 py-3 sm:px-6 sm:py-4">
-          <DecisionDetailHeader
-            projectId={projectId}
-            projectName={activeProject?.name}
-            projectSeq={projectSeq}
-            title={title}
-            status={status}
-            riskLevel={riskLevel}
-            createdByAgent={createdByAgent}
-            editable={editable}
-            onTitleSave={handleTitleSave}
-            actionBar={actionBar}
-            error={fieldErrors.title}
-          />
-
+          <nav className="flex min-w-0 items-center gap-1.5 text-xs text-gray-500">
+            <Link
+              href={buildUrl("/decisions")}
+              aria-label="Back to decisions"
+              title="Back to Decisions"
+              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-gray-500 transition hover:bg-gray-50 hover:text-gray-900"
+            >
+              <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
+            </Link>
+            <span className="truncate uppercase tracking-wider">
+              {activeProject?.name || "Project"}
+            </span>
+            {projectSeq != null && (
+              <>
+                <span className="text-gray-300">/</span>
+                <span className="font-medium text-gray-700">#{projectSeq}</span>
+              </>
+            )}
+          </nav>
           {status === "ARCHIVED" && (
             <div className="mt-3 rounded-md border border-gray-200 bg-white px-3 py-2 text-[12px] text-gray-600 sm:mt-4">
               This decision has been archived. History, reviews, and snapshot
@@ -432,48 +419,61 @@ function DecisionDetailContent() {
 
           <div className="mt-3 grid min-w-0 gap-3 sm:mt-4 sm:gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
             <main className="min-w-0 space-y-3 sm:space-y-5">
-              <DecisionContextSection
-                value={contextSummary ?? ""}
-                editable={editable}
-                error={fieldErrors.contextSummary}
-                onSave={handleContextSave}
-              />
-              {editable && ownerLocked && (
-                <DraftOwnerNotice ownerId={ownerId} members={members} />
-              )}
-              <DecisionOptionsSection
-                value={options}
-                editable={ownerEditable}
-                error={fieldErrors.options}
-                selectedError={fieldErrors.selectedOption}
-                onSave={handleOptionsSave}
-              />
-              <DecisionReasoningSection
-                value={reasoning ?? ""}
-                editable={ownerEditable}
-                error={fieldErrors.reasoning}
-                onSave={handleReasoningSave}
-              />
-              <DecisionSignalsSection
-                signals={signals}
-                editable={ownerEditable}
-                topError={fieldErrors.signals}
-                onAdd={openSignalCreate}
-                onEdit={openSignalEdit}
-                onDelete={(s) => setPendingSignalDelete(s)}
-              />
-              <DecisionLinkedTasksSection
-                decisionId={decisionId}
-                projectId={projectId}
-                editable={status !== "ARCHIVED" && canEdit}
-                onCreateTask={() => {
-                  const q = new URLSearchParams();
-                  q.set(
-                    "link_decision",
-                    String(detail.committed?.slug ?? decisionId),
-                  );
-                  router.push(buildUrl(`/tasks/new?${q.toString()}`));
+              <DecisionForm
+                decision={{
+                  decisionId,
+                  projectId,
+                  title,
+                  status,
+                  riskLevel,
+                  createdByAgent,
+                  contextSummary,
+                  options,
+                  reasoning,
+                  signals,
+                  confidenceScore,
+                  plannedDecisionDate,
+                  ownerId,
+                  committedAt: committed?.committedAt ?? null,
+                  approvedAt: committed?.approvedAt ?? null,
+                  authorId: committed?.createdBy ?? null,
+                  approvedById: committed?.approvedBy ?? null,
                 }}
+                permissions={{
+                  editable,
+                  ownerEditable,
+                  ownerLocked,
+                  canEdit,
+                  canApproveOrReview,
+                  canEditLinkedTasks: status !== "ARCHIVED" && canEdit,
+                }}
+                members={members}
+                errors={fieldErrors}
+                busy={busy}
+                fieldActions={{
+                  onTitleSave: handleTitleSave,
+                  onContextSave: handleContextSave,
+                  onOptionsSave: handleOptionsSave,
+                  onReasoningSave: handleReasoningSave,
+                  onRiskChange: handleRiskChange,
+                  onConfidenceChange: handleConfidenceChange,
+                  onPlannedDateChange: handlePlannedDateChange,
+                }}
+                signalActions={{
+                  onAdd: openSignalCreate,
+                  onEdit: openSignalEdit,
+                  onDelete: setPendingSignalDelete,
+                }}
+                decisionActions={{
+                  onDelete: () => setDeleteOpen(true),
+                  onSaveDraft: performSaveDraft,
+                  onCommit: () => setCommitOpen(true),
+                  onApprove: () => setApproveOpen(true),
+                  onArchive: () => setArchiveOpen(true),
+                  onAddReview: () => setReviewOpen(true),
+                  onPromoteToDraft: performPromoteToDraft,
+                }}
+                onCreateTask={handleCreateTask}
               />
               {(status === "COMMITTED" ||
                 status === "REVIEWED" ||
@@ -508,39 +508,19 @@ function DecisionDetailContent() {
                       "ring-2",
                       "ring-[#3CCED7]",
                       "ring-offset-2",
-                      "rounded-md",
+                      "rounded-md"
                     );
                     setTimeout(() => {
                       el.classList.remove(
                         "ring-2",
                         "ring-[#3CCED7]",
                         "ring-offset-2",
-                        "rounded-md",
+                        "rounded-md"
                       );
                     }, 1500);
                   }}
                 />
               )}
-              <div id="decision-section-properties" />
-              <DecisionPropertiesSection
-                status={status}
-                riskLevel={riskLevel}
-                confidenceScore={confidenceScore}
-                plannedDecisionDate={plannedDecisionDate}
-                committedAt={committed?.committedAt ?? null}
-                approvedAt={committed?.approvedAt ?? null}
-                authorId={committed?.createdBy ?? null}
-                approvedById={committed?.approvedBy ?? null}
-                members={members}
-                editable={editable}
-                errors={{
-                  risk: fieldErrors.riskLevel,
-                  confidence: fieldErrors.confidenceScore,
-                }}
-                onRiskChange={handleRiskChange}
-                onConfidenceChange={handleConfidenceChange}
-                onPlannedDateChange={handlePlannedDateChange}
-              />
               <DecisionOriginMeetingBlock
                 origin={originMeeting as any}
                 projectId={projectId}
