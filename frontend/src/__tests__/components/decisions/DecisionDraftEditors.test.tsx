@@ -21,9 +21,11 @@ jest.mock('@/lib/orgCustomization/optionConfig', () => ({ ...jest.requireActual(
 jest.mock('@/components/tasks/detail/InlineSelect', () => ({ __esModule: true, default: ({ value, onValueChange, options, ariaLabel }: any) =>
   <select aria-label={ariaLabel} value={value} onChange={e => onValueChange(e.target.value)}>{options.map((option: any) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> }));
 jest.mock('@/components/decisions/detail/DecisionCommitChecklistAside', () => ({ __esModule: true, default: () => null }));
-// Stands in for typing an option that is too long and leaving the field.
-jest.mock('@/components/decisions/detail/DecisionOptionsSection', () => ({ __esModule: true, default: ({ onSave }: any) =>
-  <button type="button" onClick={() => onSave([{ text: 'x'.repeat(1001), isSelected: false, order: 0 }])}>Enter long option</button> }));
+// Stands in for typing an option that is too long and leaving the field, and shows the error it is given.
+jest.mock('@/components/decisions/detail/DecisionOptionsSection', () => ({ __esModule: true, default: ({ onSave, error }: any) => <>
+  <button type="button" onClick={() => onSave([{ text: 'x'.repeat(1001), isSelected: false, order: 0 }])}>Enter long option</button>
+  {error && <p>{error}</p>}
+</> }));
 jest.mock('@/components/decisions/detail/DecisionSignalsSection', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/decisions/detail/DecisionReviewsSection', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/decisions/detail/DecisionExecutionSummarySection', () => ({ __esModule: true, default: () => null }));
@@ -192,5 +194,15 @@ it('panel does not save an option over 1000 characters', async () => {
 
   expect(toast.error).toHaveBeenCalledWith('Option text must be 1000 characters or fewer.');
   expect(toast.success).not.toHaveBeenCalled();
+  expect(DecisionAPI.patchDraft).not.toHaveBeenCalled();
+});
+
+it('page does not save an option over 1000 characters', async () => {
+  render(editor('page'));
+  await openEditor('page');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Enter long option' }));
+
+  expect(await screen.findByText('Option text must be 1000 characters or fewer.')).toBeInTheDocument();
   expect(DecisionAPI.patchDraft).not.toHaveBeenCalled();
 });

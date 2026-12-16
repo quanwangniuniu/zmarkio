@@ -84,3 +84,7 @@ export function decisionFieldError(field: DecisionField, value: unknown): string
     return error instanceof yup.ValidationError ? error.message : '';
   }
 }
+
+export function decisionOptionsError(options: DecisionOptionDraft[]): string {
+  return options.map((option) => decisionFieldError('optionText', option.text)).find(Boolean) ?? '';
+}

@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react';
 import { Check, Plus, Trash2 } from 'lucide-react';
 import type { DecisionOptionDraft } from '@/types/decision';
-import { decisionFieldError } from '@/components/decisions/decisionValidation';
 import AutoResizeTextarea from '@/components/ui/AutoResizeTextarea';
 
 interface Props {
@@ -12,8 +11,6 @@ interface Props {
   error?: string | null;
   selectedError?: string | null;
   onSave: (next: DecisionOptionDraft[]) => void | Promise<void>;
-  // The side panel checks option text itself when Save is clicked.
-  skipTextCheck?: boolean;
 }
 
 export default function DecisionOptionsSection({
@@ -22,26 +19,17 @@ export default function DecisionOptionsSection({
   error,
   selectedError,
   onSave,
-  skipTextCheck,
 }: Props) {
   const [local, setLocal] = useState<DecisionOptionDraft[]>(value ?? []);
   const [saving, setSaving] = useState(false);
-  const [textError, setTextError] = useState('');
-
-  const optionsError = (options: DecisionOptionDraft[]) =>
-    options.map((option) => decisionFieldError('optionText', option.text)).find(Boolean) ?? '';
 
   useEffect(() => {
     setLocal(value ?? []);
   }, [value]);
 
-  // Every save goes through commit, so check the whole list here before it reaches the API.
   const commit = async (next: DecisionOptionDraft[]) => {
     setLocal(next);
     if (!editable) return;
-    const message = skipTextCheck ? '' : optionsError(next);
-    setTextError(message);
-    if (message) return;
     setSaving(true);
     try {
       await onSave(next);
@@ -58,7 +46,6 @@ export default function DecisionOptionsSection({
   const updateText = (index: number, text: string) => {
     const next = local.map((opt, i) => (i === index ? { ...opt, text } : opt));
     setLocal(next);
-    if (textError) setTextError(optionsError(next));
   };
 
   const commitText = async (index: number) => {
@@ -93,11 +80,11 @@ export default function DecisionOptionsSection({
         {saving && <span className="text-[11px] text-gray-400">Saving…</span>}
       </div>
 
-      {(error || textError || selectedError) && (
+      {(error || selectedError) && (
         <div className="mb-3 space-y-1">
-          {(error || textError) && (
+          {error && (
             <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
-              {error || textError}
+              {error}
             </div>
           )}
           {selectedError && (
