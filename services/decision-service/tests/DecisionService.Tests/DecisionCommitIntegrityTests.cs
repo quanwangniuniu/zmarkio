@@ -218,7 +218,7 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
                 null,
                 "Decision context",
                 DecisionRiskLevel.MEDIUM,
-                80,
+                4,
                 "Decision reasoning",
                 null, null, null,
                 new[]
@@ -287,7 +287,7 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
         );
 
         Assert.Equal(
-            80,
+            4,
             snapshot.GetProperty("confidence").GetInt32()
         );
 
