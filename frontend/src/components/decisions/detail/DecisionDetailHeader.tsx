@@ -8,7 +8,6 @@ import DecisionStatusPill from '@/components/decisions/DecisionStatusPill';
 import DecisionRiskPill from '@/components/decisions/DecisionRiskPill';
 import type { DecisionRiskLevel, DecisionStatus } from '@/types/decision';
 import { decisionFieldError } from '@/components/decisions/decisionValidation';
-import DecisionTitleCounter from '@/components/decisions/detail/DecisionTitleCounter';
 import type { ReactNode } from 'react';
 
 interface Props {
@@ -103,7 +102,9 @@ export default function DecisionDetailHeader({
               aria-describedby={titleError ? 'decision-title-error' : undefined}
               className="w-full border-0 border-b-2 border-transparent bg-transparent py-1 text-xl font-semibold text-gray-900 placeholder:text-gray-300 outline-none transition focus:border-[#3CCED7] sm:text-[22px]"
             />
-            <DecisionTitleCounter title={local} />
+            {local.length >= 230 && (
+              <p className="mt-1 text-right text-[11px] text-gray-400">{local.length}/255</p>
+            )}
             {titleError && (
               <div id="decision-title-error" className="mt-1 text-[11px] text-rose-600">
                 {titleError}
