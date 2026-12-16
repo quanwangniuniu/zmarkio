@@ -67,6 +67,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
     is_csm_admin = serializers.SerializerMethodField()
     is_csm_supervisor = serializers.SerializerMethodField()
     password_rotation = serializers.SerializerMethodField()
+    mfa_enabled = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -75,6 +76,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
             'organization', 'current_organization', 'roles', 'first_name', 'last_name',
             'avatar', 'job', 'department', 'location',
             'is_org_admin', 'can_manage_all_teams', 'is_csm_admin', 'is_csm_supervisor', 'password_rotation',
+            'mfa_enabled',
         ]
 
     def get_is_org_admin(self, obj):
@@ -98,6 +100,11 @@ class UserProfileSerializer(serializers.ModelSerializer):
         from authentication.password_rotation import get_password_rotation_status
 
         return get_password_rotation_status(obj).as_dict()
+
+    def get_mfa_enabled(self, obj):
+        from authentication.services import get_confirmed_device
+
+        return get_confirmed_device(obj) is not None
 
     def get_roles(self, obj):
         """
@@ -191,3 +198,26 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
 
 class OrganizationTokenRefreshSerializer(serializers.Serializer):
     organization_access_token = serializers.CharField()
+
+
+class MfaCodeSerializer(serializers.Serializer):
+
+    code = serializers.CharField(max_length=32, trim_whitespace=True)
+
+
+class MfaVerifySerializer(serializers.Serializer):
+    """Second login step: the MFA token from /auth/login/ plus a TOTP or recovery code.
+
+    After Google sign-in the token arrives in a cookie instead, so it may be omitted here.
+    """
+
+    mfa_token = serializers.CharField(required=False, allow_blank=True)
+    code = serializers.CharField(max_length=32, required=False, allow_blank=True, trim_whitespace=True)
+    recovery_code = serializers.CharField(max_length=64, required=False, allow_blank=True, trim_whitespace=True)
+
+    def validate(self, attrs):
+        has_code = bool(attrs.get('code'))
+        has_recovery_code = bool(attrs.get('recovery_code'))
+        if has_code == has_recovery_code:
+            raise serializers.ValidationError('Provide either code or recovery_code.')
+        return attrs

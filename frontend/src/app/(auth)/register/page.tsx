@@ -1,24 +1,19 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import AuthFormWrapper from '@/components/auth/AuthFormWrapper';
 import AuthFeedback from '@/components/auth/AuthFeedback';
 import AuthFields from '@/components/auth/AuthFields';
 import AuthSubmit from '@/components/auth/AuthSubmit';
-import RegisterSuccessMessage from '@/components/auth/RegisterSuccessMessage';
 import PasswordRequirements, { type PasswordCheckStatus } from '@/components/auth/PasswordRequirements';
 import useAuth from '@/hooks/useAuth';
-import { useAuthStore } from '@/lib/authStore';
 import { validateRegistrationForm, hasValidationErrors } from '@/utils/validation';
 import { RegisterRequest, FormValidation } from '@/types/auth';
 import toast from 'react-hot-toast';
 
 export default function RegisterPage() {
-  const router = useRouter();
   const { register } = useAuth();
-  const storeLogin = useAuthStore((s) => s.login);
   const [formData, setFormData] = useState<{ 
     username: string;
     email: string;
@@ -36,8 +31,6 @@ export default function RegisterPage() {
   const passwordCheckReady = passwordCheck?.ready && passwordCheck.inputKey ===
     JSON.stringify([formData.password, formData.username, formData.email]);
   const liveFieldErrors = passwordCheckReady ? passwordCheck.fieldErrors : undefined;
-  const [registrationSuccess, setRegistrationSuccess] = useState<boolean>(false);
-  const [registrationMessage, setRegistrationMessage] = useState<string>('');
   const inputVersion = useRef(0);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -94,21 +87,14 @@ export default function RegisterPage() {
     const submittedVersion = inputVersion.current;
     const result = await register(requestData);
 
+    setLoading(false);
     if (result.success) {
-      const loginResult = await storeLogin(requestData.email, requestData.password);
-      setLoading(false);
-      if (loginResult.success) {
-        toast.success('Account created! Redirecting...');
-        router.replace('/overview');
-        return;
-      }
-      setRegistrationSuccess(true);
-      setRegistrationMessage(result.data?.message || 'Registration successful! Your account is ready to use.');
-    } else {
-      setLoading(false);
-      if (!result.fieldErrors || submittedVersion === inputVersion.current) {
-        setErrors(result.fieldErrors || { general: result.error });
-      }
+      // useAuth.register has signed the user in and is redirecting.
+      toast.success('Account created! Redirecting...');
+      return;
+    }
+    if (!result.fieldErrors || submittedVersion === inputVersion.current) {
+      setErrors(result.fieldErrors || { general: result.error });
     }
   };
 
@@ -139,28 +125,6 @@ export default function RegisterPage() {
 
   // Disable submit button if form has validation errors (excluding general errors)
   const formHasValidationErrors = hasValidationErrors(errors);
-
-  // Show success message if registration was successful
-  if (registrationSuccess) {
-    return (
-      <AuthFormWrapper title="Check Your Email">
-        <RegisterSuccessMessage
-          message={registrationMessage}
-          onRegisterAnother={() => {
-            setRegistrationSuccess(false);
-            setPasswordCheck(null);
-            setFormData({
-              username: '',
-              email: '',
-              password: '',
-              confirmPassword: '',
-            });
-            setErrors({});
-          }}
-        />
-      </AuthFormWrapper>
-    );
-  }
 
   return (
     <AuthFormWrapper title="Create Account">

@@ -1,7 +1,7 @@
 import { type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { waitForTasksPageReady } from '../../tasks/tasks-helpers';
 import { BUDGET_E2E_DEFAULT_PASSWORD, resolveBudgetRbacAuthState, type BudgetE2EFixturePayload } from './budget-e2e-types';
-import { loadBudgetE2EFixtures } from './budget-fixtures';
+import { finishBudgetLogin, loadBudgetE2EFixtures } from './budget-fixtures';
 
 type LoginPayload = {
   token: string;
@@ -36,7 +36,7 @@ async function loginRequest(
   if (!response.ok()) {
     throw new Error(`Budget E2E login failed for ${email} (${response.status()}): ${await response.text()}`);
   }
-  return response.json() as Promise<LoginPayload>;
+  return finishBudgetLogin(page.request, await response.json(), email, origin);
 }
 
 async function seedAuthStorage(

@@ -8,6 +8,8 @@ from core.services.tenant import slug_to_schema_name
 from access_control.models import RolePermission, UserRole, AdminOverrideAudit
 from access_control import services as access_control_services
 from access_control.services import get_user_permission_bundle
+from authentication.services import is_mfa_exempt_path, request_has_mfa
+from core.admin_utils import is_org_admin
 from typing import Optional, Callable, Any
 from functools import wraps
 from core.models import Team, TeamMember, TeamRole
@@ -45,6 +47,12 @@ class AuthorizationMiddleware:
         )
         has_permission_gate = module_key is not None and action_key is not None
 
+        # Org admins need a token that passed MFA this session. Checked before the
+        # superuser bypass so a superuser who is also an org admin needs MFA too.
+        mfa_pending = not request_has_mfa(request) and not is_mfa_exempt_path(request.path)
+        if mfa_pending and is_org_admin(user, active_schema=getattr(request, 'tenant_schema', None)):
+            return JsonResponse({'error': 'MFA verification required.', 'errorCode': 'MFA_REQUIRED'}, status=403)
+
         # Superusers bypass module-level authorization. The @require_* decorators
         # in this module already short-circuit for superusers ("Org admin
         # (superuser) can always proceed"); this middleware was missing the same
@@ -55,13 +63,14 @@ class AuthorizationMiddleware:
                 self._log_override(request, user, 'SUPERUSER', module_key, action_key)
             return None
 
-        # Propagate org-admin role context for downstream permission checks (MED-240).
+        # Propagate org-admin role context for downstream permission checks.
         # Default False; set True when a valid Organization Admin (level == 2) role exists.
         request.is_org_admin = False
 
         # Org admins (role level == 2) bypass module-level permission checks.
         # Level 2 is the Organization Admin level created by assign_org_admin().
-        # This matches the criterion used by is_org_admin() in admin_utils.py.
+        # Unlike is_org_admin() (used for the MFA check above), this checks only current, unexpired
+        # level-2 roles in the active schema, not admin memberships.
         # TenantSchemaMiddleware has already set the correct search_path, so
         # querying UserRole here hits the right tenant schema directly.
         # Temporal validity is enforced: expired admin roles do not grant bypass.
@@ -82,7 +91,7 @@ class AuthorizationMiddleware:
         if not has_permission_gate:
             return None
 
-        # MED-299: use the cached permission bundle as a fast path.
+        # Use the cached permission bundle as a fast path.
         # If cache resolution fails, continue through the existing PostgreSQL path below.
         try:
             with connection.cursor() as cursor:

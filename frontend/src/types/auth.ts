@@ -16,6 +16,7 @@ export interface User {
   avatar?: string;
   is_staff?: boolean;
   is_org_admin?: boolean;
+  mfa_enabled?: boolean;
   /** Backend-computed: strict current-organization Level-2 admin or superuser (org-wide Teams). */
   can_manage_all_teams?: boolean;
   is_csm_admin?: boolean;
@@ -52,6 +53,29 @@ export interface LoginResponse {
   message: string;
   organization_access_token?: string;
   requires_password_setup?: boolean;
+}
+
+// An org admin's password was accepted, but MFA must come next.
+export interface MfaChallengeResponse {
+  message: string;
+  mfa_required: true;
+  mfa_enrollment_required: boolean;
+  mfa_token: string;
+}
+
+export interface MfaChallenge {
+  // Absent after Google sign-in: the token is in an HttpOnly cookie instead.
+  mfaToken?: string;
+  enrollmentRequired: boolean;
+}
+
+export interface MfaEnrollStartResponse {
+  secret: string;
+}
+
+// Enrollment also signs the admin in; recovery codes are returned only here.
+export interface MfaEnrollConfirmResponse extends LoginResponse {
+  recovery_codes: string[];
 }
 
 export interface ChangePasswordResponse {
@@ -131,6 +155,7 @@ export interface ApiResponse<T> {
   retry_after_seconds?: number;
   requires_captcha?: boolean;
   lockout_until?: string;
+  mfa?: MfaChallenge;
 }
 
 export interface SsoRedirectParams {

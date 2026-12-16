@@ -7,11 +7,15 @@ from django.test import TestCase, Client, override_settings
 from django.contrib.auth import get_user_model
 from unittest.mock import patch, Mock
 import jwt
+import pyotp
 import time
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlparse
 
 from django.core import signing
+from authentication import services
 from authentication.views import GOOGLE_OAUTH_STATE_SALT, build_google_oauth_state
+from core.admin_utils import assign_org_admin
+from core.models import Organization
 
 User = get_user_model()
 
@@ -73,6 +77,20 @@ class GoogleOAuthCallbackViewTest(TestCase):
         session['google_oauth_state'] = state
         session.save()
     
+    def _mock_google_user(self, mocks, sub, email):
+        """Make the patched Google token exchange and ID-token check return this user."""
+        mock_load_cert, mock_requests, mock_get_header, mock_jwt_decode, mock_oauth_session = mocks
+        mock_get_header.return_value = {'kid': 'key_id'}
+        mock_load_cert.return_value.public_key.return_value = Mock()
+        mock_jwt_decode.return_value = {'sub': sub, 'email': email, 'email_verified': True, 'name': 'Google User'}
+        mock_oauth_session.return_value.fetch_token.return_value = {
+            'id_token': 'fake_id_token',
+            'access_token': 'fake_access_token',
+        }
+        mock_requests.return_value.json.return_value = {
+            'key_id': '-----BEGIN CERTIFICATE-----\nfake_cert\n-----END CERTIFICATE-----'
+        }
+
     def test_callback_without_code(self):
         """Test callback without authorization code"""
         response = self.client.get('/auth/google/callback/')
@@ -134,7 +152,7 @@ class GoogleOAuthCallbackViewTest(TestCase):
     @patch('authentication.views.jwt.get_unverified_header')
     @patch('authentication.views.requests.get')
     @patch('cryptography.x509.load_pem_x509_certificate')
-    def test_callback_existing_user_login(self, mock_load_cert, mock_requests, mock_get_header, mock_jwt_decode, mock_oauth_session):
+    def test_callback_existing_user_login(self, *mocks):
         """Test existing user login flow"""
         # Create existing user (with password already set)
         user = User.objects.create_user(
@@ -147,35 +165,7 @@ class GoogleOAuthCallbackViewTest(TestCase):
             is_verified=True
         )
         
-        # Mock JWT header (for key ID lookup)
-        mock_get_header.return_value = {'kid': 'key_id_456'}
-        
-        # Mock certificate loading
-        mock_cert = Mock()
-        mock_public_key = Mock()
-        mock_cert.public_key.return_value = mock_public_key
-        mock_load_cert.return_value = mock_cert
-        
-        # Mock user info returned by Google
-        mock_jwt_decode.return_value = {
-            'sub': 'google_user_id_456',
-            'email': 'existing@gmail.com',
-            'email_verified': True,
-            'name': 'Existing User'
-        }
-        
-        # Mock token exchange
-        mock_session_instance = Mock()
-        mock_session_instance.fetch_token.return_value = {
-            'id_token': 'fake_id_token',
-            'access_token': 'fake_access_token'
-        }
-        mock_oauth_session.return_value = mock_session_instance
-        
-        # Mock certificate fetch
-        mock_requests.return_value.json.return_value = {
-            'key_id_456': '-----BEGIN CERTIFICATE-----\nfake_cert\n-----END CERTIFICATE-----'
-        }
+        self._mock_google_user(mocks, 'google_user_id_456', 'existing@gmail.com')
         
         response = self.client.get(self._callback_url(state=self._signed_state()))
         
@@ -183,6 +173,46 @@ class GoogleOAuthCallbackViewTest(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn('/auth/google/callback', response.url)
         self.assertIn('auth_data=', response.url)
+
+    @patch('authentication.views.OAuth2Session')
+    @patch('authentication.views.jwt.decode')
+    @patch('authentication.views.jwt.get_unverified_header')
+    @patch('authentication.views.requests.get')
+    @patch('cryptography.x509.load_pem_x509_certificate')
+    def test_callback_org_admin_gets_mfa_challenge_instead_of_tokens(self, *mocks):
+        """Google sign-in must not let an org admin skip MFA."""
+        organization = Organization.objects.create(name='Google MFA Org')
+        user = User.objects.create_user(
+            username='googleadmin',
+            email='admin@gmail.com',
+            password='Password123!',
+            google_id='google_admin_id',
+            google_registered=True,
+            password_set=True,
+            is_verified=True,
+            organization=organization,
+        )
+        assign_org_admin(user, organization)
+
+        self._mock_google_user(mocks, 'google_admin_id', 'admin@gmail.com')
+
+        response = self.client.get(self._callback_url(state=self._signed_state()))
+
+        self.assertEqual(response.status_code, 302)
+        # A frontend page: behind Nginx, /auth/ paths go to the backend.
+        self.assertEqual(urlparse(response.url).path, '/google/callback')
+        # No token in the redirect URL; the mfa_token travels in an HttpOnly cookie.
+        self.assertEqual(parse_qs(urlparse(response.url).query), {'mfa': ['required'], 'setup': ['1']})
+        cookie = response.cookies[services.MFA_TOKEN_COOKIE]
+        self.assertTrue(cookie['httponly'])
+        self.assertEqual(cookie['path'], services.MFA_TOKEN_COOKIE_PATH)
+        self.assertEqual(services.read_mfa_token(cookie.value, 'enroll'), user)
+        secret = self.client.post('/auth/mfa/enroll/start/').data['secret']
+        confirmed = self.client.post('/auth/mfa/enroll/confirm/', {'code': pyotp.TOTP(secret).now()})
+        cleared = confirmed.cookies[services.MFA_TOKEN_COOKIE]
+        self.assertEqual((confirmed.status_code, cleared.value), (200, ''))
+        for flag in ('path', 'httponly', 'secure', 'samesite'):
+            self.assertEqual(cleared[flag], cookie[flag])
     
     @patch('authentication.views.OAuth2Session')
     @patch('authentication.views.jwt.decode')

@@ -8,10 +8,20 @@ import {
   resolveBudgetRbacHeaders,
   type BudgetE2EFixturePayload,
 } from './budget-e2e-types';
+import { isMfaChallenge, verifyMfaAfterLogin, type MfaSignIn } from '../../mfa/mfa-api';
 
 const FIXTURE_FILE = path.join(__dirname, 'budget-e2e-fixtures.json');
 
 let cachedFixtures: BudgetE2EFixturePayload | null | undefined;
+
+function readFixtureFile(file: string): BudgetE2EFixturePayload {
+  const fixtures = JSON.parse(fs.readFileSync(file, 'utf-8')) as BudgetE2EFixturePayload;
+  // The org admin signs in with MFA, so its secret must be in the fixtures.
+  if (!fixtures.users?.org_admin?.mfa_secret) {
+    throw new Error(`Budget E2E fixtures in ${file} have no users.org_admin.mfa_secret. Re-run issue_budget_e2e_fixtures.`);
+  }
+  return fixtures;
+}
 
 export function loadBudgetE2EFixtures(): BudgetE2EFixturePayload | null {
   if (cachedFixtures !== undefined) {
@@ -20,12 +30,12 @@ export function loadBudgetE2EFixtures(): BudgetE2EFixturePayload | null {
 
   const fromEnv = process.env.E2E_BUDGET_FIXTURES;
   if (fromEnv && fs.existsSync(fromEnv)) {
-    cachedFixtures = JSON.parse(fs.readFileSync(fromEnv, 'utf-8')) as BudgetE2EFixturePayload;
+    cachedFixtures = readFixtureFile(fromEnv);
     return cachedFixtures;
   }
 
   if (fs.existsSync(FIXTURE_FILE)) {
-    cachedFixtures = JSON.parse(fs.readFileSync(FIXTURE_FILE, 'utf-8')) as BudgetE2EFixturePayload;
+    cachedFixtures = readFixtureFile(FIXTURE_FILE);
     return cachedFixtures;
   }
 
@@ -91,6 +101,28 @@ async function ensureActiveProject(
   );
 }
 
+// Shared by the API and browser logins: the org admin finishes sign-in with a TOTP code
+// from the fixture's org_admin.mfa_secret.
+export async function finishBudgetLogin(
+  request: APIRequestContext,
+  body: unknown,
+  email: string,
+  origin: string,
+): Promise<MfaSignIn> {
+  let session = body;
+  if (isMfaChallenge(body)) {
+    const mfaSecret = loadBudgetE2EFixtures()?.users.org_admin.mfa_secret;
+    if (!mfaSecret) {
+      throw new Error(`Budget E2E login for ${email} requires MFA, but no budget fixtures were found.`);
+    }
+    session = await verifyMfaAfterLogin(request, body, mfaSecret, origin);
+  }
+  if (typeof (session as Partial<MfaSignIn> | null)?.token !== 'string') {
+    throw new Error(`Budget E2E login for ${email} returned no token.`);
+  }
+  return session as MfaSignIn;
+}
+
 export async function apiAuthHeaders(
   request: APIRequestContext,
   email: string,
@@ -104,8 +136,8 @@ export async function apiAuthHeaders(
   if (!loginResp.ok()) {
     throw new Error(`Login failed for ${email} (${loginResp.status()}): ${await loginResp.text()}`);
   }
-  const body = await loginResp.json();
-  const token = body.token as string;
+  const body = await finishBudgetLogin(request, await loginResp.json(), email, origin);
+  const token = body.token;
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,
     'Content-Type': 'application/json',
