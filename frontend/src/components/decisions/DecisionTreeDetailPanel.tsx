@@ -11,7 +11,7 @@ import DecisionContextSection from '@/components/decisions/detail/decisionform/D
 import DecisionLinkedTasksSection from '@/components/decisions/detail/decisionform/DecisionLinkedTasksSection';
 import DecisionOptionsSection from '@/components/decisions/detail/decisionform/DecisionOptionsSection';
 import DecisionOriginMeetingBlock from '@/components/decisions/detail/DecisionOriginMeetingBlock';
-import DecisionPropertiesAside from '@/components/decisions/detail/DecisionPropertiesAside';
+import DecisionPropertiesSection from '@/components/decisions/detail/decisionform/DecisionPropertiesSection';
 import DecisionReasoningSection from '@/components/decisions/detail/decisionform/DecisionReasoningSection';
 import DecisionSignalDialog, {
   type SignalFormPayload,
@@ -367,7 +367,7 @@ export default function DecisionTreeDetailPanel({
             </p>
           ) : (
             <div className="space-y-4">
-              <DecisionPropertiesAside
+              <DecisionPropertiesSection
                 status={effectiveStatus}
                 riskLevel={displayRisk}
                 confidenceScore={displayConfidence}

@@ -12,7 +12,7 @@ import { resolveDraftFields } from "@/lib/decisions/decisionDraftPatch";
 
 import DecisionDetailHeader from "@/components/decisions/detail/DecisionDetailHeader";
 import DecisionFSMActionBar from "@/components/decisions/detail/DecisionFSMActionBar";
-import DecisionPropertiesAside from "@/components/decisions/detail/DecisionPropertiesAside";
+import DecisionPropertiesSection from "@/components/decisions/detail/decisionform/DecisionPropertiesSection";
 import DecisionCommitChecklistAside from "@/components/decisions/detail/DecisionCommitChecklistAside";
 import DecisionContextSection from "@/components/decisions/detail/decisionform/DecisionContextSection";
 import DecisionReasoningSection from "@/components/decisions/detail/decisionform/DecisionReasoningSection";
@@ -522,7 +522,7 @@ function DecisionDetailContent() {
                 />
               )}
               <div id="decision-section-properties" />
-              <DecisionPropertiesAside
+              <DecisionPropertiesSection
                 status={status}
                 riskLevel={riskLevel}
                 confidenceScore={confidenceScore}
