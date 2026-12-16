@@ -20,11 +20,11 @@ jest.mock('@/lib/orgCustomization/optionConfig', () => ({ ...jest.requireActual(
 jest.mock('@/components/tasks/detail/InlineSelect', () => ({ __esModule: true, default: ({ value, onValueChange, options, ariaLabel }: any) =>
   <select aria-label={ariaLabel} value={value} onChange={e => onValueChange(e.target.value)}>{options.map((option: any) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> }));
 jest.mock('@/components/decisions/detail/DecisionCommitChecklistAside', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/components/decisions/detail/DecisionOptionsSection', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/components/decisions/detail/DecisionSignalsSection', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/components/decisions/detail/decisionform/DecisionOptionsSection', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/components/decisions/detail/decisionform/DecisionSignalsSection', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/decisions/detail/DecisionReviewsSection', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/decisions/detail/DecisionExecutionSummarySection', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/components/decisions/detail/DecisionLinkedTasksSection', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/components/decisions/detail/decisionform/DecisionLinkedTasksSection', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/decisions/detail/DecisionOriginMeetingBlock', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/decisions/detail/DecisionConnectionsAside', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/decisions/detail/DecisionActivityAside', () => ({ __esModule: true, default: () => null }));
@@ -34,7 +34,7 @@ jest.mock('@/components/decisions/detail/dialogs/DecisionApproveDialog', () => (
 jest.mock('@/components/decisions/detail/dialogs/DecisionArchiveDialog', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/decisions/detail/dialogs/DecisionReviewDialog', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/decisions/detail/dialogs/DecisionSignalDialog', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/components/decisions/detail/DraftOwnerNotice', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/components/decisions/detail/decisionform/DraftOwnerNotice', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/decisions/detail/DecisionFSMActionBar', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/decisions/DecisionDeleteDialog', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/tasks/detail/ConfirmDialog', () => ({ __esModule: true, default: () => null }));

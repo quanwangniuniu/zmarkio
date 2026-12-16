@@ -14,13 +14,13 @@ import DecisionDetailHeader from "@/components/decisions/detail/DecisionDetailHe
 import DecisionFSMActionBar from "@/components/decisions/detail/DecisionFSMActionBar";
 import DecisionPropertiesAside from "@/components/decisions/detail/DecisionPropertiesAside";
 import DecisionCommitChecklistAside from "@/components/decisions/detail/DecisionCommitChecklistAside";
-import DecisionContextSection from "@/components/decisions/detail/DecisionContextSection";
-import DecisionReasoningSection from "@/components/decisions/detail/DecisionReasoningSection";
-import DecisionOptionsSection from "@/components/decisions/detail/DecisionOptionsSection";
-import DecisionSignalsSection from "@/components/decisions/detail/DecisionSignalsSection";
+import DecisionContextSection from "@/components/decisions/detail/decisionform/DecisionContextSection";
+import DecisionReasoningSection from "@/components/decisions/detail/decisionform/DecisionReasoningSection";
+import DecisionOptionsSection from "@/components/decisions/detail/decisionform/DecisionOptionsSection";
+import DecisionSignalsSection from "@/components/decisions/detail/decisionform/DecisionSignalsSection";
 import DecisionReviewsSection from "@/components/decisions/detail/DecisionReviewsSection";
 import DecisionExecutionSummarySection from "@/components/decisions/detail/DecisionExecutionSummarySection";
-import DecisionLinkedTasksSection from "@/components/decisions/detail/DecisionLinkedTasksSection";
+import DecisionLinkedTasksSection from "@/components/decisions/detail/decisionform/DecisionLinkedTasksSection";
 import DecisionOriginMeetingBlock from "@/components/decisions/detail/DecisionOriginMeetingBlock";
 import DecisionConnectionsAside from "@/components/decisions/detail/DecisionConnectionsAside";
 import DecisionActivityAside from "@/components/decisions/detail/DecisionActivityAside";
@@ -32,7 +32,7 @@ import DecisionApproveDialog from "@/components/decisions/detail/dialogs/Decisio
 import DecisionArchiveDialog from "@/components/decisions/detail/dialogs/DecisionArchiveDialog";
 import DecisionReviewDialog from "@/components/decisions/detail/dialogs/DecisionReviewDialog";
 import DecisionSignalDialog from "@/components/decisions/detail/dialogs/DecisionSignalDialog";
-import DraftOwnerNotice from "@/components/decisions/detail/DraftOwnerNotice";
+import DraftOwnerNotice from "@/components/decisions/detail/decisionform/DraftOwnerNotice";
 import DecisionDeleteDialog from "@/components/decisions/DecisionDeleteDialog";
 import ConfirmDialog from "@/components/tasks/detail/ConfirmDialog";
 import {

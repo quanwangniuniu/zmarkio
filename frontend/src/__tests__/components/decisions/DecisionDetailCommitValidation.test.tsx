@@ -48,7 +48,7 @@ jest.mock('@/lib/orgCustomization/configLoader', () => ({
   ...jest.requireActual('@/lib/orgCustomization/configLoader'),
   useOptionConfigVersion: () => 0,
 }));
-jest.mock('@/components/decisions/detail/DecisionLinkedTasksSection', () => ({
+jest.mock('@/components/decisions/detail/decisionform/DecisionLinkedTasksSection', () => ({
   __esModule: true,
   default: () => null,
 }));

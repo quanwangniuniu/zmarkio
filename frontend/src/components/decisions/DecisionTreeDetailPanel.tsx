@@ -7,17 +7,17 @@ import { ExternalLink, Loader2, Pencil, Save, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import DecisionStatusPill from '@/components/decisions/DecisionStatusPill';
 import DecisionConnectionsAside from '@/components/decisions/detail/DecisionConnectionsAside';
-import DecisionContextSection from '@/components/decisions/detail/DecisionContextSection';
-import DecisionLinkedTasksSection from '@/components/decisions/detail/DecisionLinkedTasksSection';
-import DecisionOptionsSection from '@/components/decisions/detail/DecisionOptionsSection';
+import DecisionContextSection from '@/components/decisions/detail/decisionform/DecisionContextSection';
+import DecisionLinkedTasksSection from '@/components/decisions/detail/decisionform/DecisionLinkedTasksSection';
+import DecisionOptionsSection from '@/components/decisions/detail/decisionform/DecisionOptionsSection';
 import DecisionOriginMeetingBlock from '@/components/decisions/detail/DecisionOriginMeetingBlock';
 import DecisionPropertiesAside from '@/components/decisions/detail/DecisionPropertiesAside';
-import DecisionReasoningSection from '@/components/decisions/detail/DecisionReasoningSection';
+import DecisionReasoningSection from '@/components/decisions/detail/decisionform/DecisionReasoningSection';
 import DecisionSignalDialog, {
   type SignalFormPayload,
 } from '@/components/decisions/detail/dialogs/DecisionSignalDialog';
-import DecisionSignalsSection from '@/components/decisions/detail/DecisionSignalsSection';
-import DraftOwnerNotice from '@/components/decisions/detail/DraftOwnerNotice';
+import DecisionSignalsSection from '@/components/decisions/detail/decisionform/DecisionSignalsSection';
+import DraftOwnerNotice from '@/components/decisions/detail/decisionform/DraftOwnerNotice';
 import { useDecisionDetail } from '@/components/decisions/detail/hooks/useDecisionDetail';
 import { OWNER_ONLY_STATUSES, useDraftOwnerLock } from '@/components/decisions/detail/hooks/useDraftOwnerLock';
 import { useProjectRole } from '@/components/decisions/detail/hooks/useProjectRole';
