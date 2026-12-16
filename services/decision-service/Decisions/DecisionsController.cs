@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 
 namespace DecisionService.Decisions;
@@ -75,7 +74,7 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
     [HttpPost("topic-labels/{topic}")]
     [HttpPatch("topic-labels/{topic}")]
     public async Task<ActionResult<DecisionTopicLabelResponse>> UpsertTopicLabel(
-        [FromRoute, RegularExpression(TopicKeyRule.Pattern, ErrorMessage = TopicKeyRule.Message)] string topic,
+        [FromRoute] string topic,
         [FromBody] DecisionTopicLabelRequest request,
         [FromQuery] int? projectId,
         CancellationToken cancellationToken
@@ -103,16 +102,19 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
 
-        var label = await repository.UpsertTopicLabelAsync(projectId.Value, topic, title, cancellationToken);
-        return label is null ? BadRequest(new { detail = "Topic label could not be saved." }) : Ok(label);
+        try
+        {
+            var label = await repository.UpsertTopicLabelAsync(projectId.Value, topic, title, cancellationToken);
+            return label is null ? BadRequest(new { detail = "Topic label could not be saved." }) : Ok(label);
+        }
+        catch (DecisionValidationException ex)
+        {
+            return BadRequest(new Dictionary<string, string[]> { [ex.Field] = new[] { ex.Message } });
+        }
     }
 
     [HttpDelete("topic-labels/{topic}")]
-    public async Task<IActionResult> DeleteTopicLabel(
-        [FromRoute, RegularExpression(TopicKeyRule.Pattern, ErrorMessage = TopicKeyRule.Message)] string topic,
-        [FromQuery] int? projectId,
-        CancellationToken cancellationToken
-    )
+    public async Task<IActionResult> DeleteTopicLabel([FromRoute] string topic, [FromQuery] int? projectId, CancellationToken cancellationToken)
     {
         projectId ??= ProjectId();
         if (projectId is null)
@@ -126,12 +128,19 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
 
-        return await repository.DeleteTopicLabelAsync(projectId.Value, topic, cancellationToken) switch
+        try
         {
-            TopicLabelDeleteResult.Deleted or TopicLabelDeleteResult.NotFound => NoContent(),
-            TopicLabelDeleteResult.NotEmpty => BadRequest(new { detail = "Only empty topics can be deleted." }),
-            _ => BadRequest(new { detail = "Topic label could not be deleted." })
-        };
+            return await repository.DeleteTopicLabelAsync(projectId.Value, topic, cancellationToken) switch
+            {
+                TopicLabelDeleteResult.Deleted or TopicLabelDeleteResult.NotFound => NoContent(),
+                TopicLabelDeleteResult.NotEmpty => BadRequest(new { detail = "Only empty topics can be deleted." }),
+                _ => BadRequest(new { detail = "Topic label could not be deleted." })
+            };
+        }
+        catch (DecisionValidationException ex)
+        {
+            return BadRequest(new Dictionary<string, string[]> { [ex.Field] = new[] { ex.Message } });
+        }
     }
 
     [HttpPatch("{lookup}")]

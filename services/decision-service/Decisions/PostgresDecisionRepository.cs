@@ -9,6 +9,8 @@ namespace DecisionService.Decisions;
 public sealed class PostgresDecisionRepository(
     TenantConnectionFactory connections, DecisionRelationshipService relationships) : IDecisionRepository
 {
+    private readonly DecisionDraftValidator validator = new();
+
     public async Task<DecisionListResponse> ListAsync(int? projectId, DecisionListQuery query, CancellationToken ct)
     {
         var (cursor, offset, pageSize) = DecisionListValidator.Validate(query);
@@ -179,6 +181,7 @@ public sealed class PostgresDecisionRepository(
 
     public async Task<DecisionDetailDto> CreateAsync(int? projectId, int? actorId, CreateDecisionDraftRequest request, CancellationToken ct)
     {
+        validator.Validate(request);
         if (projectId is null)
         {
             throw new InvalidOperationException("Project context is required.");
@@ -287,6 +290,7 @@ public sealed class PostgresDecisionRepository(
 
     public async Task<DecisionDetailDto?> UpdateDraftAsync(string lookup, int? actorId, UpdateDecisionDraftRequest request, CancellationToken ct)
     {
+        validator.Validate(request);
         await using var session = await connections.OpenAsync(ct);
         var connection = session.Connection;
         var transaction = session.Transaction;
@@ -885,6 +889,7 @@ public sealed class PostgresDecisionRepository(
 
     public async Task<DecisionTopicLabelResponse?> UpsertTopicLabelAsync(int projectId, string topic, string title, CancellationToken ct)
     {
+        validator.ValidateTopic(topic);
         var normalizedTopic = NormalizeTopic(topic);
         var trimmedTitle = title.Trim();
         if (string.IsNullOrWhiteSpace(trimmedTitle) || trimmedTitle.Length > 80)
@@ -926,6 +931,7 @@ public sealed class PostgresDecisionRepository(
 
     public async Task<TopicLabelDeleteResult> DeleteTopicLabelAsync(int projectId, string topic, CancellationToken ct)
     {
+        validator.ValidateTopic(topic);
         var normalizedTopic = NormalizeTopic(topic);
         await using var session = await connections.OpenAsync(ct);
         var connection = session.Connection;

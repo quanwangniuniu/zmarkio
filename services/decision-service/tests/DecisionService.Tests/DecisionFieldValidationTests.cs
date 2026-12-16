@@ -5,7 +5,6 @@ using System.Text.Json.Serialization;
 using DecisionService.Decisions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,6 +20,7 @@ public sealed class DecisionFieldValidationTests : IDisposable
     private const string BlankOptionError = "Option text cannot be empty.";
     private const string LongOptionError = "Option text must be 1000 characters or fewer.";
     private const string OptionOrderError = "Option order must be unique.";
+    private const string TopicError = "Topic must be 64 characters or fewer and use only letters, numbers, hyphens and underscores.";
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -31,19 +31,19 @@ public sealed class DecisionFieldValidationTests : IDisposable
 
     public void Dispose() => factory.Dispose();
 
-    // Payload, error key in the framework's ValidationProblemDetails, error message.
+    // Payload, field in the { field: [message] } error, error message.
     public static TheoryData<string, string, string> InvalidFields => new()
     {
-        { """{"confidenceScore":0}""", "ConfidenceScore", ConfidenceError },
-        { """{"confidenceScore":6}""", "ConfidenceScore", ConfidenceError },
-        { $$"""{"title":"{{new string('x', 256)}}"}""", "Title", TitleError },
-        { """{"options":[{"text":"","isSelected":false,"order":0}]}""", "Options[0].Text", BlankOptionError },
-        { """{"options":[{"text":"   ","isSelected":false,"order":0}]}""", "Options[0].Text", BlankOptionError },
-        { $$"""{"options":[{"text":"{{new string('x', 1001)}}","isSelected":false,"order":0}]}""", "Options[0].Text", LongOptionError },
-        { """{"options":[{"text":"Shift budget","isSelected":false,"order":1},{"text":"Keep split","isSelected":false,"order":1}]}""", "Options", OptionOrderError },
-        { $$"""{"topic":"{{new string('x', 65)}}"}""", "Topic", TopicKeyRule.Message },
-        { """{"topic":"budget shift"}""", "Topic", TopicKeyRule.Message },
-        { """{"topic":"budget.shift"}""", "Topic", TopicKeyRule.Message },
+        { """{"confidenceScore":0}""", "confidenceScore", ConfidenceError },
+        { """{"confidenceScore":6}""", "confidenceScore", ConfidenceError },
+        { $$"""{"title":"{{new string('x', 256)}}"}""", "title", TitleError },
+        { """{"options":[{"text":"","isSelected":false,"order":0}]}""", "options", BlankOptionError },
+        { """{"options":[{"text":"   ","isSelected":false,"order":0}]}""", "options", BlankOptionError },
+        { $$"""{"options":[{"text":"{{new string('x', 1001)}}","isSelected":false,"order":0}]}""", "options", LongOptionError },
+        { """{"options":[{"text":"Shift budget","isSelected":false,"order":1},{"text":"Keep split","isSelected":false,"order":1}]}""", "options", OptionOrderError },
+        { $$"""{"topic":"{{new string('x', 65)}}"}""", "topic", TopicError },
+        { """{"topic":"budget shift"}""", "topic", TopicError },
+        { """{"topic":"budget.shift"}""", "topic", TopicError },
     };
 
     public static TheoryData<string> FieldsAtTheLimits => new()
@@ -111,23 +111,6 @@ public sealed class DecisionFieldValidationTests : IDisposable
         Assert.Equal("budget_shift", created!.Topic);
     }
 
-    [Fact]
-    public async Task Patch_leaves_a_topic_saved_before_the_rule_alone_when_the_topic_is_not_sent()
-    {
-        // The repository does not validate, so this stands in for a topic saved before the rule existed.
-        var draft = await factory.Services.GetRequiredService<IDecisionRepository>().CreateAsync(12, 1,
-            new CreateDecisionDraftRequest("Legacy", null, null, null, null, "budget shift", false, null, null, null, null),
-            CancellationToken.None);
-        using var client = Client();
-
-        var response = await client.PatchAsync($"/api/decisions/drafts/{draft.Slug}", Json("""{"reasoning":"Updated reasoning"}"""));
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var updated = await response.Content.ReadFromJsonAsync<DecisionDetailDto>(JsonOptions);
-        Assert.Equal("budget shift", updated!.Topic);
-        Assert.Equal("Updated reasoning", updated.Reasoning);
-    }
-
     public static TheoryData<string> InvalidTopicKeys => new()
     {
         "budget shift",
@@ -146,9 +129,9 @@ public sealed class DecisionFieldValidationTests : IDisposable
         var rename = await client.PatchAsJsonAsync(path, new { title = "Budget shift" });
         var delete = await client.DeleteAsync(path);
 
-        await AssertFieldError(create, "topic", TopicKeyRule.Message);
-        await AssertFieldError(rename, "topic", TopicKeyRule.Message);
-        await AssertFieldError(delete, "topic", TopicKeyRule.Message);
+        await AssertFieldError(create, "topic", TopicError);
+        await AssertFieldError(rename, "topic", TopicError);
+        await AssertFieldError(delete, "topic", TopicError);
     }
 
     [Fact]
@@ -166,9 +149,9 @@ public sealed class DecisionFieldValidationTests : IDisposable
     private static async Task AssertFieldError(HttpResponseMessage response, string key, string message)
     {
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>(JsonOptions);
-        Assert.Equal(message, Assert.Single(Assert.Contains(key, problem!.Errors)));
-        Assert.Single(problem.Errors);
+        var errors = (await response.Content.ReadFromJsonAsync<Dictionary<string, string[]>>(JsonOptions))!;
+        Assert.Equal(message, Assert.Single(Assert.Contains(key, errors)));
+        Assert.Single(errors);
     }
 
     private async Task<DecisionDetailDto> CreateDraft()
