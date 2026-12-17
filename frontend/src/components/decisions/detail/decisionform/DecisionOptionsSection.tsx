@@ -164,14 +164,10 @@ export default function DecisionOptionsSection({
       {(error || selectedError) && (
         <div className="mb-3 space-y-1">
           {error && (
-            <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
-              {error}
-            </div>
+            <div className="py-2 text-[12px] text-rose-700">{error}</div>
           )}
           {selectedError && (
-            <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
-              {selectedError}
-            </div>
+            <div className="text-[12px] text-rose-700">{selectedError}</div>
           )}
         </div>
       )}

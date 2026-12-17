@@ -1,6 +1,6 @@
-'use client';
+"use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState } from "react";
 
 interface Props {
   required?: boolean;
@@ -10,16 +10,22 @@ interface Props {
   onSave: (next: string) => void | Promise<void>;
 }
 
-export default function DecisionReasoningSection({ value, editable, required, error, onSave }: Props) {
-  const [local, setLocal] = useState(value ?? '');
+export default function DecisionReasoningSection({
+  value,
+  editable,
+  required,
+  error,
+  onSave,
+}: Props) {
+  const [local, setLocal] = useState(value ?? "");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    setLocal(value ?? '');
+    setLocal(value ?? "");
   }, [value]);
 
   const handleBlur = async () => {
-    if (!editable || local === (value ?? '')) return;
+    if (!editable || local === (value ?? "")) return;
     setSaving(true);
     try {
       await onSave(local);
@@ -35,7 +41,9 @@ export default function DecisionReasoningSection({ value, editable, required, er
           Reasoning
           {required && (
             <>
-              <span aria-hidden="true" className="ml-1 text-red-600">*</span>
+              <span aria-hidden="true" className="ml-1 text-red-600">
+                *
+              </span>
               <span className="sr-only"> (required)</span>
             </>
           )}
@@ -58,11 +66,7 @@ export default function DecisionReasoningSection({ value, editable, required, er
           {value || <span className="text-gray-400">—</span>}
         </p>
       )}
-      {error && (
-        <div className="mt-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
-          {error}
-        </div>
-      )}
+      {error && <div className="mt-2 text-[12px] text-rose-700">{error}</div>}
     </section>
   );
 }

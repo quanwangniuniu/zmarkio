@@ -1,10 +1,14 @@
-'use client';
+"use client";
 
-import { Pencil, Plus, Trash2 } from 'lucide-react';
-import { SIGNAL_METRIC, SIGNAL_MOVEMENT, SIGNAL_PERIOD } from '@/lib/decisions/decisionConfig';
-import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
-import { optionLabel } from '@/lib/orgCustomization/optionConfig';
-import type { DecisionSignal } from '@/types/decision';
+import { Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  SIGNAL_METRIC,
+  SIGNAL_MOVEMENT,
+  SIGNAL_PERIOD,
+} from "@/lib/decisions/decisionConfig";
+import { useOptionConfigVersion } from "@/lib/orgCustomization/configLoader";
+import { optionLabel } from "@/lib/orgCustomization/optionConfig";
+import type { DecisionSignal } from "@/types/decision";
 
 interface Props {
   signals: DecisionSignal[];
@@ -33,7 +37,9 @@ export default function DecisionSignalsSection({
           Signals
           {required && (
             <>
-              <span aria-hidden="true" className="ml-1 text-red-600">*</span>
+              <span aria-hidden="true" className="ml-1 text-red-600">
+                *
+              </span>
               <span className="sr-only"> (required)</span>
             </>
           )}
@@ -57,16 +63,14 @@ export default function DecisionSignalsSection({
       </div>
 
       {topError && (
-        <div className="mb-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
-          {topError}
-        </div>
+        <div className="mb-3 text-[12px] text-rose-700">{topError}</div>
       )}
 
       {signals.length === 0 ? (
         <p className="text-xs text-gray-400">
           {editable
-            ? 'No signals yet. Add at least one signal before committing.'
-            : 'No signals recorded.'}
+            ? "No signals yet. Add at least one signal before committing."
+            : "No signals recorded."}
         </p>
       ) : (
         <ul className="divide-y divide-gray-100">
@@ -77,11 +81,15 @@ export default function DecisionSignalsSection({
             >
               <div className="min-w-0 flex-1">
                 <div className="break-words text-sm text-gray-900">
-                  {signal.displayTextOverride || signal.displayText || '—'}
+                  {signal.displayTextOverride || signal.displayText || "—"}
                 </div>
                 <div className="mt-0.5 break-words text-[11px] text-gray-500">
-                  {optionLabel(SIGNAL_METRIC, signal.metric)} · {optionLabel(SIGNAL_MOVEMENT, signal.movement)} · {optionLabel(SIGNAL_PERIOD, signal.period)}
-                  {signal.comparison && signal.comparison !== 'NONE' && ` · ${signal.comparison}`}
+                  {optionLabel(SIGNAL_METRIC, signal.metric)} ·{" "}
+                  {optionLabel(SIGNAL_MOVEMENT, signal.movement)} ·{" "}
+                  {optionLabel(SIGNAL_PERIOD, signal.period)}
+                  {signal.comparison &&
+                    signal.comparison !== "NONE" &&
+                    ` · ${signal.comparison}`}
                   {signal.scopeType && ` · ${signal.scopeType}`}
                   {signal.scopeValue && `: ${signal.scopeValue}`}
                 </div>

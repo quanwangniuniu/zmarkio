@@ -74,11 +74,7 @@ export default function DecisionDetailHeader({
         {saving && <span className="text-[11px] text-gray-400">Saving…</span>}
       </div>
 
-      {error && (
-        <div className="mt-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
-          {error}
-        </div>
-      )}
+      {error && <div className="mt-2 text-[12px] text-rose-700">{error}</div>}
     </section>
   );
 }
