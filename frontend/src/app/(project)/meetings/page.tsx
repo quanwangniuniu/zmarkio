@@ -25,14 +25,10 @@ import {
   advancedFilterToParams,
   type AdvancedFilterState,
 } from '@/components/meetings/AdvancedFilterDialog';
-
-const DEFAULT_TYPE_FALLBACKS = [
-  'Planning',
-  'Client Meeting',
-  'Stand-up',
-  'Review & Retrospective',
-  'Deployment Sync',
-];
+import { useSelector } from 'react-redux';
+import type { RootState } from '@/store';
+import { useMeetingsConfig } from '@/hooks/useMeetingsConfig';
+import { selectMeetingTypeOptions } from '@/store/modules/orgCustomization';
 
 function dedupeByKey<T>(rows: T[], key: (row: T) => string): T[] {
   const seen = new Set<string>();
@@ -48,6 +44,7 @@ function dedupeByKey<T>(rows: T[], key: (row: T) => string): T[] {
 
 export default function MeetingsV2Page() {
   const { projectId, activeProject } = useActiveProjectForFlatRoute();
+  useMeetingsConfig(projectId);
 
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -119,20 +116,9 @@ export default function MeetingsV2Page() {
     [rows],
   );
 
-  const typeOptions = useMemo(() => {
-    const fromRows = rows
-      .map((r) => ({ slug: r.meeting_type_slug, label: r.meeting_type }))
-      .filter((t) => t.slug && t.label);
-    return dedupeByKey(fromRows, (t) => t.slug).sort((a, b) =>
-      a.label.localeCompare(b.label),
-    );
-  }, [rows]);
-
-  const typeSuggestions = useMemo(() => {
-    const labels = typeOptions.map((t) => t.label);
-    const merged = [...new Set([...labels, ...DEFAULT_TYPE_FALLBACKS])];
-    return merged.sort((a, b) => a.localeCompare(b));
-  }, [typeOptions]);
+  // Types come from the backend with disabled ones already removed; just display them.
+  const typeFilterOptions = useSelector((state: RootState) => selectMeetingTypeOptions(state, projectId ?? undefined));
+  const typeSuggestions = useMemo(() => typeFilterOptions.map((t) => t.label), [typeFilterOptions]);
 
   const tagOptions = useMemo(() => {
     const fromRows = rows.flatMap((r) => r.tags ?? []);
@@ -164,7 +150,7 @@ export default function MeetingsV2Page() {
             onSearchChange={setSearch}
             typeSlug={typeSlug}
             onTypeSlugChange={setTypeSlug}
-            typeOptions={typeOptions}
+            typeOptions={typeFilterOptions}
             tagSlug={tagSlug}
             onTagSlugChange={setTagSlug}
             tagOptions={tagOptions}

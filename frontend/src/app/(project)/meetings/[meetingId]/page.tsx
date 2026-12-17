@@ -29,6 +29,10 @@ import AgendaSection from '@/components/meetings/detail/AgendaSection';
 import ActionItemsSection from '@/components/meetings/detail/ActionItemsSection';
 import ContextualKnowledgeSection from '@/components/meetings/detail/ContextualKnowledgeSection';
 import RelatedArtifactsSection from '@/components/meetings/detail/RelatedArtifactsSection';
+import { useSelector } from 'react-redux';
+import type { RootState } from '@/store';
+import { useMeetingsConfig } from '@/hooks/useMeetingsConfig';
+import { selectHiddenMeetingOptions, selectMeetingTypeOptions } from '@/store/modules/orgCustomization';
 
 interface Member {
   id: number;
@@ -36,14 +40,6 @@ interface Member {
   role?: string;
   is_active?: boolean;
 }
-
-const DEFAULT_TYPE_FALLBACKS = [
-  'Planning',
-  'Client Meeting',
-  'Stand-up',
-  'Review & Retrospective',
-  'Deployment Sync',
-];
 
 function getErrorMessage(err: unknown, fallback: string): string {
   const e = err as {
@@ -73,6 +69,10 @@ export default function MeetingDetailPage() {
   const params = useParams<{ meetingId: string }>();
   const { projectId } = useActiveProjectForFlatRoute();
   const meetingId = String(params.meetingId);
+  useMeetingsConfig(projectId);
+  const hiddenSections = useSelector((state: RootState) => selectHiddenMeetingOptions(state, projectId ?? undefined));
+  const isVisible = (key: string) => !hiddenSections.includes(key);
+  const meetingTypes = useSelector((state: RootState) => selectMeetingTypeOptions(state, projectId ?? undefined));
 
   const [meeting, setMeeting] = useState<Meeting | null>(null);
   const [availableTransitions, setAvailableTransitions] = useState<string[]>([]);
@@ -204,10 +204,11 @@ export default function MeetingDetailPage() {
   }, [meeting, bumpRefresh]);
 
   const typeSuggestions = useMemo(() => {
-    const set = new Set<string>(DEFAULT_TYPE_FALLBACKS);
+    // Backend list (disabled types removed) plus the meeting's own type, so it still shows.
+    const set = new Set<string>(meetingTypes.map((t) => t.label));
     if (meeting?.meeting_type) set.add(meeting.meeting_type);
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [meeting]);
+    return Array.from(set);
+  }, [meeting, meetingTypes]);
 
   const unresolvedActionItems = useMemo(
     () => actionItems.filter((it) => !it.is_resolved).length,
@@ -276,25 +277,29 @@ export default function MeetingDetailPage() {
                   onItemsChange={setAgenda}
                 />
 
-                <ActionItemsSection
-                  projectId={projectId}
-                  meetingId={meeting.id}
-                  items={actionItems}
-                  members={members}
-                  readOnly={readOnly}
-                  onItemsChange={setActionItems}
-                  onTaskCreated={() => bumpRefresh()}
-                />
+                {isVisible('action_items') && (
+                  <ActionItemsSection
+                    projectId={projectId}
+                    meetingId={meeting.id}
+                    items={actionItems}
+                    members={members}
+                    readOnly={readOnly}
+                    onItemsChange={setActionItems}
+                    onTaskCreated={() => bumpRefresh()}
+                  />
+                )}
 
-                <ContextualKnowledgeSection
-                  projectId={projectId}
-                  meetingId={meeting.id}
-                  meetingTitle={meeting.title}
-                  generatedDecisions={meeting.generated_decisions || []}
-                  generatedTasks={meeting.generated_tasks || []}
-                  readOnly={readOnly}
-                  onMutated={bumpRefresh}
-                />
+                {isVisible('knowledge_nav') && (
+                  <ContextualKnowledgeSection
+                    projectId={projectId}
+                    meetingId={meeting.id}
+                    meetingTitle={meeting.title}
+                    generatedDecisions={meeting.generated_decisions || []}
+                    generatedTasks={meeting.generated_tasks || []}
+                    readOnly={readOnly}
+                    onMutated={bumpRefresh}
+                  />
+                )}
 
                 <RelatedArtifactsSection
                   projectId={projectId}
