@@ -9,23 +9,32 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
     [HttpGet]
     public async Task<ActionResult<DecisionListResponse>> List(
         [FromQuery] int? projectId,
-        [FromQuery] DecisionStatus? status,
-        [FromQuery] int pageSize = 20,
-        [FromQuery] int pageToken = 0,
+        [FromQuery] DecisionListQuery query,
         CancellationToken cancellationToken = default
     )
     {
         projectId ??= ProjectId();
-        var access = await accessService.AuthorizeAsync(Request, projectId, DecisionAccessAction.View, cancellationToken);
+        var access = await accessService.AuthorizeAsync(
+            Request, projectId, DecisionAccessAction.View, cancellationToken);
+
         if (access is not { Allowed: true })
         {
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
+
         projectId = access.ProjectId ?? projectId;
-        var boundedPageSize = Math.Clamp(pageSize, 1, 100);
-        var boundedPageToken = Math.Max(pageToken, 0);
-        return Ok(await repository.ListAsync(projectId, status, boundedPageSize, boundedPageToken, cancellationToken));
+
+        try
+        {
+            return Ok(await repository.ListAsync(
+                projectId, query, cancellationToken));
+        }
+        catch (DecisionValidationException ex)
+        {
+            return BadRequest(new Dictionary<string, string[]> { [ex.Field] = [ex.Message] });
+        }
     }
+
 
     [HttpGet("graph")]
     public async Task<ActionResult<DecisionGraphResponse>> Graph(
