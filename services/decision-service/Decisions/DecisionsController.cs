@@ -102,8 +102,15 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
 
-        var label = await repository.UpsertTopicLabelAsync(projectId.Value, topic, title, cancellationToken);
-        return label is null ? BadRequest(new { detail = "Topic label could not be saved." }) : Ok(label);
+        try
+        {
+            var label = await repository.UpsertTopicLabelAsync(projectId.Value, topic, title, cancellationToken);
+            return label is null ? BadRequest(new { detail = "Topic label could not be saved." }) : Ok(label);
+        }
+        catch (DecisionValidationException ex)
+        {
+            return BadRequest(new Dictionary<string, string[]> { [ex.Field] = new[] { ex.Message } });
+        }
     }
 
     [HttpDelete("topic-labels/{topic}")]
@@ -121,12 +128,19 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
 
-        return await repository.DeleteTopicLabelAsync(projectId.Value, topic, cancellationToken) switch
+        try
         {
-            TopicLabelDeleteResult.Deleted or TopicLabelDeleteResult.NotFound => NoContent(),
-            TopicLabelDeleteResult.NotEmpty => BadRequest(new { detail = "Only empty topics can be deleted." }),
-            _ => BadRequest(new { detail = "Topic label could not be deleted." })
-        };
+            return await repository.DeleteTopicLabelAsync(projectId.Value, topic, cancellationToken) switch
+            {
+                TopicLabelDeleteResult.Deleted or TopicLabelDeleteResult.NotFound => NoContent(),
+                TopicLabelDeleteResult.NotEmpty => BadRequest(new { detail = "Only empty topics can be deleted." }),
+                _ => BadRequest(new { detail = "Topic label could not be deleted." })
+            };
+        }
+        catch (DecisionValidationException ex)
+        {
+            return BadRequest(new Dictionary<string, string[]> { [ex.Field] = new[] { ex.Message } });
+        }
     }
 
     [HttpPatch("{lookup}")]

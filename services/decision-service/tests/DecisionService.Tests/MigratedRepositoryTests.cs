@@ -1064,7 +1064,7 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
     }
 
     private static CreateDecisionDraftRequest Draft(string title, IReadOnlyList<int>? parents = null, int? meetingId = null) =>
-        new(title, "Context", DecisionRiskLevel.LOW, 70, "Reasoning", "pricing", false, null,
+        new(title, "Context", DecisionRiskLevel.LOW, 4, "Reasoning", "pricing", false, null,
             [Signal("CTR")], [new DecisionOptionInput("Ship it", true, 0)], parents, meetingId);
 
     private static DecisionSignalInput Signal(string metric) =>

@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import DecisionDetailPage from '@/app/(project)/decisions/[decisionId]/page';
 import DecisionTreeDetailPanel from '@/components/decisions/DecisionTreeDetailPanel';
 import { DecisionAPI } from '@/lib/api/decisionApi';
+import toast from 'react-hot-toast';
 
 let mockUserId = 1;
 jest.mock('@/lib/authStore', () => ({ useAuthStore: (selector: any) => selector({ user: { id: mockUserId } }) }));
@@ -20,7 +21,11 @@ jest.mock('@/lib/orgCustomization/optionConfig', () => ({ ...jest.requireActual(
 jest.mock('@/components/tasks/detail/InlineSelect', () => ({ __esModule: true, default: ({ value, onValueChange, options, ariaLabel }: any) =>
   <select aria-label={ariaLabel} value={value} onChange={e => onValueChange(e.target.value)}>{options.map((option: any) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> }));
 jest.mock('@/components/decisions/detail/DecisionCommitChecklistAside', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/components/decisions/detail/DecisionOptionsSection', () => ({ __esModule: true, default: () => null }));
+// Stands in for typing an option that is too long and leaving the field, and shows the error it is given.
+jest.mock('@/components/decisions/detail/DecisionOptionsSection', () => ({ __esModule: true, default: ({ onSave, error }: any) => <>
+  <button type="button" onClick={() => onSave([{ text: 'x'.repeat(1001), isSelected: false, order: 0 }])}>Enter long option</button>
+  {error && <p>{error}</p>}
+</> }));
 jest.mock('@/components/decisions/detail/DecisionSignalsSection', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/decisions/detail/DecisionReviewsSection', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/decisions/detail/DecisionExecutionSummarySection', () => ({ __esModule: true, default: () => null }));
@@ -132,4 +137,72 @@ it.each(['page', 'panel'])('%s preserves reasoning when another editor changes t
   await waitFor(() => expect(saved.title).toBe('Changed title'));
   expect((DecisionAPI.patchDraft as jest.Mock).mock.calls[0][1]).toMatchObject({ title: 'Changed title' });
   expect(saved.reasoning).toBe(initial.reasoning);
+});
+
+const titleError = 'Title must be 255 characters or fewer.';
+
+function saveTitle(value: string) {
+  fireEvent.change(fieldInput('title'), { target: { value } });
+  fireEvent.blur(fieldInput('title'));
+}
+
+it('page blocks a title over 255 characters until it is fixed', async () => {
+  render(editor('page'));
+  await openEditor('page');
+
+  saveTitle('x'.repeat(256));
+
+  expect(await screen.findByText(titleError)).toBeInTheDocument();
+  expect(fieldInput('title')).toHaveAttribute('aria-invalid', 'true');
+  expect(DecisionAPI.patchDraft).not.toHaveBeenCalled();
+
+  fireEvent.change(fieldInput('title'), { target: { value: 'x'.repeat(255) } });
+  expect(screen.queryByText(titleError)).not.toBeInTheDocument();
+
+  saveTitle('x'.repeat(255));
+  await waitFor(() => expect(saved.title).toBe('x'.repeat(255)));
+});
+
+it('page shows the title counter from 230 characters', async () => {
+  render(editor('page'));
+  await openEditor('page');
+
+  fireEvent.change(fieldInput('title'), { target: { value: 'x'.repeat(229) } });
+  expect(screen.queryByText('229/255')).not.toBeInTheDocument();
+
+  fireEvent.change(fieldInput('title'), { target: { value: 'x'.repeat(230) } });
+  expect(screen.getByText('230/255')).toBeInTheDocument();
+});
+
+it('panel does not save a title over 255 characters', async () => {
+  render(editor('panel'));
+  await openEditor('panel');
+
+  fireEvent.change(fieldInput('title'), { target: { value: 'x'.repeat(256) } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+  expect(toast.error).toHaveBeenCalledWith(titleError);
+  expect(DecisionAPI.patchDraft).not.toHaveBeenCalled();
+});
+
+it('panel does not save an option over 1000 characters', async () => {
+  render(editor('panel'));
+  await openEditor('panel');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Enter long option' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+  expect(toast.error).toHaveBeenCalledWith('Option text must be 1000 characters or fewer.');
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(DecisionAPI.patchDraft).not.toHaveBeenCalled();
+});
+
+it('page does not save an option over 1000 characters', async () => {
+  render(editor('page'));
+  await openEditor('page');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Enter long option' }));
+
+  expect(await screen.findByText('Option text must be 1000 characters or fewer.')).toBeInTheDocument();
+  expect(DecisionAPI.patchDraft).not.toHaveBeenCalled();
 });

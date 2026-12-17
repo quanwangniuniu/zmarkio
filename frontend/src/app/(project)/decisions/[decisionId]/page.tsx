@@ -9,6 +9,7 @@ import { useActiveProjectForFlatRoute } from '@/lib/useActiveProjectForFlatRoute
 import { useBuildUrl } from '@/lib/buildUrl';
 import { DecisionAPI } from '@/lib/api/decisionApi';
 import { resolveDraftFields } from '@/lib/decisions/decisionDraftPatch';
+import { decisionOptionsError } from '@/components/decisions/decisionValidation';
 
 import DecisionDetailHeader from '@/components/decisions/detail/DecisionDetailHeader';
 import DecisionFSMActionBar from '@/components/decisions/detail/DecisionFSMActionBar';
@@ -151,6 +152,11 @@ function DecisionDetailContent() {
     await detail.patchDraft({ plannedDecisionDate: next });
   };
   const handleOptionsSave = async (next: DecisionOptionDraft[]) => {
+    const message = decisionOptionsError(next);
+    if (message) {
+      setFieldErrors((prev) => ({ ...prev, options: message }));
+      return;
+    }
     await detail.patchDraft({ options: next });
     clearFieldError('options', 'selectedOption');
   };

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Plus, Trash2 } from 'lucide-react';
 import type { DecisionOptionDraft } from '@/types/decision';
+import AutoResizeTextarea from '@/components/ui/AutoResizeTextarea';
 
 interface Props {
   value: DecisionOptionDraft[];
@@ -37,8 +38,9 @@ export default function DecisionOptionsSection({
     }
   };
 
+  // Only add the row here; it is saved on blur once it has text, as the API rejects empty options.
   const addOption = () => {
-    commit([...local, { text: '', isSelected: false, order: local.length }]);
+    setLocal([...local, { text: '', isSelected: false, order: local.length }]);
   };
 
   const updateText = (index: number, text: string) => {
@@ -125,13 +127,13 @@ export default function DecisionOptionsSection({
                 </span>
               )}
               {editable ? (
-                <textarea
+                <AutoResizeTextarea
                   value={opt.text ?? ''}
                   onChange={(e) => updateText(i, e.target.value)}
                   onBlur={() => commitText(i)}
-                  rows={1}
+                  minHeightPx={32}
                   placeholder={`Option ${i + 1}`}
-                  className="min-h-[32px] w-full resize-none rounded-md border border-gray-200 bg-white px-2.5 py-1.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none transition focus:border-[#3CCED7] focus:ring-2 focus:ring-[#3CCED7]/30"
+                  className="min-h-[32px] w-full rounded-md border border-gray-200 bg-white px-2.5 py-1.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none transition focus:border-[#3CCED7] focus:ring-2 focus:ring-[#3CCED7]/30"
                 />
               ) : (
                 <span className="min-h-[32px] flex-1 break-words whitespace-pre-wrap py-1 text-sm text-gray-900">

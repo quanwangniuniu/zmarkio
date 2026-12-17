@@ -23,6 +23,7 @@ import { OWNER_ONLY_STATUSES, useDraftOwnerLock } from '@/components/decisions/d
 import { useProjectRole } from '@/components/decisions/detail/hooks/useProjectRole';
 import { DecisionAPI } from '@/lib/api/decisionApi';
 import { resolveDraftFields } from '@/lib/decisions/decisionDraftPatch';
+import { decisionFieldError, decisionOptionsError } from '@/components/decisions/decisionValidation';
 import ConfirmDialog from '@/components/tasks/detail/ConfirmDialog';
 import type {
   DecisionGraphNode,
@@ -208,6 +209,12 @@ export default function DecisionTreeDetailPanel({
 
   const handleSaveAll = async () => {
     if (!panelDraft) return;
+    const error =
+      decisionFieldError('title', localTitle.trim()) || decisionOptionsError(panelDraft.options);
+    if (error) {
+      toast.error(error);
+      return;
+    }
     setSaving(true);
     try {
       await detail.saveDecision({
