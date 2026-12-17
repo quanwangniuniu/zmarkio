@@ -1,2 +1,2 @@
-export { default as orgCustomizationReducer, loadSystemConfig, saveSystemConfig, setMeetingsConfig } from './slice';
-export { selectHiddenMeetingOptions, selectMeetingTypeFilterOptions, selectMeetingsConfig, selectSystemConfig, selectSystemConfigSaving } from './selectors';
+export { default as orgCustomizationReducer, loadSystemConfig, saveSystemConfig, clearMeetingTypes, setMeetingsConfig, setMeetingTypes } from './slice';
+export { selectHiddenMeetingOptions, selectMeetingTypeOptions, selectMeetingTypes, selectMeetingsConfig, selectSystemConfig, selectSystemConfigSaving } from './selectors';

@@ -32,7 +32,7 @@ import RelatedArtifactsSection from '@/components/meetings/detail/RelatedArtifac
 import { useSelector } from 'react-redux';
 import type { RootState } from '@/store';
 import { useMeetingsConfig } from '@/hooks/useMeetingsConfig';
-import { selectHiddenMeetingOptions } from '@/store/modules/orgCustomization';
+import { selectHiddenMeetingOptions, selectMeetingTypeOptions } from '@/store/modules/orgCustomization';
 
 interface Member {
   id: number;
@@ -40,13 +40,6 @@ interface Member {
   role?: string;
   is_active?: boolean;
 }
-
-const DEFAULT_TYPE_FALLBACKS = [
-  'Planning',
-  'Client Meeting',
-  'Stand-up',
-  'Review & Retrospective',
-];
 
 function getErrorMessage(err: unknown, fallback: string): string {
   const e = err as {
@@ -79,6 +72,7 @@ export default function MeetingDetailPage() {
   useMeetingsConfig(projectId);
   const hiddenSections = useSelector((state: RootState) => selectHiddenMeetingOptions(state, projectId ?? undefined));
   const isVisible = (key: string) => !hiddenSections.includes(key);
+  const meetingTypes = useSelector((state: RootState) => selectMeetingTypeOptions(state, projectId ?? undefined));
 
   const [meeting, setMeeting] = useState<Meeting | null>(null);
   const [availableTransitions, setAvailableTransitions] = useState<string[]>([]);
@@ -210,10 +204,11 @@ export default function MeetingDetailPage() {
   }, [meeting, bumpRefresh]);
 
   const typeSuggestions = useMemo(() => {
-    const set = new Set<string>(DEFAULT_TYPE_FALLBACKS);
+    // Backend list (disabled types removed) plus the meeting's own type, so it still shows.
+    const set = new Set<string>(meetingTypes.map((t) => t.label));
     if (meeting?.meeting_type) set.add(meeting.meeting_type);
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [meeting]);
+    return Array.from(set);
+  }, [meeting, meetingTypes]);
 
   const unresolvedActionItems = useMemo(
     () => actionItems.filter((it) => !it.is_resolved).length,

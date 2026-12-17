@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { CheckSquare, GitBranch, Headset, LayoutList, ListFilter, Megaphone, PanelLeft, type LucideIcon } from 'lucide-react';
+import { CheckSquare, GitBranch, Headset, LayoutList, ListFilter, Megaphone, PanelLeft, Users, type LucideIcon } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useDispatch, useSelector } from 'react-redux';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
@@ -17,10 +17,10 @@ import { useProjectStore } from '@/lib/projectStore';
 import { storeTaskConfig } from '@/lib/tasks/taskConfig';
 import { storeTasksModuleConfig } from '@/lib/tasks/tasksModuleConfig';
 import type { AppDispatch, RootState } from '@/store';
-import { loadSystemConfig, saveSystemConfig, selectSystemConfig, selectSystemConfigSaving, setMeetingsConfig } from '@/store/modules/orgCustomization';
+import { loadSystemConfig, clearMeetingTypes, saveSystemConfig, selectSystemConfig, selectSystemConfigSaving, setMeetingsConfig } from '@/store/modules/orgCustomization';
 import { getTaskTypeDefinition } from '@/lib/tasks/taskTypes';
 import { getDefaultFieldOptions } from '@/lib/tasks/typeFieldSchemas';
-import type { OptionConfig, SystemConfig, TaskConfig, TaskFieldOptionConfig } from '@/types/orgCustomization';
+import type { MeetingTypeConfig, OptionConfig, SystemConfig, TaskConfig, TaskFieldOptionConfig } from '@/types/orgCustomization';
 
 const headerCell = 'px-4 py-2 text-left text-xs font-medium uppercase text-gray-500 dark:text-gray-400';
 const bodyCell = 'px-4 py-2 text-sm text-gray-900 dark:text-gray-100';
@@ -66,16 +66,17 @@ const MODULE_SECTIONS: Record<ModuleKey, { title: string; fields: Record<string,
   },
   meetings: {
     title: 'Meetings Page',
-    fields: { filter: 'Advanced Filters', filter_type: 'Meeting Type Filter', panel: 'Detail Panels', section: 'Detail Sections' },
+    fields: { filter: 'Advanced Filters', panel: 'Detail Panels', section: 'Detail Sections' },
   },
 };
 
 const MODULE_KEYS = Object.keys(MODULE_SECTIONS) as ModuleKey[];
 
-type ConfigPage = 'task' | ModuleKey;
+type ConfigPage = 'task' | 'meeting' | ModuleKey;
 
 const PAGE_ICONS: Record<ConfigPage, LucideIcon> = {
   task: CheckSquare,
+  meeting: Users,
   csm: Headset,
   decisions: GitBranch,
   campaigns: Megaphone,
@@ -95,6 +96,12 @@ const CONFIG_PAGES: { key: ConfigPage; title: string; icon: LucideIcon; items: {
       { id: 'task-priorities', title: 'Task Priorities' },
       { id: 'task-dropdown-options', title: 'Dropdown Options' },
     ],
+  },
+  {
+    key: 'meeting',
+    title: 'Meetings',
+    icon: PAGE_ICONS.meeting,
+    items: [{ id: 'meeting-types', title: 'Meeting Types' }],
   },
   ...MODULE_KEYS.map((module) => ({
     key: module,
@@ -249,6 +256,7 @@ export default function SystemConfigPage() {
   const [optionRows, setOptionRows] = useState<OptionRow[]>([]);
   const [optionType, setOptionType] = useState('');
   const [moduleOptions, setModuleOptions] = useState<Record<ModuleKey, OptionConfig[]>>({ csm: [], decisions: [], campaigns: [], navigation: [], tasks: [], meetings: [] });
+  const [meetingTypes, setMeetingTypeRows] = useState<MeetingTypeConfig[]>([]);
   const [activePage, setActivePage] = useState<ConfigPage | 'all'>('all');
   const [scrollTarget, setScrollTarget] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState('task-types');
@@ -286,6 +294,7 @@ export default function SystemConfigPage() {
   const loadConfig = (next: SystemConfig) => {
     setConfig({ ...next.task, can_edit: next.can_edit });
     setOptionRows(buildOptionRows(next.task.task_field_options));
+    setMeetingTypeRows(next.meeting.meeting_types);
     setModuleOptions({ csm: next.csm.options, decisions: next.decisions.options, campaigns: next.campaigns.options, navigation: next.navigation.options, tasks: next.tasks.options, meetings: next.meetings.options });
   };
 
@@ -333,6 +342,9 @@ export default function SystemConfigPage() {
       [module]: prev[module].map((row) => (row === target ? { ...row, ...patch } : row)),
     }));
 
+  const updateMeetingType = (key: string, patch: Partial<MeetingTypeConfig>) =>
+    setMeetingTypeRows((prev) => prev.map((item) => (item.key === key ? { ...item, ...patch } : item)));
+
   const handleSave = async () => {
     if (!config || !projectId) return;
     const invalid = findInvalidOption(MODULE_KEYS.flatMap((module) => moduleOptions[module]));
@@ -350,6 +362,7 @@ export default function SystemConfigPage() {
             task_priorities: config.task_priorities,
             task_field_options: optionRowsToSave(optionRows),
           },
+          meeting: { meeting_types: meetingTypes },
           csm: { options: moduleOptions.csm },
           decisions: { options: moduleOptions.decisions },
           campaigns: { options: moduleOptions.campaigns },
@@ -365,6 +378,7 @@ export default function SystemConfigPage() {
       storeNavigationConfig(projectId, { ...saved.navigation, can_edit: saved.can_edit });
       storeTasksModuleConfig(projectId, { ...saved.tasks, can_edit: saved.can_edit });
       dispatch(setMeetingsConfig({ projectId, options: saved.meetings.options }));
+      dispatch(clearMeetingTypes(projectId));
       toast.success('System configuration saved');
     } catch (message) {
       toast.error(typeof message === 'string' ? message : 'Failed to save system configuration');
@@ -648,6 +662,49 @@ export default function SystemConfigPage() {
                 ))}
               </div>
 
+              </section>
+              )}
+
+              {(activePage === 'all' || activePage === 'meeting') && (
+              <section className="space-y-3">
+                <h2 className={sectionTitle}>Meetings</h2>
+                <div id="meeting-types" className="scroll-mt-32 space-y-1">
+                  <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">Meeting Types</h3>
+                  <table className={tableClass}>
+                    <thead>
+                      <tr>
+                        <th className={headerCell}>Enabled</th>
+                        <th className={headerCell}>Type</th>
+                        <th className={headerCell}>Label</th>
+                        <th className={headerCell}>Order</th>
+                      </tr>
+                    </thead>
+                    <tbody className={bodyClass}>
+                      {meetingTypes.map((item) => (
+                        <tr key={item.key}>
+                          <td className={bodyCell}>
+                            <Checkbox
+                              checked={item.enabled}
+                              onCheckedChange={(checked) => updateMeetingType(item.key, { enabled: checked === true })}
+                              aria-label={`Enable ${item.default_label}`}
+                            />
+                          </td>
+                          <td className={bodyCell}>{item.default_label}</td>
+                          <td className={bodyCell}>
+                            <LabelInput
+                              value={item.label}
+                              placeholder={item.default_label}
+                              onChange={(label) => updateMeetingType(item.key, { label })}
+                            />
+                          </td>
+                          <td className={bodyCell}>
+                            <OrderInput value={item.order} onChange={(order) => updateMeetingType(item.key, { order })} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </section>
               )}
 

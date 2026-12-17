@@ -17,6 +17,7 @@ import type {
   ArtifactLinkCreateRequest,
   MeetingListQueryParams,
   MeetingListItem,
+  MeetingTypeOption,
   MeetingListParticipant,
   MeetingListTag,
   KnowledgeNavigationLink,
@@ -284,6 +285,12 @@ function normalizeMeetingListItem(raw: Record<string, unknown>): MeetingListItem
 }
 
 export const MeetingsAPI = {
+  /** Meeting types the backend allows for this project (disabled built-in types already removed). */
+  async listMeetingTypes(projectId: number | string): Promise<MeetingTypeOption[]> {
+    const response = await api.get<{ meeting_types: MeetingTypeOption[] }>(`${basePath(projectId)}/types/`);
+    return response.data.meeting_types;
+  },
+
   /**
    * Paginated knowledge-discovery list (strict filters). Prefer for meetings hub list UI.
    */

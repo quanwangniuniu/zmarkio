@@ -2,17 +2,19 @@ import { createAsyncThunk, createSlice, type PayloadAction } from '@reduxjs/tool
 import { fetchSystemConfig, saveSystemConfig as putSystemConfig } from '@/lib/api/orgCustomizationApi';
 import { getApiErrorDetail } from '@/lib/api/errorMessage';
 import type { OptionConfig, SystemConfig, SystemConfigUpdate } from '@/types/orgCustomization';
+import type { MeetingTypeOption } from '@/types/meeting';
 
 type ProjectId = number | string;
 
 export interface OrgCustomizationState {
   systemConfigs: Record<string, SystemConfig>;
   meetingsConfigs: Record<string, OptionConfig[]>;
+  meetingTypes: Record<string, MeetingTypeOption[]>;
   loading: boolean;
   saving: boolean;
 }
 
-const initialState: OrgCustomizationState = { systemConfigs: {}, meetingsConfigs: {}, loading: false, saving: false };
+const initialState: OrgCustomizationState = { systemConfigs: {}, meetingsConfigs: {}, meetingTypes: {}, loading: false, saving: false };
 
 export const loadSystemConfig = createAsyncThunk<SystemConfig, ProjectId, { rejectValue: string }>(
   'orgCustomization/loadSystemConfig',
@@ -44,6 +46,12 @@ const orgCustomizationSlice = createSlice({
     setMeetingsConfig(state, action: PayloadAction<{ projectId: ProjectId; options: OptionConfig[] }>) {
       state.meetingsConfigs[String(action.payload.projectId)] = action.payload.options;
     },
+    setMeetingTypes(state, action: PayloadAction<{ projectId: ProjectId; meetingTypes: MeetingTypeOption[] }>) {
+      state.meetingTypes[String(action.payload.projectId)] = action.payload.meetingTypes;
+    },
+    clearMeetingTypes(state, action: PayloadAction<ProjectId>) {
+      delete state.meetingTypes[String(action.payload)];
+    },
   },
   extraReducers: (builder) =>
     builder
@@ -69,5 +77,5 @@ const orgCustomizationSlice = createSlice({
       }),
 });
 
-export const { setMeetingsConfig } = orgCustomizationSlice.actions;
+export const { clearMeetingTypes, setMeetingsConfig, setMeetingTypes } = orgCustomizationSlice.actions;
 export default orgCustomizationSlice.reducer;

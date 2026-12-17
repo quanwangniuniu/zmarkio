@@ -14,16 +14,7 @@ export const selectHiddenMeetingOptions = createSelector(
   (options) => (options ?? []).filter((o) => !o.enabled).map((o) => o.value),
 );
 
-type MeetingTypeOption = { slug: string; label: string };
+export const selectMeetingTypes = (state: RootState, projectId?: number | string) =>
+  projectId === undefined ? undefined : state.orgCustomization.meetingTypes[String(projectId)];
 
-export const selectMeetingTypeFilterOptions = createSelector(
-  [selectMeetingsConfig, (_state: RootState, _projectId: number | string | undefined, types: MeetingTypeOption[]) => types],
-  (options, types) => {
-    const config = new Map((options ?? []).filter((o) => o.field === 'filter_type').map((o) => [o.value, o]));
-    const order = (slug: string) => config.get(slug)?.order ?? Number.MAX_SAFE_INTEGER;
-    return types
-      .filter((type) => config.get(type.slug)?.enabled !== false)
-      .map((type) => ({ slug: type.slug, label: config.get(type.slug)?.label || type.label }))
-      .sort((a, b) => order(a.slug) - order(b.slug));
-  },
-);
+export const selectMeetingTypeOptions = createSelector([selectMeetingTypes], (meetingTypes) => meetingTypes ?? []);
