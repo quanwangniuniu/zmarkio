@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Textarea } from "@/components/ui/textarea";
 import type { DecisionOptionDraft } from "@/types/decision";
 
 interface Props {
@@ -65,6 +69,38 @@ export default function DecisionOptionsSection({
     commit(next);
   };
 
+  const renderOptionEditor = (text: string, index: number) => {
+    const label = `Option ${index + 1}`;
+    const props = {
+      "aria-label": label,
+      placeholder: label,
+      value: text,
+      onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+        updateText(index, event.target.value),
+      onBlur: () => commitText(index),
+    };
+
+    // Keep the editor mounted while removing line breaks from a saved option.
+    if (/[\r\n]/.test(text) || /[\r\n]/.test(value[index]?.text ?? "")) {
+      return <Textarea {...props} className="min-w-0 flex-1 px-2.5 text-sm" />;
+    }
+
+    return (
+      <Input
+        {...props}
+        type="text"
+        className="h-8 min-w-0 flex-1 px-2.5 text-sm"
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+          }
+        }}
+      />
+    );
+  };
+
+  const selectedIndex = local.findIndex((option) => option.isSelected);
+
   return (
     <section id="decision-section-options">
       <div className="mb-2 sm:mb-3 flex items-center justify-between">
@@ -95,70 +131,49 @@ export default function DecisionOptionsSection({
           No options yet.
         </p>
       ) : (
-        <ul
+        <RadioGroup
           id="decision-field-options"
-          className="space-y-2 rounded-md transition"
+          aria-label="Options"
+          disabled={!editable}
+          value={selectedIndex < 0 ? "" : String(selectedIndex)}
+          onValueChange={(index) => selectOption(Number(index))}
+          className="rounded-md transition"
         >
           {local.map((opt, i) => (
-            <li
+            <div
               key={opt.id ?? `new-${i}`}
-              className="group flex items-start gap-2"
+              className="group flex min-w-0 items-start gap-2"
             >
+              <RadioGroupItem
+                value={String(i)}
+                aria-label={opt.text?.trim() || `Option ${i + 1}`}
+                className="mt-2 shrink-0 disabled:opacity-100"
+                // Radix only emits a value change for a different option.
+                onClick={i === selectedIndex ? () => selectOption(i) : undefined}
+              />
               {editable ? (
-                <button
-                  type="button"
-                  onClick={() => selectOption(i)}
-                  aria-label={
-                    opt.isSelected ? "Selected option" : "Mark as selected"
-                  }
-                  className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
-                    opt.isSelected
-                      ? "border-transparent bg-[#3CCED7] text-white"
-                      : "border-gray-300 text-transparent hover:border-[#3CCED7]"
-                  }`}
-                >
-                  <Check className="h-3 w-3" />
-                </button>
+                renderOptionEditor(opt.text ?? "", i)
               ) : (
-                <span
-                  aria-hidden="true"
-                  className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${
-                    opt.isSelected
-                      ? "bg-[#3CCED7] text-white"
-                      : "bg-gray-100 text-gray-300"
-                  }`}
-                >
-                  {opt.isSelected && <Check className="h-3 w-3" />}
-                </span>
-              )}
-              {editable ? (
-                <textarea
-                  value={opt.text ?? ""}
-                  onChange={(e) => updateText(i, e.target.value)}
-                  onBlur={() => commitText(i)}
-                  rows={1}
-                  placeholder={`Option ${i + 1}`}
-                  className="min-h-[32px] w-full resize-none rounded-md border border-gray-200 bg-white px-2.5 py-1.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none transition focus:border-[#3CCED7] focus:ring-2 focus:ring-[#3CCED7]/30"
-                />
-              ) : (
-                <span className="min-h-[32px] flex-1 break-words whitespace-pre-wrap py-1 text-sm text-gray-900">
+                <span className="min-h-[32px] min-w-0 flex-1 break-words whitespace-pre-wrap py-1 text-sm text-gray-900">
                   {opt.text || <span className="text-gray-400">—</span>}
                 </span>
               )}
               {editable && (
-                <button
+                <Button
+                  variant="ghost"
+                  size="icon"
                   type="button"
                   onClick={() => deleteOption(i)}
                   aria-label="Delete option"
                   title="Delete"
-                  className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-gray-400 transition hover:bg-rose-50 hover:text-rose-600 sm:opacity-0 sm:group-hover:opacity-100"
+                  className="mt-0.5 h-7 w-7 shrink-0 text-gray-400 hover:bg-rose-50 hover:text-rose-600 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                </Button>
               )}
-            </li>
+            </div>
           ))}
-        </ul>
+        </RadioGroup>
       )}
 
       {(error || selectedError) && (
@@ -173,14 +188,16 @@ export default function DecisionOptionsSection({
       )}
 
       {editable && (
-        <button
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           onClick={addOption}
-          className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-500 transition hover:border-[#3CCED7]/60 hover:text-[#3CCED7] sm:w-auto"
+          className="mt-3 w-full gap-1.5 border-dashed text-muted-foreground sm:w-auto"
         >
           <Plus className="h-3.5 w-3.5" />
           Add option
-        </button>
+        </Button>
       )}
     </section>
   );

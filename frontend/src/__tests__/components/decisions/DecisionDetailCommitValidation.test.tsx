@@ -164,8 +164,8 @@ it('clears both option errors after saving options and keeps the title error', a
   fireEvent.click(area.getByRole('button', { name: 'Add option' }));
   await waitFor(() => expect(area.queryByText(messages.options)).not.toBeInTheDocument());
   expect(area.queryByText(messages.selectedOption)).not.toBeInTheDocument();
-  fireEvent.click(area.getAllByRole('button', { name: 'Mark as selected' })[1]);
-  await waitFor(() => expect(area.getByRole('button', { name: 'Selected option' })).toBeVisible());
+  fireEvent.click(area.getByRole('radio', { name: 'Option 2' }));
+  await waitFor(() => expect(area.getByRole('radio', { name: 'Option 2' })).toBeChecked());
   expect(DecisionAPI.patchDraft).toHaveBeenLastCalledWith(
     '1',
     {
