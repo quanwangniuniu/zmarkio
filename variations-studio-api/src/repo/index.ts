@@ -32,3 +32,15 @@ export {
 
 export type { VariationListFilter } from './list.repo';
 export { countVariations, listVariations, listVariationsAfter } from './list.repo';
+
+export type { LibraryKind, LibraryRow, LibraryFilter } from './library.repo';
+export {
+  LIBRARY_KINDS,
+  isLibraryKind,
+  listLibraryItems,
+  findLibraryItem,
+  findLibraryItemsBy,
+  insertLibraryItem,
+  updateLibraryItem,
+  deleteLibraryItem,
+} from './library.repo';

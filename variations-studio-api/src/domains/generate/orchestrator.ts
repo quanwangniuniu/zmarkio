@@ -44,7 +44,7 @@ function parseCount(raw: unknown): number {
   throw new ApiError(400, 'count must be an integer');
 }
 
-async function generateCopies(
+export async function generateCopies(
   spec: PlatformSpec,
   userPrompt: string,
   count: number,
