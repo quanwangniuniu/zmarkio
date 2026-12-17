@@ -240,6 +240,20 @@ export interface DecisionCommitResponse {
 
 export type DecisionQuality = 'GOOD' | 'ACCEPTABLE' | 'POOR';
 
+export interface DecisionHistoryItem {
+  id: number;
+  fromStatus: DecisionStatus;
+  toStatus: DecisionStatus;
+  actorId: number | null;
+  actorName: string | null;
+  timestamp: string;
+}
+
+export interface DecisionHistoryResponse {
+  items: DecisionHistoryItem[];
+  nextPageToken: string | null;
+}
+
 export interface DecisionReviewPayload {
   outcomeText: string;
   reflectionText: string;
