@@ -8,8 +8,8 @@ jest.mock('@/lib/api/chatApi', () => ({
 
 const mockSearch = searchMessages as jest.Mock;
 
-const Q1 = 'q1-performance';
-const Q2 = 'q2-campaign';
+const Q1 = 1;
+const Q2 = 2;
 
 const message1 = { id: 1, project_id: 1 };
 const message2 = { id: 2, project_id: 2 };
@@ -118,18 +118,6 @@ describe('useMessageSearch', () => {
     );
 
     expect(result.current.results).toEqual([message2]);
-  });
-
-  it('does not search when no project is selected', async () => {
-    const { result } = renderHook(() => useMessageSearch(null));
-
-    act(() => result.current.setQuery('first'));
-
-    await advanceSearch();
-
-    expect(mockSearch).not.toHaveBeenCalled();
-    expect(result.current.results).toEqual([]);
-    expect(result.current.total).toBe(0);
   });
 
   it('ignores cancelled responses after the project changes', async () => {

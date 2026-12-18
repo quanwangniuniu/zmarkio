@@ -27,7 +27,7 @@ const DEFAULT_FILTERS: SearchFilters = {
 const DEBOUNCE_MS = 300;
 const PAGE_SIZE = 20;
 
-export function useMessageSearch(projectScope?: number | string | null) {
+export function useMessageSearch(projectScope: number) {
   const [query, setQueryRaw] = useState('');
   const [filters, setFilters] = useState<SearchFilters>(DEFAULT_FILTERS);
   const [results, setResults] = useState<MessageSearchResult[]>([]);
@@ -46,7 +46,7 @@ export function useMessageSearch(projectScope?: number | string | null) {
 
     const hasFilters = !!(f.fromUser || f.inChat || f.has || f.dateAfter || f.dateBefore || f.threadsOnly || f.mentionsMe);
 
-    if (projectScope == null || (q.trim().length < 2 && !hasFilters)) {
+    if (q.trim().length < 2 && !hasFilters) {
       setResults([]);
       setTotal(0);
       setNextCursor(null);

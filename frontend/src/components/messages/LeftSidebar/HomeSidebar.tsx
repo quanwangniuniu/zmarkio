@@ -30,7 +30,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import SidebarChatRow from './SidebarChatRow';
 import { MAX_CHANNEL_NAME_LENGTH, MAX_SIDEBAR_SECTION_NAME_LENGTH, limitName, normalizeLimitedName } from '@/lib/messages/nameLimits';
 
-
 function normalizeChat(c: Chat): Chat {
   const raw = c.project_id ?? (c as { project?: number }).project;
   const project_id = Number(raw);
@@ -546,7 +545,7 @@ export default function HomeSidebar({
   onOpenChannelDetails,
 }: HomeSidebarProps) {
   const currentUserId = useAuthStore((s) => (s.user?.id ? Number(s.user.id) : null));
-  const currentUsername = useAuthStore((s) => s.user?.username ?? null)
+  const currentUsername = useAuthStore((s) => s.user?.username ?? null);
 
   // ---- custom sidebar sections ----
   const {
@@ -1134,11 +1133,11 @@ export default function HomeSidebar({
     );
   };
 
-  const tabItems: { id: MessagesNavView; icon: React.ReactNode; testid: string }[] = [
-    { id: 'home', icon: <Home className="w-3.5 h-3.5" />, testid: 'messages-nav-home' },
-    { id: 'dms', icon: <MessageSquare className="w-3.5 h-3.5" />, testid: 'messages-nav-dms' },
-    { id: 'activity', icon: <Bell className="w-3.5 h-3.5" />, testid: 'messages-nav-activity' },
-    { id: 'files', icon: <FolderOpen className="w-3.5 h-3.5" />, testid: 'messages-nav-files' },
+  const tabItems: { id: MessagesNavView; label: string; icon: React.ReactNode; testid: string }[] = [
+    { id: 'home', label: 'Home', icon: <Home className="w-3.5 h-3.5" />, testid: 'messages-nav-home' },
+    { id: 'dms', label: 'DMs', icon: <MessageSquare className="w-3.5 h-3.5" />, testid: 'messages-nav-dms' },
+    { id: 'activity', label: 'Activity', icon: <Bell className="w-3.5 h-3.5" />, testid: 'messages-nav-activity' },
+    { id: 'files', label: 'Files', icon: <FolderOpen className="w-3.5 h-3.5" />, testid: 'messages-nav-files' },
   ];
 
   const visibleTabItems = visibleMessagesTabs(messageOptions).flatMap((id) => {

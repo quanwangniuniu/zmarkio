@@ -20,7 +20,7 @@ import type { OptionConfig } from '@/types/orgCustomization';
 import { messagesFilterLabel, visibleMessagesFilters, type MessagesFilterKey } from '@/lib/messages/messagesModuleConfig';
 
 interface Props {
-  projectId: number | string | null;
+  projectId: number;
   messageOptions?: OptionConfig[];
   chats?: Chat[];
   onSelectResult: (result: MessageSearchResult) => void;
@@ -35,17 +35,18 @@ type FilterKey = MessagesFilterKey;
 
 interface FilterOption {
   key: FilterKey;
+  label: string;
   shortcut: string;
   icon: React.ReactNode;
 }
 
 const FILTER_OPTIONS: FilterOption[] = [
-  { key: 'fromUser',       shortcut: 'from:',   icon: <User className="h-4 w-4" /> },
-  { key: 'inChat',         shortcut: 'in:',     icon: <Hash className="h-4 w-4" /> },
-  { key: 'inConversation', shortcut: 'in:',     icon: <MessageSquare className="h-4 w-4" /> },
-  { key: 'has',            shortcut: 'has:',    icon: <Paperclip className="h-4 w-4" /> },
-  { key: 'dateAfter',      shortcut: 'after:',  icon: <Calendar className="h-4 w-4" /> },
-  { key: 'dateBefore',     shortcut: 'before:', icon: <Calendar className="h-4 w-4" /> },
+  { key: 'fromUser',       label: 'From someone',    shortcut: 'from:',   icon: <User className="h-4 w-4" /> },
+  { key: 'inChat',         label: 'In channel',       shortcut: 'in:',     icon: <Hash className="h-4 w-4" /> },
+  { key: 'inConversation', label: 'In conversation',  shortcut: 'in:',     icon: <MessageSquare className="h-4 w-4" /> },
+  { key: 'has',            label: 'Has file',         shortcut: 'has:',    icon: <Paperclip className="h-4 w-4" /> },
+  { key: 'dateAfter',      label: 'After date',       shortcut: 'after:',  icon: <Calendar className="h-4 w-4" /> },
+  { key: 'dateBefore',     label: 'Before date',      shortcut: 'before:', icon: <Calendar className="h-4 w-4" /> },
 ];
 
 // ── Active filter chip ─────────────────────────────────────────────────────

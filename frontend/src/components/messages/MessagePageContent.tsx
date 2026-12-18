@@ -107,6 +107,7 @@ export default function MessagePageContent() {
   }, [selectedProjectId, activeProject, activeProjectKey, projects]);
 
   const messagesConfigProjectId = selectedProject?.id;
+  const searchProjectId = Number(selectedProject?.id);
 
   const messagesConfig = useSelector((state: RootState) =>
     selectSystemConfig(state, messagesConfigProjectId)
@@ -718,10 +719,10 @@ export default function MessagePageContent() {
           )
         }
         chatPanel={
-          isSearchOpen ? (
+          isSearchOpen && Number.isSafeInteger(searchProjectId) && searchProjectId > 0 ? (
             <div className="h-full">
               <SearchPanel
-                projectId={selectedProjectId}
+                projectId={searchProjectId}
                 messageOptions={messagesConfig?.options}
                 chats={chats}
                 onSelectResult={handleSelectSearchResult}

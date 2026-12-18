@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { X } from 'lucide-react';
 import type { Chat } from '@/types/chat';
 import type { ProjectMemberData } from '@/lib/api/projectApi';
@@ -62,13 +62,10 @@ export default function SlackMessagesLayout({
 
   const [navView, setNavView] = useState<MessagesNavView>(defaultTab);
 
+  // Fall back to the default available tab if the selected tab is disabled.
   const activeView = visibleMessagesTabs(messageOptions).includes(navView)
     ? navView
     : defaultTab;
-
-  useEffect(() => {
-    setNavView(activeView);
-  }, [activeView]);
 
   const sidebarContent = (
     <HomeSidebar
