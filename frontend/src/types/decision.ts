@@ -139,6 +139,7 @@ export interface DecisionCommittedResponse {
   reasoning?: string | null;
   createdAt?: string;
   createdBy?: number | null;
+  plannedDecisionDate?: string | null;
   committedAt?: string | null;
   approvedAt?: string | null;
   approvedBy?: number | null;

@@ -110,8 +110,9 @@ export default function DecisionTreeDetailPanel({
     [committed?.options, detail.draft?.options],
   );
   const projectSeq = detail.draft?.projectSeq ?? committed?.projectSeq ?? null;
-  const plannedDecisionDate =
-    (detail.draft as { plannedDecisionDate?: string | null } | null)?.plannedDecisionDate ?? null;
+  const plannedDecisionDate = detail.draft
+    ? detail.draft.plannedDecisionDate ?? null
+    : committed?.plannedDecisionDate ?? null;
   const originMeeting =
     (detail.draft?.origin_meeting ?? committed?.origin_meeting) ?? null;
 
