@@ -1,9 +1,10 @@
 /**
  * Open the detail page, confirm a commit, and check each server error at its field.
- * Then edit a draft with multiple errors and verify that saving options clears
- * the option messages while preserving the unrelated title message.
+ * Then edit a draft with multiple errors and verify that saving options or signals
+ * clears their messages while preserving the unrelated title message.
  */
 import React from 'react';
+import toast from 'react-hot-toast';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import DecisionDetailPage from '@/app/(project)/decisions/[decisionId]/page';
 import { DecisionAPI } from '@/lib/api/decisionApi';
@@ -40,6 +41,7 @@ jest.mock('@/lib/api/decisionApi', () => ({
     getDecision: jest.fn(),
     getDraft: jest.fn(),
     listSignals: jest.fn(),
+    createSignal: jest.fn(),
     patchDraft: jest.fn(),
     commit: jest.fn(),
   },
@@ -174,4 +176,49 @@ it('clears both option errors after saving options and keeps the title error', a
     10
   );
   expect(fieldArea('title').getByText(messages.title)).toBeVisible();
+});
+
+async function openSignalDialogWithErrors() {
+  await submitDraft({ title: '' }, ['title', 'signals'], false);
+  const area = fieldArea('signals');
+  expect(area.getByText(messages.signals)).toBeVisible();
+  fireEvent.click(area.getByRole('button', { name: 'Add signal' }));
+  return screen.findByRole('dialog', { name: 'Add signal' });
+}
+
+it.each([true, false])('clears only the signals error after creation (reload succeeds: %s)', async (reloadSucceeds) => {
+  const dialog = await openSignalDialogWithErrors();
+  const signal = { id: 2, displayText: 'New evidence' };
+  (DecisionAPI.createSignal as jest.Mock).mockResolvedValueOnce(signal);
+  const reload = DecisionAPI.listSignals as jest.Mock;
+  reload.mockClear();
+  if (reloadSucceeds) reload.mockResolvedValueOnce({ items: [signal] });
+  else reload.mockRejectedValueOnce(new Error('Reload failed'));
+
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Add signal' }));
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  expect(DecisionAPI.createSignal).toHaveBeenCalledTimes(1);
+  expect(reload).toHaveBeenCalledTimes(1);
+  const area = fieldArea('signals');
+  if (reloadSucceeds) expect(area.getByText(signal.displayText)).toBeVisible();
+  else expect(toast.error).toHaveBeenCalledWith('Reload failed');
+  expect(area.queryByText(messages.signals)).not.toBeInTheDocument();
+  expect(fieldArea('title').getByText(messages.title)).toBeVisible();
+});
+
+it('keeps field errors when creating a signal fails', async () => {
+  const dialog = await openSignalDialogWithErrors();
+  (DecisionAPI.createSignal as jest.Mock).mockRejectedValueOnce(new Error('Creation failed'));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Add signal' }));
+  expect(await within(dialog).findByText('Creation failed')).toBeVisible();
+  expect(fieldArea('signals').getByText(messages.signals)).toBeVisible();
+  expect(fieldArea('title').getByText(messages.title)).toBeVisible();
+});
+
+it('keeps the signals error when creation is cancelled', async () => {
+  const dialog = await openSignalDialogWithErrors();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  expect(DecisionAPI.createSignal).not.toHaveBeenCalled();
+  expect(fieldArea('signals').getByText(messages.signals)).toBeVisible();
 });

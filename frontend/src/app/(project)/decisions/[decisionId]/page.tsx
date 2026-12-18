@@ -305,6 +305,7 @@ function DecisionDetailContent() {
       } else {
         await DecisionAPI.createSignal(decisionId, payload, projectId);
       }
+      clearFieldError("signals");
       toast.success(signalEdit?.id ? "Signal updated" : "Signal added");
       await detail.refreshSignals();
     } catch (err: any) {
