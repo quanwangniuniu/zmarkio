@@ -15,6 +15,8 @@ public interface IDecisionRepository
 {
 
     Task<DecisionListResponse> ListAsync(int? projectId, DecisionListQuery query, CancellationToken ct);
+    Task<IReadOnlyList<DecisionDueForReviewItemDto>> ListDueForReviewAsync(int? projectId, DateTimeOffset asOf, CancellationToken ct);
+    Task<int> CountDueForReviewAsync(int? projectId, DateTimeOffset asOf, CancellationToken ct);
     Task<DecisionDetailDto?> GetAsync(string lookup, CancellationToken ct);
     Task<DecisionDetailDto> CreateAsync(int? projectId, int? actorId, CreateDecisionDraftRequest request, CancellationToken ct);
     Task<DecisionDetailDto?> UpdateDraftAsync(string lookup, int? actorId, UpdateDecisionDraftRequest request, CancellationToken ct);
@@ -91,6 +93,27 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
         return Task.FromResult(new DecisionListResponse(page, items.Count > pageSize
             ? new DecisionListPosition(page[^1].CreatedAt, page[^1].Id).Encode() : null));
     }
+
+    public Task<IReadOnlyList<DecisionDueForReviewItemDto>> ListDueForReviewAsync(int? projectId, DateTimeOffset asOf, CancellationToken ct)
+    {
+        IReadOnlyList<DecisionDueForReviewItemDto> items = DueForReview(projectId, asOf)
+            .OrderBy(decision => decision.PlannedDecisionDate)
+            .ThenBy(decision => decision.Id)
+            .Select(decision => new DecisionDueForReviewItemDto(
+                ToSummary(decision), decision.PlannedDecisionDate!.Value,
+                DecisionDueForReviewItemDto.CalculateDaysOverdue(asOf, decision.PlannedDecisionDate.Value)))
+            .ToList();
+        return Task.FromResult(items);
+    }
+
+    public Task<int> CountDueForReviewAsync(int? projectId, DateTimeOffset asOf, CancellationToken ct) =>
+        Task.FromResult(DueForReview(projectId, asOf).Count());
+
+    private IEnumerable<DecisionRecord> DueForReview(int? projectId, DateTimeOffset asOf) =>
+        _decisions.Values
+            .Where(decision => !projectId.HasValue || decision.ProjectId == projectId)
+            .Where(decision => decision.Status == DecisionStatus.COMMITTED)
+            .Where(decision => decision.PlannedDecisionDate.HasValue && decision.PlannedDecisionDate <= asOf);
 
     public Task<DecisionDetailDto?> GetAsync(string lookup, CancellationToken ct)
     {
