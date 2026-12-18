@@ -54,7 +54,7 @@ export default function MessagePageContent() {
   const dispatch = useDispatch<AppDispatch>();
   const projects = useProjectStore((s) => s.projects);
   const hasProjectStoreHydrated = useProjectStore((s) => s.hasHydrated);
-  const selectedProjectId = useChatStore((state) => state.selectedProjectId);
+  const chatSelectedProjectId = useChatStore((state) => state.selectedProjectId);
   const setSelectedProjectId = useChatStore((state) => state.setSelectedProjectId);
   const systemConfig = useSelector((state: RootState) =>
     selectSystemConfig(state, activeProject?.id)
@@ -81,30 +81,23 @@ export default function MessagePageContent() {
     [activeProject?.slug, activeProject?.id],
   );
 
+  const selectedProjectId = chatSelectedProjectId ?? activeProjectKey;
+
   const previousActiveProjectKey = useRef(activeProjectKey);
 
   const selectedProject = useMemo(() => {
-    if (selectedProjectId == null) return null;
-
-    if (
-      activeProject &&
-      projectKeysMatch(
-        selectedProjectId,
-        activeProjectKey,
-        activeProject,
-      )
-    ) {
+    if (chatSelectedProjectId == null) {
       return activeProject;
     }
 
     return projects.find((project) =>
       projectKeysMatch(
-        selectedProjectId,
+        chatSelectedProjectId,
         preferredProjectKey(project),
         project,
       )
     ) ?? null;
-  }, [selectedProjectId, activeProject, activeProjectKey, projects]);
+  }, [chatSelectedProjectId, activeProject, projects]);
 
   const messagesConfigProjectId = selectedProject?.id;
   const searchProjectId = Number(selectedProject?.id);
@@ -113,10 +106,13 @@ export default function MessagePageContent() {
     selectSystemConfig(state, messagesConfigProjectId)
   )?.messages;
   useEffect(() => {
-    if (messagesConfigProjectId != null) {
+    if (
+      messagesConfigProjectId != null &&
+      String(messagesConfigProjectId) !== String(activeProject?.id)
+    ) {
       dispatch(loadSystemConfig(messagesConfigProjectId));
     }
-  }, [messagesConfigProjectId, dispatch]);
+  }, [messagesConfigProjectId, activeProject?.id, dispatch]);
 
   // Chat store state
   const currentChatId = useChatStore(state => state.currentChatId);
@@ -211,10 +207,10 @@ export default function MessagePageContent() {
 
     previousActiveProjectKey.current = activeProjectKey;
 
-    if (selectedProjectId == null || globalProjectChanged) {
-      setSelectedProjectId(activeProjectKey);
+    if (globalProjectChanged) {
+      setSelectedProjectId(null);
     }
-  }, [activeProjectKey, activeProject, selectedProjectId, setSelectedProjectId]);
+  }, [activeProjectKey, activeProject, setSelectedProjectId]);
 
   const syncSelectedProject = useCallback(
     (raw: number | string | null | undefined) => {
@@ -233,11 +229,12 @@ export default function MessagePageContent() {
 
       const next = normalizeProjectKey(raw, targetProject);
 
-      if (
-        next != null &&
-        !projectKeysMatch(next, selectedProjectId, targetProject)
-      ) {
-        setSelectedProjectId(next);
+      if (next != null && !projectKeysMatch(next, selectedProjectId, targetProject)) {
+        setSelectedProjectId(
+          projectKeysMatch(next, activeProjectKey, activeProject)
+            ? null
+            : next
+        );
       }
 
       return next;
@@ -376,7 +373,11 @@ export default function MessagePageContent() {
 
     switchingFromChatSlugRef.current = chatSlugFromPath;
 
-    setSelectedProjectId(nextProjectKey);
+    setSelectedProjectId(
+      projectKeysMatch(nextProjectKey, activeProjectKey, activeProject)
+        ? null
+        : nextProjectKey
+    );
     setCurrentChat(null);
 
     setSearchQuery('');
