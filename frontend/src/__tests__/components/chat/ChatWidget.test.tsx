@@ -1,9 +1,8 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
-
+import { useSelector } from 'react-redux';
 import ChatWidget from '@/components/chat/ChatWidget';
-import { isMessagesNavEnabled } from '@/lib/navigation/navigationConfig';
 import { isMessagesPanelEnabled } from '@/lib/messages/messagesModuleConfig';
 import { useChatData } from '@/hooks/useChatData';
 import { useNotificationSSE } from '@/hooks/useNotificationSSE';
@@ -47,16 +46,8 @@ jest.mock('@/lib/chatStore', () => ({
     selector(mockChatState),
 }));
 
-jest.mock('@/lib/navigation/navigationConfig', () => ({
-  isMessagesNavEnabled: jest.fn(),
-}));
-
 jest.mock('@/lib/messages/messagesModuleConfig', () => ({
   isMessagesPanelEnabled: jest.fn(),
-}));
-
-jest.mock('@/lib/orgCustomization/configLoader', () => ({
-  useOptionConfigVersion: jest.fn(),
 }));
 
 jest.mock('@/hooks/useChatData', () => ({
@@ -79,7 +70,25 @@ jest.mock('@/components/chat/ChatWidgetWindow', () => ({
   default: () => <div data-testid="chat-widget-window" />,
 }));
 
-const mockNavEnabled = isMessagesNavEnabled as jest.Mock;
+const mockUseSelector = jest.mocked(useSelector);
+
+const mockNavigationConfig = (enabled: boolean) => {
+  mockUseSelector.mockReturnValue({
+    navigation: {
+      options: [
+        {
+          field: 'collaborate',
+          value: 'messages',
+          enabled,
+        },
+      ],
+    },
+    messages: {
+      options: [],
+    },
+  });
+};
+
 const mockPanelEnabled = isMessagesPanelEnabled as jest.Mock;
 const mockUseChatData = useChatData as jest.Mock;
 
@@ -87,7 +96,7 @@ describe('ChatWidget — Messages configuration', () => {
   beforeEach(() => {
     jest.clearAllMocks();
 
-    mockNavEnabled.mockReturnValue(true);
+    mockNavigationConfig(true);
     mockPanelEnabled.mockReturnValue(true);
 
     mockChatState.isWidgetOpen = false;
@@ -107,7 +116,7 @@ describe('ChatWidget — Messages configuration', () => {
   ])(
     'respects navigation=%s and widget=%s configuration',
     (navEnabled, widgetEnabled, unreadCountNeeded) => {
-      mockNavEnabled.mockReturnValue(navEnabled);
+      mockNavigationConfig(navEnabled);
       mockPanelEnabled.mockReturnValue(widgetEnabled);
 
       render(<ChatWidget contextProjectId={1} />);
@@ -164,7 +173,7 @@ describe('ChatWidget — Messages configuration', () => {
   });
 
   it('fetches the unread count again when the widget is re-enabled', () => {
-    mockNavEnabled.mockReturnValue(false);
+    mockNavigationConfig(false);
     mockPanelEnabled.mockReturnValue(false);
 
     const { rerender } = render(
@@ -185,7 +194,7 @@ describe('ChatWidget — Messages configuration', () => {
   });
 
   it('does not treat a disabled widget as an active chat window', () => {
-    mockNavEnabled.mockReturnValue(true);
+    mockNavigationConfig(true);
     mockPanelEnabled.mockReturnValue(false);
     mockChatState.isWidgetOpen = true;
 

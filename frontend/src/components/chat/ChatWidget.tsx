@@ -11,9 +11,7 @@ import ChatWidgetWindow from './ChatWidgetWindow';
 import { useSelector } from 'react-redux';
 import type { RootState } from '@/store';
 import { selectSystemConfig } from '@/store/modules/orgCustomization';
-import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
 import { useProjectStore } from '@/lib/projectStore';
-import { isMessagesNavEnabled } from '@/lib/navigation/navigationConfig';
 import { isMessagesPanelEnabled } from '@/lib/messages/messagesModuleConfig';
 
 interface ChatWidgetProps {
@@ -24,7 +22,6 @@ interface ChatWidgetProps {
 export default function ChatWidget({ contextProjectId }: ChatWidgetProps = {}) {
   const pathname = usePathname();
 
-  useOptionConfigVersion();
   const activeProject = useProjectStore((s) => s.activeProject);
 
   const systemConfig = useSelector((state: RootState) =>
@@ -35,7 +32,10 @@ export default function ChatWidget({ contextProjectId }: ChatWidgetProps = {}) {
     systemConfig?.messages.options, 'chat_widget'
   );
 
-  const messagesNavEnabled = !activeProject || isMessagesNavEnabled();
+  const messagesNavEnabled = systemConfig?.navigation.options.find(
+    (option) => option.field === 'collaborate' && option.value === 'messages'
+  )?.enabled ?? true;
+
   const unreadCountNeeded = chatWidgetEnabled || messagesNavEnabled;
 
   // Use selectors for stable references

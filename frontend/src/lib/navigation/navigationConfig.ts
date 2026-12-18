@@ -48,5 +48,3 @@ export const configureNavItems = <T extends { key?: string; label: string }>(ite
 
 export const loadNavigationConfig = navigationConfigLoader.load;
 export const storeNavigationConfig = navigationConfigLoader.store;
-
-export const isMessagesNavEnabled = (): boolean => NAV_COLLABORATE.values.includes('messages');
