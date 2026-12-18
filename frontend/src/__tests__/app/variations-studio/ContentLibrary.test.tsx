@@ -12,6 +12,8 @@ jest.mock('@/components/dashboard/DashboardLayout', () => ({
   __esModule: true,
   default: ({ children }: React.PropsWithChildren) => children,
 }));
+let mockSearch = '';
+jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(mockSearch) }));
 jest.mock('@/lib/buildUrl', () => ({ useBuildUrl: () => (path: string) => path }));
 jest.mock('@/lib/projectStore', () => ({
   useProjectStore: (select: (state: { activeProject: { id: number }; hasHydrated: boolean }) => unknown) =>
@@ -25,7 +27,7 @@ jest.mock('react-hot-toast', () => ({
 const BASE = '/api/ad_copy_variation/library';
 const platforms: StudioPlatformSpec[] = [{
   id: 'meta', display_name: 'Meta', supports_copy_writes: true,
-  fields: ['Hook', 'Headline'].map(label => ({
+  fields: ['Hook', 'Headline', 'Description'].map(label => ({
     key: label.toLowerCase(), label, required: true, type: 'string', limits: {},
   })),
   cta: { kind: 'none' },
@@ -40,7 +42,7 @@ const source = {
 };
 const content = {
   ...stamp, id: 9, pattern_id: 5, parent_id: null, brief: 'Running shoe launch', platform: 'meta',
-  body: { cta: 'SHOP_NOW', hook: 'Ever run on air?', headline: 'Meet Cloud' }, score: 74.5, evaluation: { notes: 'Strong hook' },
+  body: { cta: 'SHOP_NOW', hook: 'Ever run on air?', headline: 'Meet Cloud', description: 'Light, fast and dry' }, score: 74.5, evaluation: { notes: 'Strong hook' },
   model_name: 'qwen', pattern, source, parent: null, versions: [],
 };
 
@@ -48,6 +50,7 @@ let get: jest.SpyInstance;
 let post: jest.SpyInstance;
 
 beforeEach(() => {
+  mockSearch = '';
   jest.spyOn(api, 'delete').mockRejectedValue({
     response: { status: 409, data: { error: 'This source still has linked items (patterns: 1). Delete those first.' } },
   });
@@ -79,9 +82,30 @@ it('opens a source with its linked patterns and follows the link', async () => {
   expect(await screen.findByText('Fast cuts')).toBeInTheDocument();
   expect(get).toHaveBeenCalledWith(`${BASE}/sources/`, { params: { project_id: 1, page: 1, page_size: 20 } });
 
-  fireEvent.click(screen.getByRole('button', { name: 'Question hook' }));
+  const link = screen.getByRole('link', { name: 'Question hook' });
+  expect(link).toHaveAttribute('href', '/variations-studio/library?kind=patterns&id=5');
+  expect(link).toHaveAttribute('target', '_blank');
+});
+
+it('opens the item named in the URL', async () => {
+  mockSearch = 'kind=patterns&id=5';
+  render(<ContentLibraryPage />);
+
   expect(await screen.findByText('Ask, then answer')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Viral patterns' })).toHaveAttribute('aria-current', 'page');
+});
+
+it('shows more of a long description', async () => {
+  jest.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(120);
+  jest.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(60);
+  render(<ContentLibraryPage />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Generated content' }));
+  fireEvent.click(await screen.findByText('Ever run on air?'));
+
+  expect(await screen.findByText('Light, fast and dry')).toHaveClass('line-clamp-3');
+  fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+  expect(screen.getByText('Light, fast and dry')).not.toHaveClass('line-clamp-3');
+  expect(screen.getByRole('button', { name: 'Show less' })).toBeInTheDocument();
 });
 
 it('applies a saved pattern to a new brief and opens the result', async () => {

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import toast from "react-hot-toast";
 import { ArrowLeft, Loader2, Plus, Search } from "lucide-react";
 
@@ -49,10 +50,12 @@ function ContentLibraryContent() {
   const activeProject = useProjectStore((state) => state.activeProject);
   const hasHydrated = useProjectStore((state) => state.hasHydrated);
   const projectId = activeProject?.id ?? null;
+  const searchParams = useSearchParams();
+  const linkedKind = TABS.find((tab) => tab.kind === searchParams.get("kind"))?.kind;
 
   const [ready, setReady] = useState(false);
   const [platforms, setPlatforms] = useState<StudioPlatformSpec[]>([]);
-  const [kind, setKind] = useState<LibraryKind>("sources");
+  const [kind, setKind] = useState<LibraryKind>(linkedKind ?? "sources");
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [platform, setPlatform] = useState("");
@@ -61,7 +64,9 @@ function ContentLibraryContent() {
   const [items, setItems] = useState<LibraryItem[]>([]);
   const [count, setCount] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(
+    linkedKind ? Number(searchParams.get("id")) || null : null,
+  );
   const [adding, setAdding] = useState<{ kind: AddableKind; sourceId?: number } | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
 

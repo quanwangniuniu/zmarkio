@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { ExternalLink, Loader2, Trash2 } from "lucide-react";
 
@@ -13,6 +13,8 @@ import {
   getLibraryItem,
   libraryErrorMessage,
 } from "@/lib/api/contentLibraryApi";
+import { useBuildUrl } from "@/lib/buildUrl";
+import { cn } from "@/lib/utils";
 import type { StudioPlatformSpec } from "@/types/adCopyVariation";
 import type {
   LibraryContent,
@@ -70,25 +72,25 @@ function LinkedList({
   kind,
   items,
   empty,
-  onOpen,
 }: {
   kind: LibraryKind;
   items: LibraryItem[] | undefined;
   empty: string;
-  onOpen: ItemDetailProps["onOpen"];
 }) {
+  const buildUrl = useBuildUrl();
   if (!items?.length) return <p className="text-[13px] text-gray-400">{empty}</p>;
   return (
     <ul className="space-y-1">
       {items.map((item) => (
         <li key={item.id}>
-          <button
-            type="button"
-            onClick={() => onOpen(kind, item.id)}
-            className="w-full truncate text-left text-[13px] text-[#1a9ba3] hover:underline"
+          <a
+            href={buildUrl(`/variations-studio/library?kind=${kind}&id=${item.id}`)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block truncate text-[13px] text-[#1a9ba3] hover:underline"
           >
             {itemTitle(kind, item)}
-          </button>
+          </a>
         </li>
       ))}
     </ul>
@@ -106,6 +108,34 @@ function UrlLink({ url }: { url: string }) {
       {url}
       <ExternalLink className="h-3 w-3 shrink-0" />
     </a>
+  );
+}
+
+function ClampedText({ text }: { text: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (element && !expanded) setOverflows(element.scrollHeight > element.clientHeight);
+  }, [text, expanded]);
+
+  return (
+    <>
+      <p ref={ref} className={cn("min-h-[60px] whitespace-pre-wrap leading-5", !expanded && "line-clamp-3")}>
+        {text}
+      </p>
+      {overflows && (
+        <button
+          type="button"
+          onClick={() => setExpanded(!expanded)}
+          className="text-[12px] font-medium text-[#1a9ba3] hover:underline"
+        >
+          {expanded ? "Show less" : "Show more"}
+        </button>
+      )}
+    </>
   );
 }
 
@@ -222,13 +252,13 @@ export default function ItemDetail({
             </p>
           </Section>
           <Section title="Viral patterns">
-            <LinkedList kind="patterns" items={source.patterns} empty="No patterns yet." onOpen={onOpen} />
+            <LinkedList kind="patterns" items={source.patterns} empty="No patterns yet." />
             <Button className="mt-2" variant="outline" size="sm" onClick={() => onAdd("patterns", source.id)}>
               Add pattern
             </Button>
           </Section>
           <Section title="Similar content">
-            <LinkedList kind="similar" items={source.similar_content} empty="No similar content yet." onOpen={onOpen} />
+            <LinkedList kind="similar" items={source.similar_content} empty="No similar content yet." />
             <Button className="mt-2" variant="outline" size="sm" onClick={() => onAdd("similar", source.id)}>
               Add similar content
             </Button>
@@ -277,7 +307,7 @@ export default function ItemDetail({
             </div>
           </Section>
           <Section title="Generated content">
-            <LinkedList kind="contents" items={pattern.contents} empty="Nothing generated yet." onOpen={onOpen} />
+            <LinkedList kind="contents" items={pattern.contents} empty="Nothing generated yet." />
           </Section>
         </>
       )}
@@ -294,7 +324,13 @@ export default function ItemDetail({
               {contentFields.map(([key, label]) => (
                 <div key={key}>
                   <dt className="text-[12px] text-gray-400">{label}</dt>
-                  <dd className="whitespace-pre-wrap text-[13px] text-gray-800">{content.body[key] || "—"}</dd>
+                  <dd className="whitespace-pre-wrap text-[13px] text-gray-800">
+                    {key === "description" ? (
+                      <ClampedText text={content.body[key] || "—"} />
+                    ) : (
+                      content.body[key] || "—"
+                    )}
+                  </dd>
                 </div>
               ))}
             </dl>
@@ -310,22 +346,22 @@ export default function ItemDetail({
             )}
           </Section>
           <Section title="Pattern">
-            <LinkedList kind="patterns" items={content.pattern ? [content.pattern] : []} empty="—" onOpen={onOpen} />
+            <LinkedList kind="patterns" items={content.pattern ? [content.pattern] : []} empty="—" />
           </Section>
           {content.parent && (
             <Section title="Improved from">
-              <LinkedList kind="contents" items={[content.parent]} empty="—" onOpen={onOpen} />
+              <LinkedList kind="contents" items={[content.parent]} empty="—" />
             </Section>
           )}
           <Section title="Improved versions">
-            <LinkedList kind="contents" items={content.versions} empty="No improved versions yet." onOpen={onOpen} />
+            <LinkedList kind="contents" items={content.versions} empty="No improved versions yet." />
           </Section>
         </>
       )}
 
       {linkedSource !== undefined && (
         <Section title="Source">
-          <LinkedList kind="sources" items={linkedSource ? [linkedSource] : []} empty="—" onOpen={onOpen} />
+          <LinkedList kind="sources" items={linkedSource ? [linkedSource] : []} empty="—" />
         </Section>
       )}
 
