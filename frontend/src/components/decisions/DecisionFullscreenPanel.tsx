@@ -40,7 +40,7 @@ export default function DecisionFullscreenPanel({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[200] flex flex-col bg-gray-50"
+      className="fixed inset-0 z-[30] flex flex-col bg-gray-50"
       role="dialog"
       aria-modal="true"
       aria-label={title}

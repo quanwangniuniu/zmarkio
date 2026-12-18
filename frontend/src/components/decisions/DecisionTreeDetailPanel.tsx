@@ -355,7 +355,7 @@ export default function DecisionTreeDetailPanel({
           ) : null}
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 bg-white">
           {detail.loading && !base ? (
             <div className="flex items-center justify-center py-16 text-gray-500">
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -366,7 +366,7 @@ export default function DecisionTreeDetailPanel({
               {detail.error || 'Decision not found.'}
             </p>
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-4  divide-y divide-gray-100 [&>*]:pt-2.5 sm:[&>*]:pt-3">
               <DecisionPropertiesSection
                 status={effectiveStatus}
                 riskLevel={displayRisk}
