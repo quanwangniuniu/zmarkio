@@ -128,6 +128,18 @@ public sealed record DecisionListQuery(
     DateTimeOffset? CommittedTo = null
 );
 
+public sealed record DecisionDueForReviewItemDto(
+    DecisionSummaryDto Decision,
+    DateTimeOffset PlannedDecisionDate,
+    int DaysOverdue
+)
+{
+    public static int CalculateDaysOverdue(DateTimeOffset asOf, DateTimeOffset planned) =>
+        Math.Max(0, (asOf - planned).Days);
+}
+
+public sealed record DecisionDueForReviewCountResponse(int Count);
+
 public sealed record DecisionListResponse(
     IReadOnlyList<DecisionSummaryDto> Items,
     string? NextPageToken

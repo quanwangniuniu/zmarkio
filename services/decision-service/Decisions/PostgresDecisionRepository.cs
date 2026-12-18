@@ -115,7 +115,96 @@ public sealed class PostgresDecisionRepository(
                 cancellationToken: ct
             ));
 
-        var items = rows.Select(row => new DecisionSummaryDto(
+        var items = rows.Select(ToSummary).ToList();
+
+        var hasMore = items.Count > pageSize;
+        var page = items.Take(pageSize).ToList();
+        return new DecisionListResponse(page, hasMore
+            ? new DecisionListPosition(page[^1].CreatedAt, page[^1].Id).Encode() : null);
+    }
+
+    public async Task<IReadOnlyList<DecisionDueForReviewItemDto>> ListDueForReviewAsync(int? projectId, DateTimeOffset asOf, CancellationToken ct)
+    {
+        var (filter, parameters) = BuildDueForReviewFilter(projectId, asOf);
+        await using var session = await connections.OpenAsync(ct);
+        var sql = $"""
+            SELECT
+                d.id::bigint AS Id,
+                d.slug AS Slug,
+                d.project_seq AS ProjectSeq,
+                d.status AS Status,
+                d.title AS Title,
+                d.context_summary AS ContextSummary,
+                selected_option.text AS SelectedOptionText,
+                d.risk_level AS RiskLevel,
+                d.confidence AS Confidence,
+                d.created_at AS CreatedAt,
+                d.author_id::bigint AS AuthorId,
+                d.committed_at AS CommittedAt,
+                d.project_id::bigint AS ProjectId,
+                p.name AS ProjectName,
+                d.topic AS Topic,
+                d.created_by_agent AS CreatedByAgent,
+                d.agent_session_id AS AgentSessionId,
+                EXISTS (
+                    SELECT 1 FROM decision_reviews r
+                    WHERE r.decision_id = d.id
+                      AND r.is_deleted = false
+                ) AS HasReviews,
+                d.planned_decision_date AS PlannedDecisionDate
+            FROM decisions d
+            LEFT JOIN core_project p ON p.id = d.project_id
+            LEFT JOIN LATERAL (
+                SELECT o.text
+                FROM decision_options o
+                WHERE o.decision_id = d.id AND o.is_selected = true AND o.is_deleted = false
+                ORDER BY o."order", o.created_at
+                LIMIT 1
+            ) selected_option ON true
+            WHERE {filter}
+            ORDER BY d.planned_decision_date ASC, d.id ASC
+            """;
+        var items = await session.Connection.QueryAsync<DecisionListRow, DateTime, DecisionDueForReviewItemDto>(
+            new CommandDefinition(sql, parameters, session.Transaction, cancellationToken: ct),
+            (row, planned) => new DecisionDueForReviewItemDto(
+                ToSummary(row), new DateTimeOffset(planned, TimeSpan.Zero),
+                DecisionDueForReviewItemDto.CalculateDaysOverdue(asOf, new DateTimeOffset(planned, TimeSpan.Zero))),
+            splitOn: "PlannedDecisionDate");
+        return items.ToList();
+    }
+
+    public async Task<int> CountDueForReviewAsync(int? projectId, DateTimeOffset asOf, CancellationToken ct)
+    {
+        var (filter, parameters) = BuildDueForReviewFilter(projectId, asOf);
+        await using var session = await connections.OpenAsync(ct);
+        var count = await session.Connection.ExecuteScalarAsync<long>(new CommandDefinition(
+            $"SELECT COUNT(*) FROM decisions d WHERE {filter}", parameters, session.Transaction, cancellationToken: ct));
+        return checked((int)count);
+    }
+
+    private static (string Filter, DynamicParameters Parameters) BuildDueForReviewFilter(int? projectId, DateTimeOffset asOf)
+    {
+        var filter = """
+            d.is_deleted = false
+            AND d.status = @status
+            AND d.planned_decision_date <= @as_of
+            AND NOT EXISTS (
+                SELECT 1 FROM decision_reviews r
+                WHERE r.decision_id = d.id AND r.is_deleted = false
+            )
+            """;
+        var parameters = new DynamicParameters();
+        parameters.Add("status", DecisionStatus.COMMITTED.ToString());
+        parameters.Add("as_of", asOf.ToUniversalTime());
+        if (projectId.HasValue)
+        {
+            filter += " AND d.project_id = @project_id";
+            parameters.Add("project_id", projectId.Value);
+        }
+        return (filter, parameters);
+    }
+
+    private static DecisionSummaryDto ToSummary(DecisionListRow row) => new(
             checked((int)row.Id),
             row.Slug ?? Slug(checked((int)row.Id)),
             row.ProjectSeq,
@@ -141,13 +230,7 @@ public sealed class PostgresDecisionRepository(
             row.HasReviews,
             row.CreatedByAgent,
             row.AgentSessionId
-        )).ToList();
-
-        var hasMore = items.Count > pageSize;
-        var page = items.Take(pageSize).ToList();
-        return new DecisionListResponse(page, hasMore
-            ? new DecisionListPosition(page[^1].CreatedAt, page[^1].Id).Encode() : null);
-    }
+        );
 
     private sealed record DecisionListRow(
         long Id,
