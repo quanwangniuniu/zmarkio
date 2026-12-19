@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 
 import { isAuthFailure } from '@/lib/auth';
 import { projectIdParam, readJsonBody } from '@/lib/bulk';
+import { log } from '@/lib/logger';
 import { runMigrations } from '@/lib/migrate';
 import { requireProjectForUser } from '@/lib/projects';
 import { inspectStudioSchema, isStudioReady, resolveStudioContext } from '@/lib/tenant';
@@ -51,7 +52,7 @@ export async function POST(request: Request) {
   if (!(await isStudioReady(context.schema))) {
     if (report) {
       const { status, error } = report.results[0];
-      console.error('Studio initialization did not complete', { schema: context.schema, status, error });
+      log('error', 'Studio initialization did not complete', { schema: context.schema, status, error });
     }
     return unavailable;
   }

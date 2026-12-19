@@ -1,5 +1,7 @@
 import { AI_QUOTA_MESSAGE } from '@/src/ai/prompts';
 import type { CopyJson } from '@/src/ai/types';
+import { log } from '@/lib/logger';
+import { metrics } from '@/lib/metrics';
 import { fitExternalUrlPromptToContext } from '@/lib/pageTextBudget';
 import type { PlatformSpec } from '@/src/platforms/types';
 
@@ -147,6 +149,21 @@ async function readErrorMessage(response: Response): Promise<string | null> {
 export async function callOllamaJson(
     systemPrompt: string,
     userPrompt: string,
+    spec: PlatformSpec
+): Promise<CopyJson> {
+    try {
+        return await requestCopy(systemPrompt, userPrompt, spec);
+    } catch (error) {
+        metrics.generateFailures.inc({
+            code: error instanceof OllamaError ? error.code : 'unknown',
+        });
+        throw error;
+    }
+}
+
+async function requestCopy(
+    systemPrompt: string,
+    userPrompt: string,
     spec: PlatformSpec,
     retryParse = true,
     busyAttempt = 0
@@ -156,6 +173,8 @@ export async function callOllamaJson(
     const format = buildCopySchema(spec);
 
     let response: Response;
+    const stopTimer = metrics.ollamaDuration.startTimer();
+    metrics.ollamaInFlight.inc();
 
     try {
         response = await fetch(`${config.baseUrl}/api/chat`, {
@@ -195,6 +214,9 @@ export async function callOllamaJson(
             `Unable to connect to Ollama at ${config.baseUrl}.`,
             'connection'
         );
+    } finally {
+        metrics.ollamaInFlight.dec();
+        stopTimer();
     }
 
     if (
@@ -204,16 +226,15 @@ export async function callOllamaJson(
         await new Promise((resolve) => {
             setTimeout(resolve, config.retryDelaysMs[busyAttempt]);
         });
-        return callOllamaJson(systemPrompt, userPrompt, spec, retryParse, busyAttempt + 1);
+        return requestCopy(systemPrompt, userPrompt, spec, retryParse, busyAttempt + 1);
     }
 
     if (!response.ok) {
         const detail = await readErrorMessage(response);
-        console.error(
-            'Ollama request failed status=%s error=%s',
-            response.status,
-            detail
-        );
+        log('error', 'Ollama request failed', {
+            status: response.status,
+            error: detail,
+        });
 
         if (response.status === 404) {
             throw new OllamaError(
@@ -263,7 +284,7 @@ export async function callOllamaJson(
         return asCopy(JSON.parse(content), spec);
     } catch (error) {
         if (retryParse) {
-            return callOllamaJson(systemPrompt, userPrompt, spec, false);
+            return requestCopy(systemPrompt, userPrompt, spec, false);
         }
 
         if (error instanceof OllamaError) {

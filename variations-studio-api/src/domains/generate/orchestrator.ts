@@ -13,6 +13,7 @@ import type { PlatformSpec } from '@/src/platforms';
 import { applyCtaPolicy } from '@/src/platforms/cta';
 import { validateCopy, type CopyViolation } from '@/src/platforms/validateCopy';
 import { resolveRequestPlatform } from '@/lib/platforms';
+import { metrics } from '@/lib/metrics';
 import { requireProjectForUser } from '@/lib/projects';
 import { makeSlug, readSlugSource } from '@/lib/slugs';
 import { completeDraftFields } from '@/lib/variationCopy';
@@ -91,6 +92,7 @@ async function generateCopies(
       if (!retry) continue;
       const finalViolations = validateCopy(spec, retry);
       if (finalViolations.length > 0) {
+        metrics.generateFailures.inc({ code: 'field_limits' });
         failedIndices.push(index);
         fieldFailures.push({ index, violations: finalViolations });
       } else {
@@ -151,6 +153,7 @@ export async function generateDrafts(args: {
   source: DraftSource;
   save: (rows: VariationInsert[]) => Promise<VariationRow[]>;
 }): Promise<GenerateBatchResponse> {
+  metrics.generateRequests.inc();
   const { copies, failedIndices, fieldFailures, providerError } = await generateCopies(
     args.spec,
     args.userPrompt,
@@ -160,6 +163,7 @@ export async function generateDrafts(args: {
 
   const rows = draftRows(args.spec, copies, args.source, args.batchId, args.generator.modelName);
   const saved = rows.length ? await args.save(rows) : [];
+  metrics.variationsSaved.inc(saved.length);
 
   const payload: GenerateBatchResponse = {
     batch_id: args.batchId,

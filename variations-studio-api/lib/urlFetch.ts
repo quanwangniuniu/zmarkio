@@ -4,6 +4,8 @@ import * as http from 'node:http';
 import * as https from 'node:https';
 import { BlockList, isIP } from 'node:net';
 import { ApiError } from '@/lib/bulk';
+import { log } from '@/lib/logger';
+import { metrics } from '@/lib/metrics';
 import { truncateRelevantTextByCharacters } from '@/lib/pageTextBudget';
 
 const DEFAULT_BASE = 'https://chrome.browserless.io';
@@ -329,6 +331,18 @@ async function fetchDirectly(pageUrl: string): Promise<string> {
 }
 
 export async function fetchUrlText(pageUrl: string): Promise<string> {
+  const stopTimer = metrics.browserlessDuration.startTimer();
+  try {
+    return await fetchPageText(pageUrl);
+  } catch (err) {
+    metrics.browserlessFailures.inc();
+    throw err;
+  } finally {
+    stopTimer();
+  }
+}
+
+async function fetchPageText(pageUrl: string): Promise<string> {
   const apiKey = process.env.BROWSERLESS_API_KEY;
 
   // Use Browserless when configured; otherwise try a normal HTTP request.
@@ -351,7 +365,7 @@ export async function fetchUrlText(pageUrl: string): Promise<string> {
   });
 
   if (!response.ok) {
-    console.error('Browserless call failed status=%s', response.status);
+    log('error', 'Browserless call failed', { status: response.status });
     throw new BrowserlessError(
       `Browserless fetch failed: status=${response.status}`
     );

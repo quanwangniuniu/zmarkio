@@ -163,9 +163,10 @@ it('reports a real migration failure and allows a later request to retry success
   await observer.query(`CREATE TABLE ${collision} (id bigint)`);
   const errorLog = jest.spyOn(console, 'error').mockImplementation(() => {});
   await expectNotReady(await request());
-  expect(errorLog).toHaveBeenCalledWith('Studio initialization did not complete', expect.objectContaining({
-    schema, status: 'failed', error: expect.objectContaining({ code: '42P07' }),
-  }));
+  expect(JSON.parse(errorLog.mock.calls[0][0])).toMatchObject({
+    msg: 'Studio initialization did not complete',
+    schema, status: 'failed', error: { code: '42P07' },
+  });
   expect(await storageState()).toEqual({ variation: null, ledger: null });
 
   await observer.query(`DROP TABLE ${collision}`);
