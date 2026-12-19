@@ -999,61 +999,6 @@ public sealed class PostgresDecisionRepository(
         return reviews;
     }
 
-    public async Task<DecisionHistoryResponse?> ListHistoryAsync(string lookup, int pageSize, long? pageToken, CancellationToken ct)
-    {
-        await using var session = await connections.OpenAsync(ct);
-        var connection = session.Connection;
-        var decision = await GetAsync(connection, lookup, ct);
-        if (decision is null)
-        {
-            return null;
-        }
-
-        // Users live in public, not in the tenant schema the session's search_path points at.
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT
-                t.id,
-                t.from_status,
-                t.to_status,
-                t.triggered_by_id,
-                COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), u.username) AS actor_name,
-                t."timestamp"
-            FROM decision_state_transitions t
-            LEFT JOIN public.core_customuser u ON u.id = t.triggered_by_id
-            WHERE t.decision_id = @decision_id
-              AND t.is_deleted = false
-              AND (@page_token::bigint IS NULL OR t.id < @page_token::bigint)
-            ORDER BY t.id DESC
-            LIMIT @limit
-            """;
-        command.Parameters.AddWithValue("decision_id", decision.Id);
-        command.Parameters.AddWithValue("page_token", NpgsqlDbType.Bigint, (object?)pageToken ?? DBNull.Value);
-        command.Parameters.AddWithValue("limit", pageSize + 1);
-
-        var items = new List<DecisionHistoryItemDto>();
-        await using var reader = await command.ExecuteReaderAsync(ct);
-        while (await reader.ReadAsync(ct))
-        {
-            items.Add(new DecisionHistoryItemDto(
-                reader.GetInt64(reader.GetOrdinal("id")),
-                ParseStatus(reader.GetString(reader.GetOrdinal("from_status"))),
-                ParseStatus(reader.GetString(reader.GetOrdinal("to_status"))),
-                GetNullableInt32(reader, "triggered_by_id"),
-                GetNullableString(reader, "actor_name"),
-                GetDateTimeOffset(reader, "timestamp")!.Value
-            ));
-        }
-
-        // One extra row was fetched to tell whether another page exists.
-        var hasMore = items.Count > pageSize;
-        if (hasMore)
-        {
-            items.RemoveAt(pageSize);
-        }
-        return new DecisionHistoryResponse(items, hasMore ? items[^1].Id.ToString() : null);
-    }
-
     public async Task<DecisionDetailDto?> CreateReviewAsync(string lookup, int? actorId, DecisionReviewInput input, CancellationToken ct)
     {
         await using var session = await connections.OpenAsync(ct);
