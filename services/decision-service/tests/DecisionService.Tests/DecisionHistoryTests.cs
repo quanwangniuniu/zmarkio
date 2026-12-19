@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using DecisionService.Decisions;
+using DecisionService.Decisions.History;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
@@ -19,10 +20,10 @@ public sealed class DecisionHistoryDatabase : IAsyncLifetime
     public const int NonMember = 3;
     public const int Viewer = 4;
     public const int ProjectId = 10;
+    public const int OtherProjectId = 11;
     public const int DecisionId = 300;
-    public const string DecisionSlug = "budget-shift";
     public const int OtherDecisionId = 301;
-    public const string PublicSlug = "legacy-public";
+    public const int OtherProjectDecisionId = 302;
 
     private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:16-alpine").Build();
 
@@ -61,7 +62,8 @@ public sealed class DecisionHistoryDatabase : IAsyncLifetime
                 + TenantIsolationTests.Tables(schema)
                 + TransitionsTable(schema)
                 + $"""
-                INSERT INTO {schema}.core_project (id, name, organization_id) VALUES ({ProjectId}, 'Launch', {org});
+                INSERT INTO {schema}.core_project (id, name, organization_id) VALUES
+                    ({ProjectId}, 'Launch', {org}), ({OtherProjectId}, 'Other', {org});
                 """);
         }
         await Execute($"""
@@ -69,8 +71,9 @@ public sealed class DecisionHistoryDatabase : IAsyncLifetime
                 ({Owner}, {ProjectId}, 'owner'),
                 ({Viewer}, {ProjectId}, 'viewer');
             INSERT INTO org_acme.decisions (id, slug, title, status, project_id, project_seq) VALUES
-                ({DecisionId}, '{DecisionSlug}', 'Shift budget', 'ARCHIVED', {ProjectId}, 1),
-                ({OtherDecisionId}, 'unrelated', 'Unrelated', 'COMMITTED', {ProjectId}, 2);
+                ({DecisionId}, 'budget-shift', 'Shift budget', 'ARCHIVED', {ProjectId}, 1),
+                ({OtherDecisionId}, 'unrelated', 'Unrelated', 'COMMITTED', {ProjectId}, 2),
+                ({OtherProjectDecisionId}, 'elsewhere', 'Elsewhere', 'COMMITTED', {OtherProjectId}, 1);
             -- Newest first by id: 6, 3, 2, 1. Id 4 is soft-deleted and id 5 belongs to another
             -- decision. Ids 3 and 6 share a timestamp, so only the id can order them.
             INSERT INTO org_acme.decision_state_transitions
@@ -80,9 +83,8 @@ public sealed class DecisionHistoryDatabase : IAsyncLifetime
                 (3, 'COMMITTED', 'REVIEWED', NULL, '2026-01-03T09:00:00Z', {DecisionId}, false),
                 (4, 'REVIEWED', 'ARCHIVED', {Owner}, '2026-01-03T09:00:00Z', {DecisionId}, true),
                 (5, 'DRAFT', 'COMMITTED', {Owner}, '2026-01-04T09:00:00Z', {OtherDecisionId}, false),
-                (6, 'REVIEWED', 'ARCHIVED', {Owner}, '2026-01-03T09:00:00Z', {DecisionId}, false);
-            INSERT INTO public.decisions (id, slug, title, status, project_id, project_seq)
-            VALUES (900, '{PublicSlug}', 'Legacy public row', 'COMMITTED', {ProjectId}, 1);
+                (6, 'REVIEWED', 'ARCHIVED', {Owner}, '2026-01-03T09:00:00Z', {DecisionId}, false),
+                (7, 'DRAFT', 'COMMITTED', {Owner}, '2026-01-05T09:00:00Z', {OtherProjectDecisionId}, false);
             """);
 
         Api = new PostgresApiFactory(postgres.GetConnectionString());
@@ -152,11 +154,11 @@ public sealed class DecisionHistoryTests(DecisionHistoryDatabase database) : ICl
     {
         using var client = database.Client(Owner);
 
-        var items = await GetHistoryAsync(client, $"/api/decisions/{DecisionHistoryDatabase.DecisionId}/history");
+        var items = await GetHistoryAsync(client, DecisionHistoryDatabase.DecisionId, DecisionHistoryDatabase.ProjectId);
 
         Assert.Equal(new long[] { 6, 3, 2, 1 }, items.Select(item => item.Id));
         Assert.Equal(
-            new DecisionHistoryItemDto(6, DecisionStatus.REVIEWED, DecisionStatus.ARCHIVED, Owner, "Ada Lovelace",
+            new DecisionHistoryItemDto(6, (int)DecisionStatus.REVIEWED, (int)DecisionStatus.ARCHIVED, Owner, "Ada Lovelace",
                 DateTimeOffset.Parse("2026-01-03T09:00:00Z")),
             items[0]);
         // Without a first or last name, the actor name falls back to the username.
@@ -170,32 +172,41 @@ public sealed class DecisionHistoryTests(DecisionHistoryDatabase database) : ICl
     {
         using var client = database.Client(Viewer);
 
-        using var response = await client.GetAsync($"/api/decisions/{DecisionHistoryDatabase.DecisionSlug}/history");
+        var items = await GetHistoryAsync(client, DecisionHistoryDatabase.DecisionId, DecisionHistoryDatabase.ProjectId);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.NotEmpty(items);
+    }
+
+    [Fact]
+    public async Task Decision_outside_the_given_project_returns_no_history()
+    {
+        using var client = database.Client(Owner);
+
+        var items = await GetHistoryAsync(client, DecisionHistoryDatabase.OtherProjectDecisionId, DecisionHistoryDatabase.ProjectId);
+
+        Assert.Empty(items);
     }
 
     [Theory]
-    [InlineData(null, DecisionHistoryDatabase.PublicSlug, HttpStatusCode.Unauthorized)]
-    [InlineData(DecisionHistoryDatabase.NonMember, DecisionHistoryDatabase.DecisionSlug, HttpStatusCode.Forbidden)]
-    [InlineData(DecisionHistoryDatabase.OtherOrgUser, DecisionHistoryDatabase.DecisionSlug, HttpStatusCode.NotFound)]
-    [InlineData(DecisionHistoryDatabase.Owner, "no-such-decision", HttpStatusCode.NotFound)]
-    public async Task Without_view_access_responds_exactly_like_the_detail_endpoint(
-        int? userId, string lookup, HttpStatusCode expected)
+    [InlineData(null, DecisionHistoryDatabase.ProjectId, HttpStatusCode.Unauthorized)]
+    [InlineData(DecisionHistoryDatabase.NonMember, DecisionHistoryDatabase.ProjectId, HttpStatusCode.Forbidden)]
+    [InlineData(DecisionHistoryDatabase.OtherOrgUser, DecisionHistoryDatabase.ProjectId, HttpStatusCode.Forbidden)]
+    [InlineData(DecisionHistoryDatabase.Owner, DecisionHistoryDatabase.OtherProjectId, HttpStatusCode.Forbidden)]
+    public async Task Without_view_access_on_the_project_is_rejected(int? userId, int projectId, HttpStatusCode expected)
     {
         using var client = database.Client(userId);
 
-        using var detail = await client.GetAsync($"/api/decisions/{lookup}");
-        using var history = await client.GetAsync($"/api/decisions/{lookup}/history");
+        using var response = await client.GetAsync(HistoryPath(DecisionHistoryDatabase.DecisionId, projectId));
 
-        Assert.Equal(expected, detail.StatusCode);
-        Assert.Equal(detail.StatusCode, history.StatusCode);
-        Assert.Equal(await detail.Content.ReadAsStringAsync(), await history.Content.ReadAsStringAsync());
+        Assert.Equal(expected, response.StatusCode);
     }
 
-    private static async Task<List<DecisionHistoryItemDto>> GetHistoryAsync(HttpClient client, string path)
+    private static string HistoryPath(int decisionId, int projectId) =>
+        $"/api/decisions/{decisionId}/history?project_id={projectId}";
+
+    private static async Task<List<DecisionHistoryItemDto>> GetHistoryAsync(HttpClient client, int decisionId, int projectId)
     {
-        using var response = await client.GetAsync(path);
+        using var response = await client.GetAsync(HistoryPath(decisionId, projectId));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<List<DecisionHistoryItemDto>>(Json))!;
     }

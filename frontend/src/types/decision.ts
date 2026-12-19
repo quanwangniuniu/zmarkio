@@ -9,6 +9,16 @@ export type DecisionStatus =
   | 'REVIEWED'
   | 'ARCHIVED';
 
+// Indexed by the numeric DecisionStatus value the decision service sends.
+export const DECISION_STATUS_BY_CODE: Record<number, DecisionStatus> = {
+  0: 'PREDRAFT',
+  1: 'DRAFT',
+  2: 'AWAITING_APPROVAL',
+  3: 'COMMITTED',
+  4: 'REVIEWED',
+  5: 'ARCHIVED',
+};
+
 export type DecisionRiskLevel = 'LOW' | 'MEDIUM' | 'HIGH';
 
 export type SignalMetric =
@@ -242,8 +252,8 @@ export type DecisionQuality = 'GOOD' | 'ACCEPTABLE' | 'POOR';
 
 export interface DecisionHistoryItem {
   id: number;
-  fromStatus: DecisionStatus;
-  toStatus: DecisionStatus;
+  fromStatus: number;
+  toStatus: number;
   actorId: number | null;
   actorName: string | null;
   timestamp: string;

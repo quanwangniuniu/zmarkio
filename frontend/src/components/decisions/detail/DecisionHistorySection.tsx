@@ -2,26 +2,15 @@
 
 import { useEffect, useState } from 'react';
 import { DecisionAPI } from '@/lib/api/decisionApi';
-import type { DecisionHistoryItem } from '@/types/decision';
+import { DECISION_STATUS_BY_CODE, type DecisionHistoryItem } from '@/types/decision';
 import DecisionStatusPill from '@/components/decisions/DecisionStatusPill';
 import { Skeleton } from '@/components/ui/skeleton';
+import { formatDateTime } from '@/lib/format';
 
 interface Props {
-  decisionId: number | string;
-  projectId?: number | string | null;
+  decisionId: number;
+  projectId: number;
   refreshKey?: unknown;
-}
-
-function formatDateTime(value: string): string {
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
 }
 
 export default function DecisionHistorySection({ decisionId, projectId, refreshKey }: Props) {
@@ -67,9 +56,9 @@ export default function DecisionHistorySection({ decisionId, projectId, refreshK
               className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0"
             >
               <div className="flex flex-wrap items-center gap-1.5">
-                <DecisionStatusPill status={item.fromStatus} />
+                <DecisionStatusPill status={DECISION_STATUS_BY_CODE[item.fromStatus]} />
                 <span className="text-xs text-gray-400">→</span>
-                <DecisionStatusPill status={item.toStatus} />
+                <DecisionStatusPill status={DECISION_STATUS_BY_CODE[item.toStatus]} />
               </div>
               <span className="text-[11px] text-gray-500">
                 {item.actorName ?? 'System'} · {formatDateTime(item.timestamp)}

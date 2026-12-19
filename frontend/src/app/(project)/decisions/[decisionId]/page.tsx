@@ -431,11 +431,13 @@ function DecisionDetailContent() {
                   onAddReview={() => setReviewOpen(true)}
                 />
               )}
-              <DecisionHistorySection
-                decisionId={decisionId}
-                projectId={projectId}
-                refreshKey={status}
-              />
+              {typeof projectId === 'number' && (
+                <DecisionHistorySection
+                  decisionId={base.id}
+                  projectId={projectId}
+                  refreshKey={status}
+                />
+              )}
             </main>
 
             <aside className="min-w-0 space-y-3 sm:space-y-5">
