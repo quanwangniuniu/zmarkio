@@ -1,8 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { DecisionAPI } from '@/lib/api/decisionApi';
-import { DECISION_STATUS_BY_CODE, type DecisionHistoryItem } from '@/types/decision';
+import { DECISION_STATUS_BY_CODE } from '@/types/decision';
+import { useListDecisionHistoryQuery } from '@/store/modules/decisionHistory';
 import DecisionStatusPill from '@/components/decisions/DecisionStatusPill';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatDateTime } from '@/lib/format';
@@ -14,22 +13,8 @@ interface Props {
 }
 
 export default function DecisionHistorySection({ decisionId, projectId, refreshKey }: Props) {
-  const [items, setItems] = useState<DecisionHistoryItem[] | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setItems(null);
-    DecisionAPI.listHistory(decisionId, projectId)
-      .then((res) => {
-        if (!cancelled) setItems(res);
-      })
-      .catch(() => {
-        if (!cancelled) setItems([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [decisionId, projectId, refreshKey]);
+  const { data, isError } = useListDecisionHistoryQuery({ decisionId, projectId, refreshKey });
+  const items = data ?? (isError ? [] : null);
 
   return (
     <section

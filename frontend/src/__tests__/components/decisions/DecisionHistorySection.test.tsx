@@ -1,5 +1,7 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render as rtlRender, screen, waitFor } from '@testing-library/react';
+import { Provider } from 'react-redux';
+import { makeStore } from '@/store';
 import DecisionHistorySection from '@/components/decisions/detail/DecisionHistorySection';
 import { DecisionAPI } from '@/lib/api/decisionApi';
 import type { DecisionHistoryItem } from '@/types/decision';
@@ -7,6 +9,12 @@ import type { DecisionHistoryItem } from '@/types/decision';
 jest.mock('@/lib/api/decisionApi', () => ({ DecisionAPI: { listHistory: jest.fn() } }));
 
 const listHistory = DecisionAPI.listHistory as jest.Mock;
+
+const render = (ui: React.ReactElement) => {
+  const store = makeStore();
+  const result = rtlRender(<Provider store={store}>{ui}</Provider>);
+  return { ...result, rerender: (next: React.ReactElement) => result.rerender(<Provider store={store}>{next}</Provider>) };
+};
 
 const item = (id: number, actorName: string | null): DecisionHistoryItem => ({
   id,
