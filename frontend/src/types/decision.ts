@@ -249,11 +249,6 @@ export interface DecisionHistoryItem {
   timestamp: string;
 }
 
-export interface DecisionHistoryResponse {
-  items: DecisionHistoryItem[];
-  nextPageToken: string | null;
-}
-
 export interface DecisionReviewPayload {
   outcomeText: string;
   reflectionText: string;

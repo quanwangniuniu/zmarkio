@@ -8,11 +8,7 @@ public sealed class DecisionHistoryController(
     IDecisionRepository repository, IDecisionAccessService accessService, IDecisionHistoryOperations operations) : ControllerBase
 {
     [HttpGet("{lookup}/history")]
-    public async Task<ActionResult<DecisionHistoryResponse>> ListHistory(
-        [FromRoute] string lookup,
-        [FromQuery] int pageSize = 20,
-        [FromQuery] long? nextPageToken = null,
-        CancellationToken cancellationToken = default)
+    public async Task<ActionResult<IReadOnlyList<DecisionHistoryItemDto>>> ListHistory([FromRoute] string lookup, CancellationToken cancellationToken)
     {
         var existing = await repository.GetAsync(lookup, cancellationToken);
         if (existing is null)
@@ -24,8 +20,7 @@ public sealed class DecisionHistoryController(
         {
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
-        var boundedPageSize = Math.Clamp(pageSize, 1, 100);
-        return Ok(await operations.ListHistoryAsync(existing.Id, boundedPageSize, nextPageToken, cancellationToken));
+        return Ok(await operations.ListHistoryAsync(existing.Id, cancellationToken));
     }
 
     private int? ProjectId()

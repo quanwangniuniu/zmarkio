@@ -22,7 +22,6 @@ public sealed class DecisionHistoryDatabase : IAsyncLifetime
     public const int DecisionId = 300;
     public const string DecisionSlug = "budget-shift";
     public const int OtherDecisionId = 301;
-    public const int ConcurrentDecisionId = 302;
     public const string PublicSlug = "legacy-public";
 
     private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:16-alpine").Build();
@@ -71,8 +70,7 @@ public sealed class DecisionHistoryDatabase : IAsyncLifetime
                 ({Viewer}, {ProjectId}, 'viewer');
             INSERT INTO org_acme.decisions (id, slug, title, status, project_id, project_seq) VALUES
                 ({DecisionId}, '{DecisionSlug}', 'Shift budget', 'ARCHIVED', {ProjectId}, 1),
-                ({OtherDecisionId}, 'unrelated', 'Unrelated', 'COMMITTED', {ProjectId}, 2),
-                ({ConcurrentDecisionId}, 'concurrent', 'Concurrent', 'COMMITTED', {ProjectId}, 3);
+                ({OtherDecisionId}, 'unrelated', 'Unrelated', 'COMMITTED', {ProjectId}, 2);
             -- Newest first by id: 6, 3, 2, 1. Id 4 is soft-deleted and id 5 belongs to another
             -- decision. Ids 3 and 6 share a timestamp, so only the id can order them.
             INSERT INTO org_acme.decision_state_transitions
@@ -83,7 +81,6 @@ public sealed class DecisionHistoryDatabase : IAsyncLifetime
                 (4, 'REVIEWED', 'ARCHIVED', {Owner}, '2026-01-03T09:00:00Z', {DecisionId}, true),
                 (5, 'DRAFT', 'COMMITTED', {Owner}, '2026-01-04T09:00:00Z', {OtherDecisionId}, false),
                 (6, 'REVIEWED', 'ARCHIVED', {Owner}, '2026-01-03T09:00:00Z', {DecisionId}, false);
-            SELECT setval(pg_get_serial_sequence('org_acme.decision_state_transitions', 'id'), 100);
             INSERT INTO public.decisions (id, slug, title, status, project_id, project_seq)
             VALUES (900, '{PublicSlug}', 'Legacy public row', 'COMMITTED', {ProjectId}, 1);
             """);
@@ -155,59 +152,17 @@ public sealed class DecisionHistoryTests(DecisionHistoryDatabase database) : ICl
     {
         using var client = database.Client(Owner);
 
-        var page = await GetHistoryAsync(client, $"/api/decisions/{DecisionHistoryDatabase.DecisionId}/history");
+        var items = await GetHistoryAsync(client, $"/api/decisions/{DecisionHistoryDatabase.DecisionId}/history");
 
-        Assert.Equal(new long[] { 6, 3, 2, 1 }, page.Items.Select(item => item.Id));
-        Assert.Null(page.NextPageToken);
+        Assert.Equal(new long[] { 6, 3, 2, 1 }, items.Select(item => item.Id));
         Assert.Equal(
             new DecisionHistoryItemDto(6, DecisionStatus.REVIEWED, DecisionStatus.ARCHIVED, Owner, "Ada Lovelace",
                 DateTimeOffset.Parse("2026-01-03T09:00:00Z")),
-            page.Items[0]);
+            items[0]);
         // Without a first or last name, the actor name falls back to the username.
-        Assert.Equal((Viewer, "viv"), (page.Items[2].ActorId, page.Items[2].ActorName));
+        Assert.Equal((Viewer, "viv"), (items[2].ActorId, items[2].ActorName));
         // System transitions have no actor.
-        Assert.Equal((null, null), (page.Items[1].ActorId, page.Items[1].ActorName));
-    }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(4)]
-    [InlineData(100)]
-    public async Task Paging_through_every_page_returns_each_transition_once(int pageSize)
-    {
-        using var client = database.Client(Owner);
-
-        var (ids, requests) = await WalkAsync(client, DecisionHistoryDatabase.DecisionSlug, pageSize);
-
-        Assert.Equal(new long[] { 6, 3, 2, 1 }, ids);
-        Assert.Equal((int)Math.Ceiling(4.0 / pageSize), requests);
-    }
-
-    [Fact]
-    public async Task Transition_recorded_between_pages_does_not_shift_later_pages()
-    {
-        await database.Execute($"""
-            INSERT INTO org_acme.decision_state_transitions (id, from_status, to_status, triggered_by_id, "timestamp", decision_id)
-            VALUES (50, 'DRAFT', 'COMMITTED', {Owner}, '2026-02-01T09:00:00Z', {DecisionHistoryDatabase.ConcurrentDecisionId}),
-                   (51, 'COMMITTED', 'REVIEWED', {Owner}, '2026-02-02T09:00:00Z', {DecisionHistoryDatabase.ConcurrentDecisionId}),
-                   (52, 'REVIEWED', 'ARCHIVED', {Owner}, '2026-02-03T09:00:00Z', {DecisionHistoryDatabase.ConcurrentDecisionId});
-            """);
-        using var client = database.Client(Owner);
-        var path = $"/api/decisions/{DecisionHistoryDatabase.ConcurrentDecisionId}/history?pageSize=2";
-
-        var first = await GetHistoryAsync(client, path);
-        // A new transition lands at the top of the history while the client is paging.
-        await database.Execute($"""
-            INSERT INTO org_acme.decision_state_transitions (from_status, to_status, triggered_by_id, "timestamp", decision_id)
-            VALUES ('ARCHIVED', 'ARCHIVED', {Owner}, '2026-02-04T09:00:00Z', {DecisionHistoryDatabase.ConcurrentDecisionId});
-            """);
-        var second = await GetHistoryAsync(client, $"{path}&nextPageToken={first.NextPageToken}");
-
-        Assert.Equal(new long[] { 52, 51 }, first.Items.Select(item => item.Id));
-        Assert.Equal(new long[] { 50 }, second.Items.Select(item => item.Id));
-        Assert.Null(second.NextPageToken);
+        Assert.Equal((null, null), (items[1].ActorId, items[1].ActorName));
     }
 
     [Fact]
@@ -238,29 +193,10 @@ public sealed class DecisionHistoryTests(DecisionHistoryDatabase database) : ICl
         Assert.Equal(await detail.Content.ReadAsStringAsync(), await history.Content.ReadAsStringAsync());
     }
 
-    private static async Task<(List<long> Ids, int Requests)> WalkAsync(HttpClient client, string lookup, int pageSize)
-    {
-        var ids = new List<long>();
-        var requests = 0;
-        string? token = null;
-        do
-        {
-            var path = $"/api/decisions/{lookup}/history?pageSize={pageSize}"
-                + (token is null ? "" : $"&nextPageToken={token}");
-            var page = await GetHistoryAsync(client, path);
-            requests++;
-            Assert.InRange(page.Items.Count, 1, pageSize);
-            ids.AddRange(page.Items.Select(item => item.Id));
-            token = page.NextPageToken;
-        }
-        while (token is not null && requests < 20);
-        return (ids, requests);
-    }
-
-    private static async Task<DecisionHistoryResponse> GetHistoryAsync(HttpClient client, string path)
+    private static async Task<List<DecisionHistoryItemDto>> GetHistoryAsync(HttpClient client, string path)
     {
         using var response = await client.GetAsync(path);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<DecisionHistoryResponse>(Json))!;
+        return (await response.Content.ReadFromJsonAsync<List<DecisionHistoryItemDto>>(Json))!;
     }
 }

@@ -10,7 +10,7 @@ import type {
   DecisionSignal,
   DecisionSignalListResponse,
   DecisionReviewPayload,
-  DecisionHistoryResponse,
+  DecisionHistoryItem,
 } from '@/types/decision';
 
 export interface DecisionDraftPayload {
@@ -145,16 +145,11 @@ export const DecisionAPI = {
     );
     return response.data as unknown as { items?: any[] } | any[];
   },
-  listHistory: async (
-    decisionId: number | string,
-    nextPageToken?: string | null,
-    projectId?: number | string | null
-  ) => {
-    const base = withProject(projectId);
-    const response = await api.get<DecisionHistoryResponse>(`/api/decisions/${decisionId}/history/`, {
-      ...base,
-      params: { ...(base as any).params, nextPageToken: nextPageToken ?? undefined },
-    });
+  listHistory: async (decisionId: number | string, projectId?: number | string | null) => {
+    const response = await api.get<DecisionHistoryItem[]>(
+      `/api/decisions/${decisionId}/history/`,
+      withProject(projectId)
+    );
     return response.data;
   },
   listDecisions: async (

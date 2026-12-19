@@ -26,17 +26,13 @@ function formatDateTime(value: string): string {
 
 export default function DecisionHistorySection({ decisionId, projectId, refreshKey }: Props) {
   const [items, setItems] = useState<DecisionHistoryItem[] | null>(null);
-  const [nextPageToken, setNextPageToken] = useState<string | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     setItems(null);
-    DecisionAPI.listHistory(decisionId, null, projectId)
+    DecisionAPI.listHistory(decisionId, projectId)
       .then((res) => {
-        if (cancelled) return;
-        setItems(res.items);
-        setNextPageToken(res.nextPageToken);
+        if (!cancelled) setItems(res);
       })
       .catch(() => {
         if (!cancelled) setItems([]);
@@ -45,20 +41,6 @@ export default function DecisionHistorySection({ decisionId, projectId, refreshK
       cancelled = true;
     };
   }, [decisionId, projectId, refreshKey]);
-
-  const loadMore = async () => {
-    if (!nextPageToken) return;
-    setLoadingMore(true);
-    try {
-      const res = await DecisionAPI.listHistory(decisionId, nextPageToken, projectId);
-      setItems((prev) => [...(prev ?? []), ...res.items]);
-      setNextPageToken(res.nextPageToken);
-    } catch {
-      // keep what is already shown; the button stays available to retry
-    } finally {
-      setLoadingMore(false);
-    }
-  };
 
   return (
     <section
@@ -78,37 +60,23 @@ export default function DecisionHistorySection({ decisionId, projectId, refreshK
       ) : items.length === 0 ? (
         <p className="text-xs text-gray-400">No status changes yet.</p>
       ) : (
-        <>
-          <ul className="divide-y divide-gray-100">
-            {items.map((item) => (
-              <li
-                key={item.id}
-                className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0"
-              >
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <DecisionStatusPill status={item.fromStatus} />
-                  <span className="text-xs text-gray-400">→</span>
-                  <DecisionStatusPill status={item.toStatus} />
-                </div>
-                <span className="text-[11px] text-gray-500">
-                  {item.actorName ?? 'System'} · {formatDateTime(item.timestamp)}
-                </span>
-              </li>
-            ))}
-          </ul>
-          {nextPageToken && (
-            <div className="pt-3 text-center">
-              <button
-                type="button"
-                onClick={loadMore}
-                disabled={loadingMore}
-                className="text-xs text-gray-400 hover:text-gray-600 disabled:cursor-wait disabled:opacity-50"
-              >
-                {loadingMore ? 'Loading…' : 'Load more'}
-              </button>
-            </div>
-          )}
-        </>
+        <ul className="divide-y divide-gray-100">
+          {items.map((item) => (
+            <li
+              key={item.id}
+              className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0"
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
+                <DecisionStatusPill status={item.fromStatus} />
+                <span className="text-xs text-gray-400">→</span>
+                <DecisionStatusPill status={item.toStatus} />
+              </div>
+              <span className="text-[11px] text-gray-500">
+                {item.actorName ?? 'System'} · {formatDateTime(item.timestamp)}
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );

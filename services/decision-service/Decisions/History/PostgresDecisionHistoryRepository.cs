@@ -1,62 +1,43 @@
-using Npgsql;
-using NpgsqlTypes;
+using Dapper;
 
 namespace DecisionService.Decisions.History;
 
 public sealed class PostgresDecisionHistoryRepository
 {
-    internal async Task<DecisionHistoryResponse> ListHistoryAsync(
-        TenantSession session, int decisionId, int pageSize, long? pageToken, CancellationToken ct)
+    internal async Task<IReadOnlyList<DecisionHistoryItemDto>> ListHistoryAsync(
+        TenantSession session, int decisionId, CancellationToken ct)
     {
-        using var command = CreateCommand(session);
         // Users live in public, not in the tenant schema the session's search_path points at.
-        command.CommandText = """
+        var rows = await session.Connection.QueryAsync<HistoryRow>(new CommandDefinition(
+            """
             SELECT
-                t.id,
-                t.from_status,
-                t.to_status,
-                t.triggered_by_id,
-                COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), u.username) AS actor_name,
-                t."timestamp"
+                t.id AS Id,
+                t.from_status AS FromStatus,
+                t.to_status AS ToStatus,
+                t.triggered_by_id::int AS ActorId,
+                COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), u.username) AS ActorName,
+                t."timestamp" AS Timestamp
             FROM decision_state_transitions t
             LEFT JOIN public.core_customuser u ON u.id = t.triggered_by_id
             WHERE t.decision_id = @decision_id
               AND t.is_deleted = false
-              AND (@page_token::bigint IS NULL OR t.id < @page_token::bigint)
             ORDER BY t.id DESC
-            LIMIT @limit
-            """;
-        command.Parameters.AddWithValue("decision_id", decisionId);
-        command.Parameters.AddWithValue("page_token", NpgsqlDbType.Bigint, (object?)pageToken ?? DBNull.Value);
-        command.Parameters.AddWithValue("limit", pageSize + 1);
+            """,
+            new { decision_id = decisionId },
+            session.Transaction,
+            cancellationToken: ct
+        ));
 
-        var items = new List<DecisionHistoryItemDto>();
-        await using var reader = await command.ExecuteReaderAsync(ct);
-        while (await reader.ReadAsync(ct))
-        {
-            items.Add(new DecisionHistoryItemDto(
-                reader.GetInt64(0),
-                Enum.Parse<DecisionStatus>(reader.GetString(1), ignoreCase: true),
-                Enum.Parse<DecisionStatus>(reader.GetString(2), ignoreCase: true),
-                reader.IsDBNull(3) ? null : reader.GetInt32(3),
-                reader.IsDBNull(4) ? null : reader.GetString(4),
-                reader.GetFieldValue<DateTimeOffset>(5)
-            ));
-        }
-
-        // One extra row was fetched to tell whether another page exists.
-        var hasMore = items.Count > pageSize;
-        if (hasMore)
-        {
-            items.RemoveAt(pageSize);
-        }
-        return new DecisionHistoryResponse(items, hasMore ? items[^1].Id.ToString() : null);
+        return rows.Select(row => new DecisionHistoryItemDto(
+            row.Id,
+            Enum.Parse<DecisionStatus>(row.FromStatus, ignoreCase: true),
+            Enum.Parse<DecisionStatus>(row.ToStatus, ignoreCase: true),
+            row.ActorId,
+            row.ActorName,
+            new DateTimeOffset(row.Timestamp, TimeSpan.Zero)
+        )).ToList();
     }
 
-    private static NpgsqlCommand CreateCommand(TenantSession session)
-    {
-        var command = session.Connection.CreateCommand();
-        command.Transaction = session.Transaction;
-        return command;
-    }
+    private sealed record HistoryRow(
+        long Id, string FromStatus, string ToStatus, int? ActorId, string? ActorName, DateTime Timestamp);
 }

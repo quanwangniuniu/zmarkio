@@ -384,11 +384,6 @@ public sealed record DecisionReviewInput(
     string DecisionQuality
 );
 
-public sealed record DecisionHistoryResponse(
-    IReadOnlyList<DecisionHistoryItemDto> Items,
-    string? NextPageToken
-);
-
 public sealed record DecisionHistoryItemDto(
     long Id,
     DecisionStatus FromStatus,
