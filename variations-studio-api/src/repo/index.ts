@@ -39,8 +39,10 @@ export {
   isLibraryKind,
   listLibraryItems,
   findLibraryItem,
+  findLibraryItemForProject,
   findLibraryItemsBy,
   insertLibraryItem,
   updateLibraryItem,
   deleteLibraryItem,
+  isForeignKeyViolation,
 } from './library.repo';

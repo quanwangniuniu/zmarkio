@@ -8,6 +8,7 @@ import { listPlatformIds } from "@/src/platforms";
 import {
   LIBRARY_KINDS,
   findLibraryItem,
+  findLibraryItemForProject,
   findLibraryItemsBy,
   isLibraryKind,
   type LibraryFilter,
@@ -204,8 +205,8 @@ export async function requireLinkedItem(
 ): Promise<LibraryRow> {
   const id = parseId(raw);
   if (!id) throw new ApiError(400, `${key} is required`);
-  const row = await findLibraryItem(schema, kind, id);
-  if (!row || row.project_id !== projectId) {
+  const row = await findLibraryItemForProject(schema, kind, id, projectId);
+  if (!row) {
     throw new ApiError(400, `${key} does not match a ${KIND_LABELS[kind]} in this project`);
   }
   return row;
@@ -281,16 +282,18 @@ async function relatedItems(schema: string, kind: LibraryKind, row: LibraryRow) 
   for (const relation of LIBRARY_KINDS[kind].relations) {
     if ("one" in relation) {
       const id = row[relation.one] as bigint | null;
-      const linked = id === null ? null : await findLibraryItem(schema, relation.kind, id);
+      const linked = id === null ? null : await findLibraryItemForProject(schema, relation.kind, id, row.project_id);
       related[relation.key] = linked ? serializeLibraryRow(linked) : null;
     } else {
-      const linked = await findLibraryItemsBy(schema, relation.kind, relation.many, row.id);
+      const linked = await findLibraryItemsBy(schema, relation.kind, relation.many, row.id, row.project_id);
       related[relation.key] = linked.map(serializeLibraryRow);
     }
   }
   if (kind === "contents") {
     const pattern = related.pattern as Record<string, unknown> | null;
-    const source = pattern ? await findLibraryItem(schema, "sources", BigInt(pattern.source_id as number)) : null;
+    const source = pattern
+      ? await findLibraryItemForProject(schema, "sources", BigInt(pattern.source_id as number), row.project_id)
+      : null;
     related.source = source ? serializeLibraryRow(source) : null;
   }
   return related;
@@ -303,12 +306,12 @@ export async function libraryDetail(schema: string, kind: LibraryKind, row: Libr
 export async function dependentCounts(
   schema: string,
   kind: LibraryKind,
-  id: bigint,
+  row: LibraryRow,
 ): Promise<Record<string, number>> {
   const counts: Record<string, number> = {};
   for (const relation of LIBRARY_KINDS[kind].relations) {
     if ("many" in relation) {
-      const rows = await findLibraryItemsBy(schema, relation.kind, relation.many, id);
+      const rows = await findLibraryItemsBy(schema, relation.kind, relation.many, row.id, row.project_id);
       if (rows.length) counts[relation.key] = rows.length;
     }
   }

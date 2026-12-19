@@ -8,7 +8,7 @@ import {
   loadLibraryItem,
   readEvaluationPatch,
 } from '@/src/domains/library';
-import { deleteLibraryItem, updateLibraryItem } from '@/src/repo';
+import { deleteLibraryItem, isForeignKeyViolation, updateLibraryItem } from '@/src/repo';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,9 +40,11 @@ export async function DELETE(request: Request, context: RouteContext) {
   if (!loaded.ok) return loaded.response;
   const { auth, kind, row } = loaded;
 
-  const counts = await dependentCounts(auth.schema, kind, row.id);
-  if (Object.keys(counts).length) return blockedDeleteResponse(kind, counts);
-
-  await deleteLibraryItem(auth.schema, kind, row.id);
+  try {
+    await deleteLibraryItem(auth.schema, kind, row.id);
+  } catch (err) {
+    if (!isForeignKeyViolation(err)) throw err;
+    return blockedDeleteResponse(kind, await dependentCounts(auth.schema, kind, row));
+  }
   return new NextResponse(null, { status: 204 });
 }

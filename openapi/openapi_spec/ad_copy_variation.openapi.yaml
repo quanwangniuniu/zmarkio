@@ -559,7 +559,10 @@ paths:
           in: query
           schema:
             type: string
-          description: Case-insensitive text search (URL, title, analysis, name, description, tags, brief or generated copy, depending on type).
+          description: >-
+            Case-insensitive text search (URL, title, analysis, name, description, tags, brief or generated copy,
+            depending on type). It is a plain substring match within the project with no text index yet, so it gets
+            slower as a project's library grows.
         - name: platform
           in: query
           schema:

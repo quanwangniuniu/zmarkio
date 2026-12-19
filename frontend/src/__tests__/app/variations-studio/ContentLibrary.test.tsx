@@ -128,6 +128,30 @@ it('applies a saved pattern to a new brief and opens the result', async () => {
   expect(screen.getByRole('button', { name: 'Generated content' })).toHaveAttribute('aria-current', 'page');
 });
 
+it('sends one generation per click burst and keeps the brief when it fails', async () => {
+  let fail: (reason: unknown) => void = () => {};
+  post.mockImplementation(async (url: string) => {
+    if (url === '/api/ad_copy_variation/initialize/') return { data: {} };
+    return new Promise((_, reject) => { fail = reject; });
+  });
+  render(<ContentLibraryPage />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Viral patterns' }));
+  fireEvent.click(await screen.findByText('Question hook'));
+  const brief = await screen.findByPlaceholderText('Describe the new product or campaign brief');
+  fireEvent.change(brief, { target: { value: 'Running shoe launch' } });
+
+  const generate = screen.getByRole('button', { name: 'Generate' });
+  fireEvent.click(generate);
+  fireEvent.click(generate);
+  expect(post.mock.calls.filter(([url]) => url === `${BASE}/patterns/5/apply/`)).toHaveLength(1);
+  expect(generate).toBeDisabled();
+
+  fail({ response: { status: 502, data: { error: 'Generation failed. Please try again.' } } });
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Generation failed. Please try again.'));
+  expect(brief).toHaveValue('Running shoe launch');
+  expect(generate).toBeEnabled();
+});
+
 it('shows why a source cannot be deleted', async () => {
   render(<ContentLibraryPage />);
   fireEvent.click(await screen.findByText('Viral post'));

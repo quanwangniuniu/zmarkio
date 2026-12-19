@@ -99,7 +99,7 @@ function libraryWhere(kind: LibraryKind, filter: LibraryFilter): Prisma.Sql {
     parts.push(Prisma.sql`platform = ${filter.platform}`);
   }
   if (filter.tag && config.filters.includes("tag")) {
-    parts.push(Prisma.sql`${filter.tag} = ANY(tags)`);
+    parts.push(Prisma.sql`tags @> ARRAY[${filter.tag}]::text[]`);
   }
   return Prisma.join(parts, " AND ");
 }
@@ -137,16 +137,30 @@ export async function findLibraryItem(
   return rows[0] ?? null;
 }
 
+export async function findLibraryItemForProject(
+  schema: string,
+  kind: LibraryKind,
+  id: bigint,
+  projectId: bigint,
+  db: SqlClient = prisma,
+): Promise<LibraryRow | null> {
+  const rows = await db.$queryRaw<LibraryRow[]>`
+    SELECT ${LIBRARY_KINDS[kind].columns} FROM ${from(schema, kind)}
+    WHERE id = ${id} AND project_id = ${projectId}`;
+  return rows[0] ?? null;
+}
+
 export async function findLibraryItemsBy(
   schema: string,
   kind: LibraryKind,
   column: string,
   value: bigint,
+  projectId: bigint,
   db: SqlClient = prisma,
 ): Promise<LibraryRow[]> {
   return db.$queryRaw<LibraryRow[]>`
     SELECT ${LIBRARY_KINDS[kind].columns} FROM ${from(schema, kind)}
-    WHERE ${Prisma.raw(column)} = ${value}
+    WHERE ${Prisma.raw(column)} = ${value} AND project_id = ${projectId}
     ORDER BY created_at DESC, id DESC`;
 }
 
@@ -196,4 +210,8 @@ export async function deleteLibraryItem(
   db: SqlClient = prisma,
 ): Promise<void> {
   await db.$executeRaw`DELETE FROM ${from(schema, kind)} WHERE id = ${id}`;
+}
+
+export function isForeignKeyViolation(err: unknown): boolean {
+  return err instanceof Prisma.PrismaClientKnownRequestError && err.meta?.code === "23503";
 }

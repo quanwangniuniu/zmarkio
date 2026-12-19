@@ -176,6 +176,15 @@ describe('saving and retrieving', () => {
 });
 
 describe('project scoping', () => {
+  async function otherProjectPattern(label: string) {
+    const source = await insertLibraryItem(fixture.schema, 'sources', {
+      project_id: fixture.projectB, url: `https://example.test/${label}-other`,
+    });
+    return insertLibraryItem(fixture.schema, 'patterns', {
+      project_id: fixture.projectB, source_id: source.id, name: 'Other project pattern',
+    });
+  }
+
   it('keeps other projects out', async () => {
     const otherSource = await insertLibraryItem(fixture.schema, 'sources', {
       project_id: fixture.projectB, url: 'https://example.test/other',
@@ -193,6 +202,43 @@ describe('project scoping', () => {
     )).status).toBe(403);
   });
 
+  it('rejects links to another project in the database itself', async () => {
+    const { source, pattern, content } = await createChain('db-scope');
+    const otherPattern = await otherProjectPattern('db-scope');
+    const inProjectB = { project_id: fixture.projectB };
+    const copy = { brief: 'Brief', platform: 'meta', body: {} };
+    const crossProjectInserts = [
+      () => insertLibraryItem(fixture.schema, 'patterns', { ...inProjectB, source_id: BigInt(source.id as number), name: 'Cross' }),
+      () => insertLibraryItem(fixture.schema, 'similar', {
+        ...inProjectB, source_id: BigInt(source.id as number), url: 'https://example.test/cross',
+      }),
+      () => insertLibraryItem(fixture.schema, 'contents', { ...inProjectB, ...copy, pattern_id: BigInt(pattern.id as number) }),
+      () => insertLibraryItem(fixture.schema, 'contents', {
+        ...inProjectB, ...copy, pattern_id: otherPattern.id, parent_id: BigInt(content.id as number),
+      }),
+    ];
+
+    for (const insert of crossProjectInserts) {
+      await expect(insert()).rejects.toMatchObject({ meta: { code: '23503' } });
+    }
+  });
+
+  it('only improves generated content from the same project', async () => {
+    const otherPattern = await otherProjectPattern('parent');
+    const otherContent = await insertLibraryItem(fixture.schema, 'contents', {
+      project_id: fixture.projectB, pattern_id: otherPattern.id, brief: 'Other brief', platform: 'meta', body: {},
+    });
+    const body = { hook: 'Hook', headline: 'Headline', description: 'Description', cta: 'LEARN_MORE' };
+
+    for (const parentId of [Number(otherContent.id), 999999999]) {
+      const response = await create('contents', { parent_id: parentId, body });
+      expect(response.status).toBe(400);
+      expect(await readJson(response)).toEqual({
+        error: 'parent_id does not match a generated content in this project',
+      });
+    }
+  });
+
   it('requires authentication', async () => {
     const response = await listItems(
       studioRequest(`${BASE}/sources/?project_id=${fixture.projectA}`),
@@ -208,7 +254,10 @@ describe('deleting', () => {
 
     const blocked = await item('sources', source.id, 'DELETE');
     expect(blocked.status).toBe(409);
-    expect(await readJson(blocked)).toMatchObject({ dependents: { patterns: 1 } });
+    expect(await readJson(blocked)).toEqual({
+      error: 'This source still has linked items (patterns: 1). Delete those first.',
+      dependents: { patterns: 1 },
+    });
 
     expect((await item('patterns', pattern.id, 'DELETE')).status).toBe(409);
     expect((await item('contents', content.id, 'DELETE')).status).toBe(204);
@@ -219,6 +268,8 @@ describe('deleting', () => {
 });
 
 describe('applying a saved pattern', () => {
+  const tooLong = { hook: 'Hook', headline: 'H'.repeat(60), description: 'Description', cta: 'learn more' };
+
   function apply(id: unknown, body: Record<string, unknown>, kind = 'patterns') {
     return applyPattern(
       studioRequest(`${BASE}/${kind}/${id}/apply/`, { token, body }),
@@ -251,13 +302,40 @@ describe('applying a saved pattern', () => {
     expect(prompt).toContain('Launch our new running shoe');
   });
 
-  it('requires a brief, a pattern and a working provider', async () => {
+  it('retries copy that breaks a platform limit once', async () => {
+    const { pattern } = await createChain('apply-retry');
+    ollamaMock.mockResolvedValueOnce(tooLong).mockResolvedValueOnce({ ...tooLong, headline: 'Short headline' });
+
+    const response = await apply(pattern.id, { brief: 'Brief', platform: 'meta' });
+
+    expect(response.status).toBe(201);
+    expect(await readJson(response)).toMatchObject({ body: { headline: 'Short headline' } });
+    expect(ollamaMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('saves nothing when the retry still breaks a limit or the provider is down', async () => {
+    const { pattern, content } = await createChain('apply-fail');
+
+    ollamaMock.mockResolvedValue(tooLong);
+    const overLimit = await apply(pattern.id, { brief: 'Brief', platform: 'meta' });
+    expect(overLimit.status).toBe(502);
+    expect((await readJson(overLimit)).error).toMatch(/^Generated copy did not meet the platform limits: /);
+    expect(ollamaMock).toHaveBeenCalledTimes(2);
+
+    ollamaMock.mockReset();
+    ollamaMock.mockRejectedValue(new Error('offline'));
+    const outage = await apply(pattern.id, { brief: 'Brief', platform: 'meta' });
+    expect(outage.status).toBe(502);
+    expect(await readJson(outage)).toEqual({ error: 'Generation failed. Please try again.' });
+
+    const detail = await readJson(await item('patterns', pattern.id));
+    expect(detail.contents).toEqual([expect.objectContaining({ id: content.id })]);
+  });
+
+  it('requires a brief and a pattern', async () => {
     const { source, pattern } = await createChain('apply-errors');
 
     expect((await apply(pattern.id, { brief: ' ' })).status).toBe(400);
     expect((await apply(source.id, { brief: 'x' }, 'sources')).status).toBe(404);
-
-    ollamaMock.mockRejectedValue(new Error('offline'));
-    expect((await apply(pattern.id, { brief: 'Brief' })).status).toBe(502);
   });
 });
