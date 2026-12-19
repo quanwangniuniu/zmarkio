@@ -1,4 +1,5 @@
 using DecisionService.Decisions;
+using DecisionService.Decisions.History;
 using DecisionService.Decisions.Relationships;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -55,6 +56,10 @@ if (string.Equals(storage, "postgres", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddScoped<DecisionRelationshipService>();
     builder.Services.AddScoped<IDecisionConnectionsOperations>(service =>
         service.GetRequiredService<DecisionRelationshipService>());
+    builder.Services.AddScoped<PostgresDecisionHistoryRepository>();
+    builder.Services.AddScoped<DecisionHistoryService>();
+    builder.Services.AddScoped<IDecisionHistoryOperations>(service =>
+        service.GetRequiredService<DecisionHistoryService>());
     builder.Services.AddScoped<IDecisionRepository, PostgresDecisionRepository>();
 }
 else

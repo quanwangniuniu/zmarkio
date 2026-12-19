@@ -479,7 +479,7 @@ public sealed class TenantIsolationTests : IAsyncLifetime
         await command.ExecuteNonQueryAsync();
     }
 
-    private static string Tables(string s) => $"""
+    internal static string Tables(string s) => $"""
         CREATE TABLE {s}.core_project (
             id bigint PRIMARY KEY, name varchar NOT NULL, organization_id bigint, is_deleted boolean NOT NULL DEFAULT false);
         CREATE TABLE {s}.core_projectmember (

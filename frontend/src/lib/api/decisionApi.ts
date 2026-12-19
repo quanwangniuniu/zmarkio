@@ -10,6 +10,7 @@ import type {
   DecisionSignal,
   DecisionSignalListResponse,
   DecisionReviewPayload,
+  DecisionHistoryItem,
 } from '@/types/decision';
 
 export interface DecisionDraftPayload {
@@ -143,6 +144,13 @@ export const DecisionAPI = {
       withProject(projectId)
     );
     return response.data as unknown as { items?: any[] } | any[];
+  },
+  listHistory: async (decisionId: number, projectId: number) => {
+    const response = await api.get<DecisionHistoryItem[]>(
+      `/api/decisions/${decisionId}/history/`,
+      withProject(projectId)
+    );
+    return response.data;
   },
   listDecisions: async (
     projectId: number | string,

@@ -19,6 +19,7 @@ import DecisionReasoningSection from '@/components/decisions/detail/DecisionReas
 import DecisionOptionsSection from '@/components/decisions/detail/DecisionOptionsSection';
 import DecisionSignalsSection from '@/components/decisions/detail/DecisionSignalsSection';
 import DecisionReviewsSection from '@/components/decisions/detail/DecisionReviewsSection';
+import DecisionHistorySection from '@/components/decisions/detail/DecisionHistorySection';
 import DecisionExecutionSummarySection from '@/components/decisions/detail/DecisionExecutionSummarySection';
 import DecisionLinkedTasksSection from '@/components/decisions/detail/DecisionLinkedTasksSection';
 import DecisionOriginMeetingBlock from '@/components/decisions/detail/DecisionOriginMeetingBlock';
@@ -428,6 +429,13 @@ function DecisionDetailContent() {
                   reviews={reviews}
                   canAddReview={status !== 'ARCHIVED' && canApproveOrReview}
                   onAddReview={() => setReviewOpen(true)}
+                />
+              )}
+              {typeof projectId === 'number' && (
+                <DecisionHistorySection
+                  decisionId={base.id}
+                  projectId={projectId}
+                  refreshKey={status}
                 />
               )}
             </main>
