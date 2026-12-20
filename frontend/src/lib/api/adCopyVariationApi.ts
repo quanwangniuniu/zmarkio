@@ -1,5 +1,6 @@
 import axios from 'axios';
-import api, { LLM_BATCH_TIMEOUT_MS } from '@/lib/api';
+import api, { LLM_BATCH_TIMEOUT_MS, LONG_REQUEST_TIMEOUT_MS } from '@/lib/api';
+import { filenameFromContentDisposition } from '@/lib/downloadBlob';
 import type {
   AdCopyVariation,
   AdCopyVariationCopy,
@@ -237,4 +238,36 @@ export async function updateVariation(
 
 export async function deleteVariation(id: number | string): Promise<void> {
   await api.delete(`${BASE}/${id}/`);
+}
+
+/**
+ * Download the CSV export for the same filters the drafts list is showing.
+ *
+ * Takes `ListAiVariationsParams` so the export cannot drift from the list: the
+ * server reuses the list's own filter parsing and membership checks. Paging
+ * params are dropped — an export is never one page.
+ *
+ * The response is streamed and can be large, so this uses the long timeout
+ * rather than the shared client's 10s default.
+ */
+export async function exportVariationsCsv(
+  params: Omit<ListAiVariationsParams, 'page' | 'page_size'>
+): Promise<{ blob: Blob; filename: string }> {
+  const normalized: Record<string, string | number> = {};
+  Object.entries(params).forEach(([key, value]) => {
+    if (value === undefined || value === null || value === '') return;
+    normalized[key] = Array.isArray(value) ? value.join(',') : value;
+  });
+  const res = await api.get<Blob>(`${BASE}/export`, {
+    params: normalized,
+    responseType: 'blob',
+    timeout: LONG_REQUEST_TIMEOUT_MS,
+  });
+  return {
+    blob: res.data,
+    filename: filenameFromContentDisposition(
+      res.headers['content-disposition'] as string | undefined,
+      'variations.csv'
+    ),
+  };
 }
