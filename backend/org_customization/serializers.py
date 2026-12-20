@@ -2,7 +2,7 @@ from rest_framework import serializers
 
 from task.models import Task
 
-from .services import MODULE_OPTION_FIELDS, STATUS_CATEGORIES, clean_options
+from .services import MESSAGES_SURFACES, MODULE_OPTION_FIELDS, STATUS_CATEGORIES, clean_options
 
 TASK_TYPE_CHOICES = Task._meta.get_field('type').choices
 
@@ -56,6 +56,28 @@ class TaskConfigSerializer(serializers.Serializer):
     task_priorities = TaskPriorityConfigItemSerializer(many=True, required=False)
     task_field_options = TaskFieldOptionConfigItemSerializer(many=True, required=False)
 
+class ChatNavConfigItemSerializer(serializers.Serializer):
+    key = serializers.ChoiceField(choices=MESSAGES_SURFACES['nav_rail'])
+    label = label_field()
+    enabled = serializers.BooleanField(required=False, default=True)
+    order = order_field()
+
+class ChatSearchFilterConfigItemSerializer(serializers.Serializer):
+    key = serializers.ChoiceField(choices=MESSAGES_SURFACES['filter'])
+    label = label_field()
+    enabled = serializers.BooleanField(required=False, default=True)
+    order = order_field()
+
+class ChatPanelConfigItemSerializer(serializers.Serializer):
+    key = serializers.ChoiceField(
+        choices=MESSAGES_SURFACES['panel'] + MESSAGES_SURFACES['section']
+    )
+    enabled = serializers.BooleanField(required=False, default=True)
+
+class MessagesConfigSerializer(serializers.Serializer):
+    nav_items = ChatNavConfigItemSerializer(many=True, required=False)
+    search_filters = ChatSearchFilterConfigItemSerializer(many=True, required=False)
+    panels = ChatPanelConfigItemSerializer(many=True, required=False)
 
 class OptionConfigItemSerializer(serializers.Serializer):
     field = serializers.CharField(max_length=50)
@@ -72,6 +94,7 @@ class OptionConfigSerializer(serializers.Serializer):
 
 class SystemConfigSerializer(serializers.Serializer):
     task = TaskConfigSerializer(required=False)
+    messages = MessagesConfigSerializer(required=False)
 
     def get_fields(self):
         fields = super().get_fields()

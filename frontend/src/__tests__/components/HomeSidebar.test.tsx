@@ -4,7 +4,7 @@ import '@testing-library/jest-dom';
 import HomeSidebar from '@/components/messages/LeftSidebar/HomeSidebar';
 import type { Chat, ChatParticipant } from '@/types/chat';
 import type { ProjectMemberData } from '@/lib/api/projectApi';
-import type { OptionConfig } from '@/types/orgCustomization';
+import type { ChatNavConfig } from '@/types/orgCustomization';
 
 // ── Mocks ──────────────────────────────────────────────────
 
@@ -99,28 +99,24 @@ const defaultProps = {
   onStartDM: jest.fn(),
 };
 
-const option = (
-  field: string,
-  value: string,
-  overrides: Partial<OptionConfig> = {}
-): OptionConfig => ({
-  field,
-  value,
-  default_label: value,
+const navItem = (
+  key: string,
+  overrides: Partial<ChatNavConfig> = {}
+): ChatNavConfig => ({
+  key,
+  default_label: key,
   label: null,
-  color: null,
   enabled: true,
   order: 0,
-  is_default: false,
-  editable: [],
   ...overrides,
 });
 
-const defaultMessageOptions = [
-  option('nav_rail', 'home', { default_label: 'Home', order: 0 }),
-  option('nav_rail', 'dms', { default_label: 'DMs', order: 1 }),
-  option('nav_rail', 'activity', { default_label: 'Activity', order: 2 }),
-  option('nav_rail', 'files', { default_label: 'Files', order: 3 }),
+
+const defaultNavItems = [
+  navItem('home', { default_label: 'Home', order: 0 }),
+  navItem('dms', { default_label: 'DMs', order: 1 }),
+  navItem('activity', { default_label: 'Activity', order: 2 }),
+  navItem('files', { default_label: 'Files', order: 3 }),
 ];
 
 // ── Tests ──────────────────────────────────────────────────
@@ -264,7 +260,7 @@ describe('HomeSidebar — Navigation customisation', () => {
       render(
         <HomeSidebar
           {...defaultProps}
-          messageOptions={defaultMessageOptions}
+          navItems={defaultNavItems}
         />
       );
     });
@@ -278,18 +274,18 @@ describe('HomeSidebar — Navigation customisation', () => {
   });
 
   it('hides, renames and reorders navigation tabs', async () => {
-    const options = [
-      option('nav_rail', 'home', { default_label: 'Home', order: 1 }),
-      option('nav_rail', 'dms', { label: 'Direct Messages', order: 2 }),
-      option('nav_rail', 'activity', { enabled: false, order: 3 }),
-      option('nav_rail', 'files', { default_label: 'Files', order: 0 }),
+    const navItems = [
+      navItem('home', { default_label: 'Home', order: 1 }),
+      navItem('dms', { label: 'Direct Messages', order: 2 }),
+      navItem('activity', { enabled: false, order: 3 }),
+      navItem('files', { default_label: 'Files', order: 0 }),
     ];
 
     await act(async () => {
       render(
         <HomeSidebar
           {...defaultProps}
-          messageOptions={options}
+          navItems={navItems}
         />
       );
     });
@@ -304,8 +300,8 @@ describe('HomeSidebar — Navigation customisation', () => {
   });
 
   it('uses the original navigation identifier when a renamed tab is clicked', async () => {
-    const options = defaultMessageOptions.map((item) =>
-      item.value === 'dms'
+    const navItems = defaultNavItems.map((item) =>
+      item.key === 'dms'
         ? { ...item, label: 'Direct Messages' }
         : item
     );
@@ -316,7 +312,7 @@ describe('HomeSidebar — Navigation customisation', () => {
       render(
         <HomeSidebar
           {...defaultProps}
-          messageOptions={options}
+          navItems={navItems}
           onChangeView={onChangeView}
         />
       );
@@ -335,7 +331,7 @@ describe('HomeSidebar — Navigation customisation', () => {
     const { rerender } = render(
       <HomeSidebar
         {...defaultProps}
-        messageOptions={defaultMessageOptions}
+        navItems={defaultNavItems}
       />
     );
 
@@ -343,8 +339,8 @@ describe('HomeSidebar — Navigation customisation', () => {
 
     expect(within(nav).getByTestId('messages-nav-activity')).toBeInTheDocument();
 
-    const options = defaultMessageOptions.map((item) =>
-      item.value === 'activity'
+    const navItems = defaultNavItems.map((item) =>
+      item.key === 'activity'
         ? { ...item, enabled: false }
         : item
     );
@@ -353,7 +349,7 @@ describe('HomeSidebar — Navigation customisation', () => {
       rerender(
         <HomeSidebar
           {...defaultProps}
-          messageOptions={options}
+          navItems={navItems}
         />
       );
     });

@@ -29,14 +29,15 @@ export default function ChatWidget({ contextProjectId }: ChatWidgetProps = {}) {
   );
 
   const chatWidgetEnabled = !activeProject || isMessagesPanelEnabled(
-    systemConfig?.messages.options, 'chat_widget'
+    systemConfig?.messages.panels, 'chat_widget'
   );
 
   const messagesNavEnabled = systemConfig?.navigation.options.find(
     (option) => option.field === 'collaborate' && option.value === 'messages'
   )?.enabled ?? true;
 
-  const unreadCountNeeded = chatWidgetEnabled || messagesNavEnabled;
+  const configReady = !activeProject || !!systemConfig;
+  const unreadCountNeeded = configReady && (chatWidgetEnabled || messagesNavEnabled);
 
   // Use selectors for stable references
   const user = useAuthStore(state => state.user);

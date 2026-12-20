@@ -12,11 +12,16 @@ export default function MessagesLayout({
         (state) => state.setSelectedProjectId
     );
 
+    const setCurrentChat = useChatStore(
+        (state) => state.setCurrentChat
+    );
+
     useEffect(() => {
         return () => {
             setSelectedProjectId(null);
+            setCurrentChat(null);
         };
-    }, [setSelectedProjectId]);
+    }, [setSelectedProjectId, setCurrentChat]);
 
-    return <>{children}</>
+    return <>{children}</>;
 }

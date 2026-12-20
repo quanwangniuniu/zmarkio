@@ -20,7 +20,7 @@ import {
 import { TEMP_MUTE_OPTIONS, formatMutedUntil, getTemporaryMuteUntil, isParticipantCurrentlyMuted } from '@/lib/chatMute';
 import toast from 'react-hot-toast';
 import type { MessagesNavView } from './NavRail';
-import type { OptionConfig } from '@/types/orgCustomization';
+import type { ChatNavConfig } from '@/types/orgCustomization';
 import { messagesTabLabel, visibleMessagesTabs } from '@/lib/messages/messagesModuleConfig';
 import FilesSidebarView from './FilesSidebarView';
 import ActivitySidebarView from './ActivitySidebarView';
@@ -46,7 +46,7 @@ interface HomeSidebarProps {
   view: MessagesNavView;
   onChangeView: (view: MessagesNavView) => void;
   selectedProjectId: number | string | null;
-  messageOptions?: OptionConfig[];
+  navItems?: ChatNavConfig[];
   chats: Chat[];
   currentChatId: number | null;
   onSelectChat: (chatId: number) => void;
@@ -528,7 +528,7 @@ export default function HomeSidebar({
   view,
   onChangeView,
   selectedProjectId,
-  messageOptions,
+  navItems,
   chats,
   currentChatId,
   onSelectChat,
@@ -1140,7 +1140,7 @@ export default function HomeSidebar({
     { id: 'files', label: 'Files', icon: <FolderOpen className="w-3.5 h-3.5" />, testid: 'messages-nav-files' },
   ];
 
-  const visibleTabItems = visibleMessagesTabs(messageOptions).flatMap((id) => {
+  const visibleTabItems = visibleMessagesTabs(navItems).flatMap((id) => {
     const tab = tabItems.find((item) => item.id === id);
     return tab ? [tab] : [];
   });
@@ -1172,7 +1172,7 @@ export default function HomeSidebar({
               data-testid={tab.testid}
             >
               {tab.icon}
-              {messagesTabLabel(messageOptions, tab.id)}
+              {messagesTabLabel(navItems, tab.id)}
             </button>
           );
         })}

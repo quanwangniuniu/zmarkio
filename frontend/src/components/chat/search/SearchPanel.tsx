@@ -16,12 +16,12 @@ import type { MessageSearchResult, Chat } from '@/types/chat';
 import SearchResultItem from './SearchResultItem';
 import type { SearchFilters } from '@/hooks/useMessageSearch';
 import { useAuthStore } from '@/lib/authStore';
-import type { OptionConfig } from '@/types/orgCustomization';
+import type { ChatSearchFilterConfig } from '@/types/orgCustomization';
 import { messagesFilterLabel, visibleMessagesFilters, type MessagesFilterKey } from '@/lib/messages/messagesModuleConfig';
 
 interface Props {
   projectId: number;
-  messageOptions?: OptionConfig[];
+  searchFilters?: ChatSearchFilterConfig[];
   chats?: Chat[];
   onSelectResult: (result: MessageSearchResult) => void;
   onClose: () => void;
@@ -356,7 +356,7 @@ function getHistoryMeta(entry: string): { isFilter: boolean; icon: React.ReactNo
   return { isFilter: false, icon: <Search className="h-3 w-3" /> };
 }
 
-export default function SearchPanel({ projectId, messageOptions, chats = [], onSelectResult, onClose, initialFilters, filterSignal }: Props) {
+export default function SearchPanel({ projectId, searchFilters, chats = [], onSelectResult, onClose, initialFilters, filterSignal }: Props) {
   const currentUser = useAuthStore((s) => s.user);
   const currentUsername = currentUser?.username ?? '';
 
@@ -557,12 +557,12 @@ export default function SearchPanel({ projectId, messageOptions, chats = [], onS
   const showIdle = query.trim().length < 2 && !hasAnyFilter;
   const showEmpty = !isLoading && !showIdle && visibleResults.length === 0 && !error;
 
-  const visibleFilterOptions = visibleMessagesFilters(messageOptions).flatMap((key) => {
+  const visibleFilterOptions = visibleMessagesFilters(searchFilters).flatMap((key) => {
     const option = FILTER_OPTIONS.find((item) => item.key === key);
-    return option ? [{ ...option, label: messagesFilterLabel(messageOptions, key) }] : [];
+    return option ? [{ ...option, label: messagesFilterLabel(searchFilters, key) }] : [];
   });
 
-  const filterOptionLabel = (key: FilterKey) => messagesFilterLabel(messageOptions, key);
+  const filterOptionLabel = (key: FilterKey) => messagesFilterLabel(searchFilters, key);
 
   return (
     <div className="flex h-full flex-col bg-white">

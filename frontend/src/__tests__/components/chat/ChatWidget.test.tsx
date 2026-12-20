@@ -32,9 +32,13 @@ jest.mock('@/lib/authStore', () => ({
     selector({ user: mockUser }),
 }));
 
+const mockProjectState: { activeProject: { id: number } | null } = {
+  activeProject: { id: 1 },
+};
+
 jest.mock('@/lib/projectStore', () => ({
   useProjectStore: (selector: any) =>
-    selector({ activeProject: { id: 1 } }),
+    selector(mockProjectState),
 }));
 
 jest.mock('react-redux', () => ({
@@ -84,8 +88,10 @@ const mockNavigationConfig = (enabled: boolean) => {
       ],
     },
     messages: {
-      options: [],
-    },
+			nav_items: [],
+			search_filters: [],
+			panels: [],
+		},
   });
 };
 
@@ -95,6 +101,7 @@ const mockUseChatData = useChatData as jest.Mock;
 describe('ChatWidget — Messages configuration', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+		mockProjectState.activeProject = { id: 1 };
 
     mockNavigationConfig(true);
     mockPanelEnabled.mockReturnValue(true);
@@ -145,6 +152,24 @@ describe('ChatWidget — Messages configuration', () => {
       expect(useNotificationSSE).toHaveBeenCalled();
     },
   );
+
+	it('waits for the configuration before fetching the unread count', () => {
+    mockUseSelector.mockReturnValue(undefined);
+    mockPanelEnabled.mockReturnValue(false);
+
+    const { rerender } = render(
+      <ChatWidget contextProjectId={1} />,
+    );
+
+    expect(mockFetchGlobalUnreadCount).not.toHaveBeenCalled();
+
+    mockNavigationConfig(true);
+
+    rerender(<ChatWidget contextProjectId={1} />);
+
+    expect(mockFetchGlobalUnreadCount).toHaveBeenCalledTimes(1);
+  });
+
 
   it('does not refresh the chat list on incoming activity when the widget is disabled', () => {
     mockPanelEnabled.mockReturnValue(false);

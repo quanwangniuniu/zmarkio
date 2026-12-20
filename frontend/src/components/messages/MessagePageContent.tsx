@@ -12,7 +12,7 @@ import { useProjectMembers } from '@/hooks/useProjectMembers';
 import { useProjectStore } from '@/lib/projectStore';
 import { buildUrl } from '@/lib/buildUrl';
 import { getChat, resolveLegacyChatSlug } from '@/lib/api/chatApi';
-import { isMessagesSectionEnabled } from '@/lib/messages/messagesModuleConfig';
+import { isMessagesPanelEnabled } from '@/lib/messages/messagesModuleConfig';
 import { useDispatch, useSelector } from 'react-redux';
 import type { AppDispatch, RootState } from '@/store';
 import { loadSystemConfig, selectSystemConfig } from '@/store/modules/orgCustomization';
@@ -60,8 +60,8 @@ export default function MessagePageContent() {
     selectSystemConfig(state, activeProject?.id)
   );
 
-  const projectSelectorEnabled = isMessagesSectionEnabled(
-    systemConfig?.messages.options, 'project_selector'
+  const projectSelectorEnabled = isMessagesPanelEnabled(
+    systemConfig?.messages.panels, 'project_selector'
   );
 
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
@@ -690,7 +690,7 @@ export default function MessagePageContent() {
 
       <SlackMessagesLayout
         selectedProjectId={selectedProjectId}
-        messageOptions={messagesConfig?.options}
+        navItems={messagesConfig?.nav_items}
         chats={filteredChats}
         currentChatId={currentChatId}
         onSelectChat={handleSelectChat}
@@ -723,8 +723,9 @@ export default function MessagePageContent() {
           isSearchOpen && Number.isSafeInteger(searchProjectId) && searchProjectId > 0 ? (
             <div className="h-full">
               <SearchPanel
+                key={searchProjectId}
                 projectId={searchProjectId}
-                messageOptions={messagesConfig?.options}
+                searchFilters={messagesConfig?.search_filters}
                 chats={chats}
                 onSelectResult={handleSelectSearchResult}
                 onClose={() => setIsSearchOpen(false)}

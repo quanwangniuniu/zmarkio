@@ -65,7 +65,7 @@ export default function ChatFAB() {
     selectSystemConfig(state, activeProject?.id)
   );
 
-  if (activeProject && !isMessagesPanelEnabled(systemConfig?.messages.options, 'chat_fab')) {
+  if (activeProject && !isMessagesPanelEnabled(systemConfig?.messages.panels, 'chat_fab')) {
     return null;
   }
   return <ChatFABContent />;

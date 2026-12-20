@@ -6,12 +6,12 @@ import type { Chat } from '@/types/chat';
 import type { ProjectMemberData } from '@/lib/api/projectApi';
 import type { MessagesNavView } from '@/components/messages/LeftSidebar/NavRail';
 import HomeSidebar from '@/components/messages/LeftSidebar/HomeSidebar';
-import type { OptionConfig } from '@/types/orgCustomization';
+import type { ChatNavConfig } from '@/types/orgCustomization';
 import { defaultMessagesTab, visibleMessagesTabs } from '@/lib/messages/messagesModuleConfig';
 
 interface SlackMessagesLayoutProps {
   selectedProjectId: number | string | null;
-  messageOptions?: OptionConfig[];
+  navItems?: ChatNavConfig[];
 
   chats: Chat[];
   currentChatId: number | null;
@@ -38,7 +38,7 @@ interface SlackMessagesLayoutProps {
 
 export default function SlackMessagesLayout({
   selectedProjectId,
-  messageOptions,
+  navItems,
   chats,
   currentChatId,
   onSelectChat,
@@ -58,12 +58,12 @@ export default function SlackMessagesLayout({
   onSearchInChat,
   onOpenChannelDetails,
 }: SlackMessagesLayoutProps) {
-  const defaultTab = defaultMessagesTab(messageOptions);
+  const defaultTab = defaultMessagesTab(navItems);
 
   const [navView, setNavView] = useState<MessagesNavView>(defaultTab);
 
   // Fall back to the default available tab if the selected tab is disabled.
-  const activeView = visibleMessagesTabs(messageOptions).includes(navView)
+  const activeView = visibleMessagesTabs(navItems).includes(navView)
     ? navView
     : defaultTab;
 
@@ -72,7 +72,7 @@ export default function SlackMessagesLayout({
       view={activeView}
       onChangeView={setNavView}
       selectedProjectId={selectedProjectId}
-      messageOptions={messageOptions}
+      navItems={navItems}
       chats={chats}
       currentChatId={currentChatId}
       onSelectChat={(chatId) => {

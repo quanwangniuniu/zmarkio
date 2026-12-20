@@ -767,7 +767,7 @@ export default chatApi;
 
 // ==================== Search ====================
 
-export const searchMessages = async (params: SearchMessagesParams, signal?: AbortSignal): Promise<SearchMessagesResponse> => {
-  const response = await api.get('/api/chat/search/', { params, signal });
+export const searchMessages = async (params: SearchMessagesParams): Promise<SearchMessagesResponse> => {
+  const response = await api.get('/api/chat/search/', { params });
   return response.data;
 };

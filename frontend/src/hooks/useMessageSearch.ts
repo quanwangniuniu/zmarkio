@@ -41,9 +41,6 @@ export function useMessageSearch(projectScope: number) {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const doSearch = useCallback(async (q: string, f: SearchFilters, cursor: string | null, fallbackOffset: number) => {
-    // Cancel in-flight request
-    abortRef.current?.abort();
-
     const hasFilters = !!(f.fromUser || f.inChat || f.has || f.dateAfter || f.dateBefore || f.threadsOnly || f.mentionsMe);
 
     if (q.trim().length < 2 && !hasFilters) {
@@ -52,12 +49,12 @@ export function useMessageSearch(projectScope: number) {
       setNextCursor(null);
       setLoadedCount(0);
       setIsLoading(false);
-      setError(null);
       return;
     }
 
-    const controller = new AbortController();
-    abortRef.current = controller;
+    // Cancel in-flight request
+    abortRef.current?.abort();
+    abortRef.current = new AbortController();
 
     const params: SearchMessagesParams = {
       q: q.trim(),
@@ -78,10 +75,7 @@ export function useMessageSearch(projectScope: number) {
     setError(null);
 
     try {
-      const data = await searchMessages(params, controller.signal);
-
-      if (controller.signal.aborted) return;
-
+      const data = await searchMessages(params);
       if (!cursor && fallbackOffset === 0) {
         setResults(data.results);
       } else {
@@ -91,42 +85,23 @@ export function useMessageSearch(projectScope: number) {
       setNextCursor(data.next_cursor ?? null);
       setLoadedCount(fallbackOffset + data.results.length);
     } catch (err: any) {
-      if (controller.signal.aborted || err?.name === 'CanceledError' || err?.name === 'AbortError') return;
+      if (err?.name === 'CanceledError' || err?.name === 'AbortError') return;
       setError('Search failed. Please try again.');
     } finally {
-      if (!controller.signal.aborted) {
-        setIsLoading(false);
-      }
+      setIsLoading(false);
     }
   }, [projectScope]);
 
-  // Clear previous results when switching projects
-  useEffect(() => {
-    abortRef.current?.abort();
-
-    setResults([]);
-    setTotal(0);
-    setNextCursor(null);
-    setLoadedCount(0);
-    setError(null);
-    setIsLoading(false);
-  }, [projectScope]);
-
-  // Debounced search on query/filter/project scope change
+  // Debounced search on query/filter change
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    abortRef.current?.abort();
-
     debounceRef.current = setTimeout(() => {
-      debounceRef.current = null;
       setNextCursor(null);
       setLoadedCount(0);
       doSearch(query, filters, null, 0);
     }, DEBOUNCE_MS);
-
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
-      abortRef.current?.abort();
     };
   }, [query, filters, doSearch]);
 
@@ -135,14 +110,11 @@ export function useMessageSearch(projectScope: number) {
   }, []);
 
   const loadMore = useCallback(() => {
-    if (debounceRef.current !== null || isLoading || results.length >= total) return;
+    if (isLoading || results.length >= total) return;
     doSearch(query, filters, nextCursor, nextCursor ? results.length : loadedCount);
   }, [isLoading, results.length, total, query, filters, nextCursor, loadedCount, doSearch]);
 
   const reset = useCallback(() => {
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = null;
-    abortRef.current?.abort();
     setQueryRaw('');
     setFilters(DEFAULT_FILTERS);
     setResults([]);
@@ -150,7 +122,6 @@ export function useMessageSearch(projectScope: number) {
     setNextCursor(null);
     setLoadedCount(0);
     setError(null);
-    setIsLoading(false);
   }, []);
 
   return {

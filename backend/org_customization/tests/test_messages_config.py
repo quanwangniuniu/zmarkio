@@ -2,7 +2,12 @@ import pytest
 from django.urls import reverse
 from rest_framework import status
 
-from org_customization.models import OptionConfig
+from org_customization.models import (
+    ChatNavConfig,
+    ChatSearchFilterConfig,
+    ChatPanelConfig,
+    OptionConfig,
+)
 from org_customization.services import MESSAGES_SURFACES
 
 pytestmark = pytest.mark.django_db
@@ -18,57 +23,102 @@ def test_get_returns_messages_defaults(api_client, user, project):
     response = api_client.get(_url('org-customization-messages-config', project))
 
     assert response.status_code == status.HTTP_200_OK
-    options = response.data['options']
-    for field, items in MESSAGES_SURFACES.items():
-        assert [o['value'] for o in options if o['field'] == field] == [key for key, _ in items]
-    assert all(o['enabled'] for o in options)
-    assert not any(o['is_default'] for o in options)
 
-    toggle_only = [o for o in options if o['field'] in ('panel', 'section')]
-    assert all(o['editable'] == ['enabled'] for o in toggle_only)
+    nav_items = response.data['nav_items']
+    search_filters = response.data['search_filters']
+    panels = response.data['panels']
+
+    assert [item['key'] for item in nav_items] == [
+        key for key, _ in MESSAGES_SURFACES['nav_rail']
+    ]
+    assert [item['key'] for item in search_filters] == [
+        key for key, _ in MESSAGES_SURFACES['filter']
+    ]
+    assert [item['key'] for item in panels] == [
+        key for key, _ in MESSAGES_SURFACES['panel'] + MESSAGES_SURFACES['section']
+    ]
+
+    assert all(item['enabled'] for item in nav_items)
+    assert all(item['enabled'] for item in search_filters)
+    assert all(item['enabled'] for item in panels)
+
+    assert all('label' not in item and 'order' not in item for item in panels)
 
 
 def test_system_config_saves_messages(api_client, user, project):
     api_client.force_authenticate(user=user)
 
-    response = api_client.put(_url('org-customization-system-config', project), {'messages': {'options': [
-        {'field': 'nav_rail', 'value': 'activity', 'enabled': False},
-        {'field': 'nav_rail', 'value': 'dms', 'label': 'Direct Messages', 'order': 0},
-        {'field': 'filter', 'value': 'has', 'enabled': False},
-        {'field': 'filter', 'value': 'from_user', 'label': 'Sender', 'order': 1, 'color': '#FF0000'},
-        {'field': 'panel', 'value': 'chat_widget', 'enabled': False, 'label': 'Custom Widget'},
-        {'field': 'panel', 'value': 'chat_fab', 'enabled': True},
-        {'field': 'section', 'value': 'project_selector', 'enabled': False, 'label': 'Custom Selector'},
-    ]}}, format='json')
+    response = api_client.put(
+        _url('org-customization-system-config', project),
+        {
+            'messages': {
+                'nav_items': [
+                    {'key': 'activity', 'enabled': False, 'order': 2},
+                    {'key': 'dms', 'label': 'Direct Messages', 'enabled': True, 'order': 0},
+                ],
+                'search_filters': [
+                    {'key': 'has', 'enabled': False, 'order': 3},
+                    {'key': 'from_user', 'label': 'Sender', 'enabled': True, 'order': 1},
+                ],
+                'panels': [
+                    {'key': 'chat_widget', 'enabled': False},
+                    {'key': 'chat_fab', 'enabled': True},
+                    {'key': 'project_selector', 'enabled': False},
+                ],
+            }
+        },
+        format='json',
+    )
 
     assert response.status_code == status.HTTP_200_OK, response.data
-    rows = {(r.field, r.value): r for r in OptionConfig.objects.filter(module='messages')}
-    assert rows[('nav_rail', 'activity')].enabled is False
-    assert (rows[('nav_rail', 'dms')].label, rows[('nav_rail', 'dms')].order) == ('Direct Messages', 0)
-    assert rows[('filter', 'has')].enabled is False
-    sender = rows[('filter', 'from_user')]
-    assert (sender.label, sender.order, sender.color) == ('Sender', 1, None)
 
-    widget = rows[('panel', 'chat_widget')]
-    assert widget.enabled is False
-    assert widget.label is None
-    assert rows[('panel', 'chat_fab')].enabled is True
+    nav_rows = {
+        r.key: r for r in ChatNavConfig.objects.filter(
+            organization_id=project.organization_id,
+            project_id=project.id,
+        )
+    }
+    filter_rows = {
+        r.key: r for r in ChatSearchFilterConfig.objects.filter(
+            organization_id=project.organization_id,
+            project_id=project.id,
+        )
+    }
+    panel_rows = {
+        r.key: r for r in ChatPanelConfig.objects.filter(
+            organization_id=project.organization_id,
+            project_id=project.id,
+        )
+    }
 
-    selector = rows[('section', 'project_selector')]
-    assert selector.enabled is False
-    assert selector.label is None
+    assert nav_rows['activity'].enabled is False
+    assert (nav_rows['dms'].label, nav_rows['dms'].order) == ('Direct Messages', 0)
 
-@pytest.mark.parametrize('item', [
-    {'field': 'nav_rail', 'value': 'unknown_tab'},
-    {'field': 'filter', 'value': 'fromUser'},
-    {'field': 'unknown_field', 'value': 'home'},
-    {'field': 'panel', 'value': 'unknown_panel'},
-    {'field': 'section', 'value': 'unknown_section'},
+    assert filter_rows['has'].enabled is False
+    assert (filter_rows['from_user'].label, filter_rows['from_user'].order) == ('Sender', 1)
+
+    assert panel_rows['chat_widget'].enabled is False
+    assert panel_rows['chat_fab'].enabled is True
+    assert panel_rows['project_selector'].enabled is False
+
+@pytest.mark.parametrize('group, item', [
+    ('nav_items', {'key': 'unknown_tab'}),
+    ('search_filters', {'key': 'fromUser'}),
+    ('nav_items', {'key': 'has'}),
+    ('panels', {'key': 'unknown_panel'}),
+    ('panels', {'key': 'unknown_section'}),
 ])
-def test_system_config_rejects_invalid_messages(api_client, user, project, item):
+def test_system_config_rejects_invalid_messages(api_client, user, project, group, item):
     api_client.force_authenticate(user=user)
 
-    response = api_client.put(_url('org-customization-system-config', project), {'messages': {'options': [item]}}, format='json')
+    response = api_client.put(
+        _url('org-customization-system-config', project),
+        {'messages': {group: [item]}},
+        format='json',
+    )
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
-    assert not OptionConfig.objects.exists()
+
+    assert not ChatNavConfig.objects.exists()
+    assert not ChatSearchFilterConfig.objects.exists()
+    assert not ChatPanelConfig.objects.exists()

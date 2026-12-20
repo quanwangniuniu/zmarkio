@@ -1,76 +1,55 @@
-import type { OptionConfig } from '@/types/orgCustomization';
+import type { ChatNavConfig, ChatSearchFilterConfig, ChatPanelConfig } from '@/types/orgCustomization';
 import type { MessagesNavView } from '@/components/messages/LeftSidebar/NavRail';
 
 export const visibleMessagesTabs = (
-  options?: OptionConfig[]
+  navItems: ChatNavConfig[] = []
 ): MessagesNavView[] =>
-  (options ?? [])
-    .filter((option) => option.field === 'nav_rail' && option.enabled)
+  navItems
+    .filter((item) => item.enabled)
     .sort((a, b) => a.order - b.order)
-    .map((option) => option.value as MessagesNavView);
+    .map((item) => item.key as MessagesNavView);
 
 export const defaultMessagesTab = (
-  options?: OptionConfig[]
+  navItems: ChatNavConfig[] = []
 ): MessagesNavView => {
-  const tabs = visibleMessagesTabs(options);
+  const tabs = visibleMessagesTabs(navItems);
   return tabs.includes('home') ? 'home' : tabs[0] ?? 'home';
 };
 
 export const messagesTabLabel = (
-  options: OptionConfig[] | undefined,
+  navItems: ChatNavConfig[] = [],
   tab: MessagesNavView
 ): string => {
-  const option = options?.find(
-    (item) => item.field === 'nav_rail' && item.value === tab
-  );
-  return option?.label || option?.default_label || tab;
+  const item = navItems.find((item) => item.key === tab);
+  return item?.label || item?.default_label || tab;
 };
 
-const FILTER_KEY_MAP = {
-  from_user: 'fromUser',
-  in_chat: 'inChat',
-  in_conversation: 'inConversation',
-  has: 'has',
-  date_after: 'dateAfter',
-  date_before: 'dateBefore',
-} as const;
-
 export type MessagesFilterKey =
-  typeof FILTER_KEY_MAP[keyof typeof FILTER_KEY_MAP];
+  'fromUser' | 'inChat' | 'inConversation' | 'has' | 'dateAfter' | 'dateBefore';
+
+const toFilterKey = (value: string): MessagesFilterKey =>
+  value.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase()) as MessagesFilterKey;
 
 export const visibleMessagesFilters = (
-  options?: OptionConfig[]
+  searchFilters: ChatSearchFilterConfig[] = []
 ): MessagesFilterKey[] =>
-  (options ?? [])
-    .filter((option) => option.field === 'filter' && option.enabled)
+  searchFilters
+    .filter((item) => item.enabled)
     .sort((a, b) => a.order - b.order)
-    .map((option) => FILTER_KEY_MAP[option.value as keyof typeof FILTER_KEY_MAP])
-    .filter((key) => key !== undefined);
+    .map((item) => toFilterKey(item.key));
 
 export const messagesFilterLabel = (
-  options: OptionConfig[] | undefined,
+  searchFilters: ChatSearchFilterConfig[] = [],
   key: MessagesFilterKey
 ): string => {
-  const option = options?.find(
-    (item) =>
-      item.field === 'filter' &&
-      FILTER_KEY_MAP[item.value as keyof typeof FILTER_KEY_MAP] === key
+  const item = searchFilters.find(
+    (item) => toFilterKey(item.key) === key
   );
-  return option?.label || option?.default_label || key;
+  return item?.label || item?.default_label || key;
 };
 
 export const isMessagesPanelEnabled = (
-  options: OptionConfig[] | undefined,
-  panel: 'chat_widget' | 'chat_fab'
+  panels: ChatPanelConfig[] = [],
+  key: 'chat_widget' | 'chat_fab' | 'project_selector'
 ): boolean =>
-  options?.find(
-    (option) => option.field === 'panel' && option.value === panel
-  )?.enabled === true;
-
-export const isMessagesSectionEnabled = (
-  options: OptionConfig[] | undefined,
-  section: 'project_selector'
-): boolean =>
-  options?.find(
-    (option) => option.field === 'section' && option.value === section
-  )?.enabled === true;
+  panels.some((item) => item.key === key && item.enabled);
