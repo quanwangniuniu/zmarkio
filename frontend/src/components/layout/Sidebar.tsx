@@ -1,5 +1,8 @@
 // src/components/layout/Sidebar.tsx
 import { useState, useEffect, useMemo } from "react";
+import { useSelector } from 'react-redux';
+import type { RootState } from '@/store';
+import { selectSystemConfig } from '@/store/modules/orgCustomization';
 import { useAuthStore } from "@/lib/authStore";
 import type { FC, ComponentType } from "react";
 import { useChatStore } from "@/lib/chatStore";
@@ -236,9 +239,16 @@ const Sidebar: FC<SidebarProps> = ({
 
   // Get global unread count from chat store for Messages badge (across ALL projects)
   const globalUnreadCount = useChatStore(state => state.globalUnreadCount);
+  const systemConfig = useSelector((state: RootState) =>
+    selectSystemConfig(state, activeProject?.id)
+  );
+
+  const messagesNavEnabled = systemConfig?.navigation.options.find(
+    (option) => option.field === 'collaborate' && option.value === 'messages'
+  )?.enabled ?? true;
 
   const navigationItems = useMemo(() => {
-    const items = getNavigationItems(userRole, effectiveRoleLevel, t);
+    const items = getNavigationItems(userRole, effectiveRoleLevel, t).filter(item => messagesNavEnabled || item.href !== '/messages');
     return items.map(item => {
       if (item.name === (t ? t("sidebar.messages") : "Messages") || item.href === "/messages") {
         return { ...item, badge: globalUnreadCount > 0 ? globalUnreadCount : undefined };
@@ -251,7 +261,7 @@ const Sidebar: FC<SidebarProps> = ({
       }
       return item;
     });
-  }, [userRole, userRoleLevel, t, globalUnreadCount, activeProject, effectiveRoleLevel]);
+  }, [userRole, userRoleLevel, t, globalUnreadCount, activeProject, effectiveRoleLevel, messagesNavEnabled]);
 
   // Handle collapse state changes
   const handleCollapseToggle = () => {

@@ -1,9 +1,10 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import HomeSidebar from '@/components/messages/LeftSidebar/HomeSidebar';
 import type { Chat, ChatParticipant } from '@/types/chat';
 import type { ProjectMemberData } from '@/lib/api/projectApi';
+import type { ChatNavConfig } from '@/types/orgCustomization';
 
 // ── Mocks ──────────────────────────────────────────────────
 
@@ -97,6 +98,26 @@ const defaultProps = {
   isLoadingMembers: false,
   onStartDM: jest.fn(),
 };
+
+const navItem = (
+  key: string,
+  overrides: Partial<ChatNavConfig> = {}
+): ChatNavConfig => ({
+  key,
+  default_label: key,
+  label: null,
+  enabled: true,
+  order: 0,
+  ...overrides,
+});
+
+
+const defaultNavItems = [
+  navItem('home', { default_label: 'Home', order: 0 }),
+  navItem('dms', { default_label: 'DMs', order: 1 }),
+  navItem('activity', { default_label: 'Activity', order: 2 }),
+  navItem('files', { default_label: 'Files', order: 3 }),
+];
 
 // ── Tests ──────────────────────────────────────────────────
 
@@ -226,5 +247,114 @@ describe('HomeSidebar — Project members integration', () => {
     expect(screen.getByText('Project members')).toBeInTheDocument();
     const skeletons = container.querySelectorAll('.skeleton-fade');
     expect(skeletons.length).toBeGreaterThan(0);
+  });
+});
+
+describe('HomeSidebar — Navigation customisation', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('renders all navigation tabs when enabled in the configuration', async () => {
+    await act(async () => {
+      render(
+        <HomeSidebar
+          {...defaultProps}
+          navItems={defaultNavItems}
+        />
+      );
+    });
+
+    const nav = screen.getByTestId('messages-nav-rail');
+    const buttons = within(nav).getAllByRole('button');
+
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      'Home', 'DMs', 'Activity', 'Files',
+    ]);
+  });
+
+  it('hides, renames and reorders navigation tabs', async () => {
+    const navItems = [
+      navItem('home', { default_label: 'Home', order: 1 }),
+      navItem('dms', { label: 'Direct Messages', order: 2 }),
+      navItem('activity', { enabled: false, order: 3 }),
+      navItem('files', { default_label: 'Files', order: 0 }),
+    ];
+
+    await act(async () => {
+      render(
+        <HomeSidebar
+          {...defaultProps}
+          navItems={navItems}
+        />
+      );
+    });
+
+    const nav = screen.getByTestId('messages-nav-rail');
+    const buttons = within(nav).getAllByRole('button');
+
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      'Files', 'Home', 'Direct Messages',
+    ]);
+    expect(within(nav).queryByTestId('messages-nav-activity')).not.toBeInTheDocument();
+  });
+
+  it('uses the original navigation identifier when a renamed tab is clicked', async () => {
+    const navItems = defaultNavItems.map((item) =>
+      item.key === 'dms'
+        ? { ...item, label: 'Direct Messages' }
+        : item
+    );
+
+    const onChangeView = jest.fn();
+
+    await act(async () => {
+      render(
+        <HomeSidebar
+          {...defaultProps}
+          navItems={navItems}
+          onChangeView={onChangeView}
+        />
+      );
+    });
+
+    const nav = screen.getByTestId('messages-nav-rail');
+
+    fireEvent.click(
+      within(nav).getByRole('button', { name: 'Direct Messages' })
+    );
+
+    expect(onChangeView).toHaveBeenCalledWith('dms');
+  });
+
+  it('updates navigation when the configuration changes after rendering', async () => {
+    const { rerender } = render(
+      <HomeSidebar
+        {...defaultProps}
+        navItems={defaultNavItems}
+      />
+    );
+
+    const nav = screen.getByTestId('messages-nav-rail');
+
+    expect(within(nav).getByTestId('messages-nav-activity')).toBeInTheDocument();
+
+    const navItems = defaultNavItems.map((item) =>
+      item.key === 'activity'
+        ? { ...item, enabled: false }
+        : item
+    );
+
+    await act(async () => {
+      rerender(
+        <HomeSidebar
+          {...defaultProps}
+          navItems={navItems}
+        />
+      );
+    });
+
+    expect(within(nav).queryByTestId('messages-nav-activity')).not.toBeInTheDocument();
+    expect(within(nav).getByTestId('messages-nav-home')).toBeInTheDocument();
   });
 });
