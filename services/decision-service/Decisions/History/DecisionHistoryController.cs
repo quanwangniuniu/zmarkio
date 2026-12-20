@@ -15,9 +15,10 @@ public sealed class DecisionHistoryController(
         CancellationToken cancellationToken)
     {
         var access = await accessService.AuthorizeAsync(Request, projectId, DecisionAccessAction.View, cancellationToken);
+        // History is a secondary card on the detail page: without access it shows empty instead of failing.
         if (access is not { Allowed: true })
         {
-            return DecisionAccessResponses.UnauthorizedOrForbidden(access);
+            return Ok(Array.Empty<DecisionHistoryItemDto>());
         }
         return Ok(await operations.ListHistoryAsync(decisionId, projectId, cancellationToken));
     }

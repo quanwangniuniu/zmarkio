@@ -4,7 +4,7 @@ import { Provider } from 'react-redux';
 import { makeStore } from '@/store';
 import DecisionHistorySection from '@/components/decisions/detail/DecisionHistorySection';
 import { DecisionAPI } from '@/lib/api/decisionApi';
-import type { DecisionHistoryItem } from '@/types/decision';
+import { DecisionStatusCode, type DecisionHistoryItem } from '@/types/decision';
 
 jest.mock('@/lib/api/decisionApi', () => ({ DecisionAPI: { listHistory: jest.fn() } }));
 
@@ -18,8 +18,8 @@ const render = (ui: React.ReactElement) => {
 
 const item = (id: number, actorName: string | null): DecisionHistoryItem => ({
   id,
-  fromStatus: 1,
-  toStatus: 3,
+  fromStatus: DecisionStatusCode.DRAFT,
+  toStatus: DecisionStatusCode.COMMITTED,
   actorId: actorName ? 1 : null,
   actorName,
   timestamp: '2026-12-01T09:00:00Z',

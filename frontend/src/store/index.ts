@@ -1,6 +1,6 @@
 import { configureStore } from '@reduxjs/toolkit';
 import orgCustomizationReducer from './modules/orgCustomization/slice';
-import { decisionHistoryApi } from './modules/decisionHistory';
+import { decisionHistoryApi } from './modules/decisionHistory/api';
 
 export const makeStore = () =>
   configureStore({

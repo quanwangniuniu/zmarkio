@@ -7,8 +7,12 @@ public sealed class PostgresDecisionHistoryRepository
     internal async Task<IReadOnlyList<DecisionHistoryItemDto>> ListHistoryAsync(
         TenantSession session, int decisionId, int projectId, CancellationToken ct)
     {
+        var parameters = new DynamicParameters();
+        parameters.Add("decision_id", decisionId);
+        parameters.Add("project_id", projectId);
+
         // Users live in public, not in the tenant schema the session's search_path points at.
-        var rows = await session.Connection.QueryAsync<HistoryRow>(new CommandDefinition(
+        var items = await session.Connection.QueryAsync<DecisionHistoryItemDto>(new CommandDefinition(
             """
             SELECT
                 t.id AS Id,
@@ -26,21 +30,11 @@ public sealed class PostgresDecisionHistoryRepository
               AND t.is_deleted = false
             ORDER BY t.id DESC
             """,
-            new { decision_id = decisionId, project_id = projectId },
+            parameters,
             session.Transaction,
             cancellationToken: ct
         ));
 
-        return rows.Select(row => new DecisionHistoryItemDto(
-            row.Id,
-            (int)Enum.Parse<DecisionStatus>(row.FromStatus, ignoreCase: true),
-            (int)Enum.Parse<DecisionStatus>(row.ToStatus, ignoreCase: true),
-            row.ActorId,
-            row.ActorName,
-            new DateTimeOffset(row.Timestamp, TimeSpan.Zero)
-        )).ToList();
+        return items.AsList();
     }
-
-    private sealed record HistoryRow(
-        long Id, string FromStatus, string ToStatus, int? ActorId, string? ActorName, DateTime Timestamp);
 }

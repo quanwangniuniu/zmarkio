@@ -1,7 +1,7 @@
 'use client';
 
-import { DECISION_STATUS_BY_CODE } from '@/types/decision';
-import { useListDecisionHistoryQuery } from '@/store/modules/decisionHistory';
+import { DecisionStatusCode, type DecisionStatus } from '@/types/decision';
+import { useListDecisionHistoryQuery } from '@/store/modules/decisionHistory/api';
 import DecisionStatusPill from '@/components/decisions/DecisionStatusPill';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatDateTime } from '@/lib/format';
@@ -41,9 +41,9 @@ export default function DecisionHistorySection({ decisionId, projectId, refreshK
               className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0"
             >
               <div className="flex flex-wrap items-center gap-1.5">
-                <DecisionStatusPill status={DECISION_STATUS_BY_CODE[item.fromStatus]} />
+                <DecisionStatusPill status={DecisionStatusCode[item.fromStatus] as DecisionStatus} />
                 <span className="text-xs text-gray-400">→</span>
-                <DecisionStatusPill status={DECISION_STATUS_BY_CODE[item.toStatus]} />
+                <DecisionStatusPill status={DecisionStatusCode[item.toStatus] as DecisionStatus} />
               </div>
               <span className="text-[11px] text-gray-500">
                 {item.actorName ?? 'System'} · {formatDateTime(item.timestamp)}

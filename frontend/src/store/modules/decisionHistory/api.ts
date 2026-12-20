@@ -1,14 +1,7 @@
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query/react';
 import { DecisionAPI } from '@/lib/api/decisionApi';
 import { getApiErrorDetail } from '@/lib/api/errorMessage';
-import type { DecisionHistoryItem } from '@/types/decision';
-
-export interface DecisionHistoryArgs {
-  decisionId: number;
-  projectId: number;
-  // Part of the cache key, so a status change fetches the history again.
-  refreshKey?: unknown;
-}
+import type { DecisionHistoryArgs, DecisionHistoryItem } from '@/types/decision';
 
 export const decisionHistoryApi = createApi({
   reducerPath: 'decisionHistoryApi',
