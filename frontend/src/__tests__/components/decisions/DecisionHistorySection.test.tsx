@@ -58,3 +58,13 @@ it('reloads when refreshKey changes', async () => {
   rerender(<DecisionHistorySection decisionId={4} projectId={10} refreshKey="COMMITTED" />);
   await waitFor(() => expect(listHistory).toHaveBeenCalledTimes(2));
 });
+
+it('does not request history until the project id is known', async () => {
+  listHistory.mockResolvedValue([item(1, 'Ada Lovelace')]);
+
+  const { rerender } = render(<DecisionHistorySection decisionId={4} projectId={null} />);
+  expect(listHistory).not.toHaveBeenCalled();
+
+  rerender(<DecisionHistorySection decisionId={4} projectId={10} />);
+  await waitFor(() => expect(listHistory).toHaveBeenCalledWith(4, 10));
+});

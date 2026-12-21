@@ -1,5 +1,6 @@
 'use client';
 
+import { skipToken } from '@reduxjs/toolkit/query/react';
 import { DecisionStatusCode, type DecisionStatus } from '@/types/decision';
 import { useListDecisionHistoryQuery } from '@/store/modules/decisionHistory/api';
 import DecisionStatusPill from '@/components/decisions/DecisionStatusPill';
@@ -7,13 +8,18 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { formatDateTime } from '@/lib/format';
 
 interface Props {
-  decisionId: number;
-  projectId: number;
+  decisionId?: number;
+  projectId?: number | string | null;
   refreshKey?: unknown;
 }
 
 export default function DecisionHistorySection({ decisionId, projectId, refreshKey }: Props) {
-  const { data, isError } = useListDecisionHistoryQuery({ decisionId, projectId, refreshKey });
+  // Wait until both ids are known; the project context may still be loading.
+  const args =
+    typeof decisionId === 'number' && typeof projectId === 'number'
+      ? { decisionId, projectId, refreshKey }
+      : skipToken;
+  const { data, isError } = useListDecisionHistoryQuery(args);
   const items = data ?? (isError ? [] : null);
 
   return (
