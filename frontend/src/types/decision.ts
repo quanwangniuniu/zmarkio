@@ -11,12 +11,12 @@ export type DecisionStatus =
 
 // Matches the DecisionStatus enum values in decision-service.
 export enum DecisionStatusCode {
-  PREDRAFT = 0,
-  DRAFT = 1,
-  AWAITING_APPROVAL = 2,
-  COMMITTED = 3,
-  REVIEWED = 4,
-  ARCHIVED = 5,
+  PREDRAFT = 1,
+  DRAFT = 2,
+  AWAITING_APPROVAL = 3,
+  COMMITTED = 4,
+  REVIEWED = 5,
+  ARCHIVED = 6,
 }
 
 export type DecisionRiskLevel = 'LOW' | 'MEDIUM' | 'HIGH';
