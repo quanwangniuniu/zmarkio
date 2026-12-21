@@ -13,7 +13,7 @@ using Xunit;
 
 namespace DecisionService.Tests;
 
-public sealed class DecisionHistoryDatabase : IAsyncLifetime
+public class DecisionHistoryDatabase : IAsyncLifetime
 {
     public const int Owner = 1;
     public const int OtherOrgUser = 2;
@@ -129,7 +129,7 @@ public sealed class DecisionHistoryDatabase : IAsyncLifetime
             note text, decision_id bigint NOT NULL, triggered_by_id bigint);
         """;
 
-    private sealed class PostgresApiFactory(string connectionString) : WebApplicationFactory<Program>
+    private class PostgresApiFactory(string connectionString) : WebApplicationFactory<Program>
     {
         protected override IHost CreateHost(IHostBuilder builder)
         {
@@ -146,7 +146,7 @@ public sealed class DecisionHistoryDatabase : IAsyncLifetime
     }
 }
 
-public sealed class DecisionHistoryTests(DecisionHistoryDatabase database) : IClassFixture<DecisionHistoryDatabase>
+public class DecisionHistoryTests(DecisionHistoryDatabase database) : IClassFixture<DecisionHistoryDatabase>
 {
     private const int Owner = DecisionHistoryDatabase.Owner;
     private const int Viewer = DecisionHistoryDatabase.Viewer;
@@ -238,7 +238,7 @@ public sealed class DecisionHistoryTests(DecisionHistoryDatabase database) : ICl
     }
 }
 
-public sealed class DecisionHistoryValidatorTests
+public class DecisionHistoryValidatorTests
 {
     private readonly DecisionHistoryValidator validator = new();
 

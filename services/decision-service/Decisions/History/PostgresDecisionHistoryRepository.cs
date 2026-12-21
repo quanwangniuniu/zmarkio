@@ -2,7 +2,7 @@ using Dapper;
 
 namespace DecisionService.Decisions.History;
 
-public sealed class PostgresDecisionHistoryRepository
+public class PostgresDecisionHistoryRepository
 {
     internal async Task<IReadOnlyList<DecisionHistoryItemDto>> ListHistoryAsync(
         TenantSession session, int decisionId, int projectId, CancellationToken ct)
@@ -15,12 +15,12 @@ public sealed class PostgresDecisionHistoryRepository
         var items = await session.Connection.QueryAsync<DecisionHistoryItemDto>(new CommandDefinition(
             """
             SELECT
-                t.id AS Id,
+                t.id,
                 t.from_status AS FromStatus,
                 t.to_status AS ToStatus,
-                t.triggered_by_id::int AS ActorId,
+                t.triggered_by_id AS ActorId,
                 COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), u.username) AS ActorName,
-                t."timestamp" AS Timestamp
+                t."timestamp"
             FROM decision_state_transitions t
             INNER JOIN decisions d ON d.id = t.decision_id
             LEFT JOIN public.core_customuser u ON u.id = t.triggered_by_id

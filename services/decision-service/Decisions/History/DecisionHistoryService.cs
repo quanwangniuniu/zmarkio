@@ -7,7 +7,7 @@ public interface IDecisionHistoryOperations
     Task<IReadOnlyList<DecisionHistoryItemDto>> ListHistoryAsync(int decisionId, int projectId, CancellationToken ct);
 }
 
-public sealed class DecisionHistoryService(
+public class DecisionHistoryService(
     TenantConnectionFactory connections,
     PostgresDecisionHistoryRepository repository,
     DecisionHistoryValidator validator) : IDecisionHistoryOperations

@@ -5,7 +5,7 @@ namespace DecisionService.Decisions.History;
 
 [ApiController]
 [Route("api/decisions")]
-public sealed class DecisionHistoryController(
+public class DecisionHistoryController(
     IDecisionAccessService accessService, IDecisionHistoryOperations operations) : ControllerBase
 {
     [HttpGet("{decisionId:int}/history")]
