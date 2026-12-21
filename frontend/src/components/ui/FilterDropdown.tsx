@@ -1,5 +1,5 @@
 // src/components/ui/FilterDropdown.tsx
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect,useId } from 'react';
 import { ChevronDown, Check } from 'lucide-react';
 import { SelectOption } from '@/types/permission';
 
@@ -29,6 +29,7 @@ const FilterDropdown: React.FC<FilterDropdownProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const selectedOption = options.find(option => option.id === value);
+  const labelId = useId();
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -86,7 +87,7 @@ const FilterDropdown: React.FC<FilterDropdownProps> = ({
 
   return (
     <div className={`flex items-center w-fit gap-3 ${className}`}>
-      <span id = {`${label}-label`} className="text-sm font-medium text-gray-700 whitespace-nowrap">
+      <span id = {labelId} className="text-sm font-medium text-gray-700 whitespace-nowrap">
         {label}:
       </span>
       
@@ -110,7 +111,7 @@ const FilterDropdown: React.FC<FilterDropdownProps> = ({
           `}
           aria-haspopup="listbox"
           aria-expanded={isOpen}
-          aria-labelledby={`${label}-label`}
+          aria-labelledby={labelId}
         >
           <span className="block truncate">
             {loading 
