@@ -1,5 +1,6 @@
 import { POST as generate } from '@/app/api/ad_copy_variation/variations/generate/route';
 import { callOllamaJson } from '@/src/ai/providers/ollama';
+import { ApiError } from '@/src/platform/http';
 import { prisma } from '@/lib/prisma';
 import { BrowserlessError, fetchUrlText } from '@/lib/urlFetch';
 import { findVariationById } from '@/lib/variationStore';
@@ -112,18 +113,35 @@ describe('generate with source_mode=external_url', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it.each([10, '10'])('returns 502 when the page cannot be fetched for count %j', async (count) => {
-    fetchMock.mockRejectedValue(new BrowserlessError('Browserless fetch failed'));
+  it('returns a rejected destination as a request error before generating copies', async () => {
+    const message = 'URL host resolves to a non-public address';
+    fetchMock.mockRejectedValueOnce(new ApiError(400, message));
+
+    const response = await generateExternal({ count: 2 });
+
+    expect(response.status).toBe(400);
+    await expect(readJson(response)).resolves.toEqual({ error: message });
+    expect(ollamaMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { count: 10, message: 'BROWSERLESS_BASE is required when BROWSERLESS_API_KEY is set' },
+    { count: '10', message: 'Browserless did not report the final URL and IP address' },
+  ])('returns a failed batch for $message', async ({ count, message }) => {
+    fetchMock.mockRejectedValueOnce(new BrowserlessError(message));
 
     const response = await generateExternal({ count });
 
     expect(response.status).toBe(502);
     const body = await readJson(response);
     expect(body).toMatchObject({
+      batch_id: expect.any(String),
       count_requested: 10,
       count_succeeded: 0,
       count_failed: 10,
+      results: [],
       failed_indices: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+      error: message,
     });
     expect(ollamaMock).not.toHaveBeenCalled();
   });
