@@ -1,5 +1,6 @@
-import { ApiError } from '@/lib/bulk';
+import { ApiError, isUuid } from '@/src/platform/http';
 import { loadCreativeForProject } from '@/lib/creatives';
+import { TIKTOK_DRAFT_REF_PREFIX } from '@/lib/tiktokDrafts';
 import { resolveRequestPlatform } from '@/lib/platforms';
 import { MODEL_NAME } from '@/lib/prompts';
 import { allocateSlugs, readSlugSource } from '@/lib/slugs';
@@ -12,8 +13,6 @@ import { insertVariation } from '@/lib/variationStore';
 
 const SOURCE_MODES = new Set(['existing', 'custom', 'external_url']);
 const STATUSES = new Set(['draft', 'reviewed']);
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function optionalText(body: Record<string, unknown>, field: string): string {
   const value = body[field];
@@ -26,7 +25,7 @@ function optionalText(body: Record<string, unknown>, field: string): string {
 
 function optionalBatchId(raw: unknown): string | null {
   if (raw === undefined || raw === null || raw === '') return null;
-  if (typeof raw !== 'string' || !UUID_PATTERN.test(raw.trim())) {
+  if (typeof raw !== 'string' || !isUuid(raw.trim())) {
     throw new ApiError(400, 'batch_id must be a UUID');
   }
   return raw.trim();
@@ -89,6 +88,9 @@ export async function createVariation(args: {
 
   const spec = resolveRequestPlatform(args.body.platform);
   const sourceRef = optionalText(args.body, 'source_ref');
+  if (sourceRef.startsWith(TIKTOK_DRAFT_REF_PREFIX)) {
+    throw new ApiError(400, 'TikTok draft references can only be set by generating from a draft.');
+  }
   const submitted = readDraftFields(args.body, spec, 'create');
   const fields = completeDraftFields(spec, submitted);
 
