@@ -413,6 +413,21 @@ paths:
         creative's ad account must be linked to `project_id` in the caller's
         current organization. An unavailable creative returns 404 before any
         model call or draft creation.
+
+        In `source_mode=external_url`, Studio checks the submitted URL and
+        each redirect when fetching directly. With Browserless, Studio checks
+        the submitted URL, then the final URL and IP that Browserless reports
+        in its `X-Response-URL` and `X-Response-IP` response headers.
+        Browserless handles intermediate page redirects.
+        A 3xx from the Browserless `/content` endpoint is a fetch failure.
+
+        A missing URL, a submitted URL without an `http://` or `https://`
+        prefix, or a host or IP blocked by the address checks returns 400
+        with an `error` and no `batch_id`. An HTTP(S) page URL containing a
+        username or password returns 502. DNS or fetch failures, invalid Browserless
+        configuration, and missing or malformed final URL or IP headers also return
+        502. The failed batch response includes a
+        `batch_id`, zero successes and all requested indices in `failed_indices`.
       requestBody:
         required: true
         content:
