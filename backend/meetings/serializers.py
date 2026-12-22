@@ -3,7 +3,6 @@ from typing import Iterable
 from django.apps import apps
 from django.core.exceptions import ObjectDoesNotExist
 from django.utils.html import escape
-from django.utils.text import slugify
 
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
@@ -17,7 +16,6 @@ from meetings.models import (
     MeetingDocument,
     MeetingActionItem,
     MeetingAuditLog,
-    MeetingTypeDefinition,
 )
 from meetings.knowledge_links import (
     generated_decisions_payload,
@@ -29,7 +27,7 @@ from meetings.services import (
     ensure_meeting_type_definition,
     MEETING_LIST_ORDERING_MAP,
 )
-from org_customization.services import is_meeting_type_enabled
+from org_customization.services import is_meeting_type_enabled, resolve_meeting_type_key
 from zoom_integration.post_meeting_payload import build_zoom_post_meeting_payload
 
 
@@ -178,14 +176,14 @@ class MeetingSerializer(serializers.ModelSerializer):
         label = attrs.get("meeting_type")
         if not label:
             return
-        slug = slugify(label.strip())
-        if self.instance is not None and self.instance.type_definition.slug == slug:
-            return
-        # Only the built-in types are configurable; custom templates and other labels pass.
-        if slug not in dict(MeetingTypeDefinition.SYSTEM_TYPES):
-            return
         project = self.instance.project if self.instance is not None else self.context["view"].get_project()
-        if not is_meeting_type_enabled(project, slug):
+        # Only the built-in types are configurable; custom templates and other labels pass.
+        key = resolve_meeting_type_key(project, label)
+        if key is None:
+            return
+        if self.instance is not None and self.instance.type_definition.slug == key:
+            return
+        if not is_meeting_type_enabled(project, key):
             raise serializers.ValidationError(
                 {"meeting_type": "This meeting type is disabled for this project."}
             )

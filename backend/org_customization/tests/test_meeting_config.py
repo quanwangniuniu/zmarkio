@@ -80,6 +80,41 @@ class DisabledMeetingTypeTest(MeetingConfigTestBase):
         self.assertEqual(meeting.type_definition.slug, 'planning')
 
 
+class RenamedMeetingTypeTest(MeetingConfigTestBase):
+    def rename(self, key, label, enabled=True):
+        MeetingTypeConfig.objects.create(
+            organization=self.organization, project=self.project, key=key, label=label, enabled=enabled,
+        )
+
+    def test_create_with_renamed_label_uses_built_in_type(self):
+        self.rename('stand-up', 'Daily Scrum')
+
+        response = self.create_meeting('Daily Scrum')
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        meeting = Meeting.objects.get(id=response.data['id'])
+        self.assertEqual(meeting.type_definition.slug, 'stand-up')
+        self.assertFalse(MeetingTypeDefinition.objects.filter(project=self.project, slug='daily-scrum').exists())
+
+    def test_create_rejects_renamed_label_of_disabled_type(self):
+        self.rename('stand-up', 'Daily Scrum', enabled=False)
+
+        response = self.create_meeting('Daily Scrum')
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('meeting_type', response.data)
+
+    def test_update_to_renamed_label_uses_built_in_type(self):
+        meeting = Meeting.objects.get(id=self.create_meeting('Planning').data['id'])
+        self.rename('stand-up', 'Daily Scrum')
+
+        response = self.update_meeting(meeting, {'meeting_type': 'Daily Scrum'})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        meeting.refresh_from_db()
+        self.assertEqual(meeting.type_definition.slug, 'stand-up')
+
+
 class MeetingSystemConfigTest(MeetingConfigTestBase):
     def setUp(self):
         super().setUp()
