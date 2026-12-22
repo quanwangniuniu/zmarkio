@@ -8,7 +8,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('core', '0024_merge_0023_sessions_and_ai'),
-        ('org_customization', '0003_meeting_type'),
+        ('org_customization', '0004_meeting_type'),
     ]
 
     operations = [

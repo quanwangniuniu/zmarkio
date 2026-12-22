@@ -13,6 +13,9 @@ from meetings.models import Meeting, MeetingTypeDefinition
 from task.models import Task
 
 from .models import (
+    ChatNavConfig,
+    ChatPanelConfig,
+    ChatSearchFilterConfig,
     MeetingStatusConfig,
     MeetingTypeConfig,
     OptionConfig,
@@ -102,6 +105,30 @@ MEETING_SURFACES = {
     ),
     'section': (
         ('action_items', 'Action items'),
+    ),
+}
+
+MESSAGES_SURFACES = {
+    'nav_rail': (
+        ('home', 'Home'),
+        ('dms', 'DMs'),
+        ('activity', 'Activity'),
+        ('files', 'Files'),
+    ),
+    'filter': (
+        ('from_user', 'From someone'),
+        ('in_chat', 'In channel'),
+        ('in_conversation', 'In conversation'),
+        ('has', 'Has file'),
+        ('date_after', 'After date'),
+        ('date_before', 'Before date'),
+    ),
+    'panel': (
+        ('chat_widget', 'Chat Widget'),
+        ('chat_fab', 'Chat FAB'),
+    ),
+    'section': (
+        ('project_selector', 'Project Selector'),
     ),
 }
 
@@ -230,6 +257,52 @@ def get_task_config(project):
         'task_priorities': task_priorities,
         'task_field_options': task_field_options,
         'status_categories': [{'key': key, 'label': label} for key, (label, _) in STATUS_CATEGORIES.items()],
+    }
+
+
+def get_messages_config(project):
+    nav_rows = _rows_by_key(ChatNavConfig, project)
+    filter_rows = _rows_by_key(ChatSearchFilterConfig, project)
+    panel_rows = _rows_by_key(ChatPanelConfig, project)
+
+    nav_items = []
+    for index, (key, default_label) in enumerate(MESSAGES_SURFACES['nav_rail']):
+        row = nav_rows.get(key)
+
+        nav_items.append({
+            'key': key,
+            'default_label': default_label,
+            'label': row.label if row else None,
+            'enabled': row.enabled if row else True,
+            'order': row.order if row else index,
+        })
+    nav_items.sort(key=lambda item: item['order'])
+
+    search_filters = []
+    for index, (key, default_label) in enumerate(MESSAGES_SURFACES['filter']):
+        row = filter_rows.get(key)
+        search_filters.append({
+            'key': key,
+            'default_label': default_label,
+            'label': row.label if row else None,
+            'enabled': row.enabled if row else True,
+            'order': row.order if row else index,
+        })
+    search_filters.sort(key=lambda item: item['order'])
+
+    panels = []
+    for key, default_label in MESSAGES_SURFACES['panel'] + MESSAGES_SURFACES['section']:
+        row = panel_rows.get(key)
+        panels.append({
+            'key': key,
+            'default_label': default_label,
+            'enabled': row.enabled if row else True,
+        })
+
+    return {
+        'nav_items': nav_items,
+        'search_filters': search_filters,
+        'panels': panels,
     }
 
 
@@ -366,11 +439,20 @@ def save_meeting_config(project, data):
     _save_rows(MeetingStatusConfig, project, data.get('meeting_statuses', []), ['key'])
 
 
+@transaction.atomic
+def save_messages_config(project, data):
+    clear_config_cache(project)
+    _save_rows(ChatNavConfig, project, data.get('nav_items', []), ['key'])
+    _save_rows(ChatSearchFilterConfig, project, data.get('search_filters', []), ['key'])
+    _save_rows(ChatPanelConfig, project, data.get('panels', []), ['key'])
+
+
 def get_system_config(project, cached=False):
     if not cached:
         return {
             'task': get_task_config(project),
             'meeting': get_meeting_config(project),
+            'messages': get_messages_config(project),
             **{module: get_option_config(project, module) for module in MODULE_OPTION_FIELDS},
         }
     key = _config_cache_key(project)
@@ -484,6 +566,8 @@ def save_system_config(project, data):
         save_task_config(project, data['task'])
     if 'meeting' in data:
         save_meeting_config(project, data['meeting'])
+    if 'messages' in data:
+        save_messages_config(project, data['messages'])
     for module in MODULE_OPTION_FIELDS:
         if module in data:
             save_option_config(project, module, data[module]['options'])

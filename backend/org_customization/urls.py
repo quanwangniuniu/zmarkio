@@ -11,5 +11,6 @@ urlpatterns = [
     path('navigation-config/', OptionConfigView.as_view(module='navigation'), name='org-customization-navigation-config'),
     path('tasks-config/', OptionConfigView.as_view(module='tasks'), name='org-customization-tasks-config'),
     path('meetings-config/', OptionConfigView.as_view(module='meetings'), name='org-customization-meetings-config'),
+    path('messages-config/', OptionConfigView.as_view(module='messages'), name='org-customization-messages-config'),
     path('system-config/', SystemConfigView.as_view(), name='org-customization-system-config'),
 ]

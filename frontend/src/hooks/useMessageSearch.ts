@@ -27,7 +27,7 @@ const DEFAULT_FILTERS: SearchFilters = {
 const DEBOUNCE_MS = 300;
 const PAGE_SIZE = 20;
 
-export function useMessageSearch() {
+export function useMessageSearch(projectScope: number) {
   const [query, setQueryRaw] = useState('');
   const [filters, setFilters] = useState<SearchFilters>(DEFAULT_FILTERS);
   const [results, setResults] = useState<MessageSearchResult[]>([]);
@@ -59,6 +59,7 @@ export function useMessageSearch() {
     const params: SearchMessagesParams = {
       q: q.trim(),
       limit: PAGE_SIZE,
+      project_id: projectScope,
     };
     if (cursor) params.cursor = cursor;
     else if (fallbackOffset > 0) params.offset = fallbackOffset;
@@ -89,7 +90,7 @@ export function useMessageSearch() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [projectScope]);
 
   // Debounced search on query/filter change
   useEffect(() => {

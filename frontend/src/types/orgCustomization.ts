@@ -51,6 +51,39 @@ export type TaskConfigUpdate = Partial<
   Pick<TaskConfig, 'task_types' | 'task_statuses' | 'task_priorities' | 'task_field_options'>
 >;
 
+export interface ChatNavConfig {
+  key: string;
+  default_label: string;
+  label: string | null;
+  enabled: boolean;
+  order: number;
+}
+
+export interface ChatSearchFilterConfig {
+  key: string;
+  default_label: string;
+  label: string | null;
+  enabled: boolean;
+  order: number;
+}
+
+export interface ChatPanelConfig {
+  key: string;
+  default_label: string;
+  enabled: boolean;
+}
+
+export interface MessagesConfig {
+  nav_items: ChatNavConfig[];
+  search_filters: ChatSearchFilterConfig[];
+  panels: ChatPanelConfig[];
+  can_edit: boolean;
+}
+
+export type MessagesConfigUpdate = Partial<
+  Pick<MessagesConfig, 'nav_items' | 'search_filters' | 'panels'>
+>;
+
 export interface OptionConfig {
   field: string;
   value: string;
@@ -99,6 +132,7 @@ export interface SystemConfig {
   navigation: Omit<OptionModuleConfig, 'can_edit'>;
   tasks: Omit<OptionModuleConfig, 'can_edit'>;
   meetings: Omit<OptionModuleConfig, 'can_edit'>;
+  messages: Omit<MessagesConfig, 'can_edit'>;
   can_edit: boolean;
 }
 
@@ -111,4 +145,5 @@ export interface SystemConfigUpdate {
   navigation?: { options: OptionConfig[] };
   tasks?: { options: OptionConfig[] };
   meetings?: { options: OptionConfig[] };
+  messages?: MessagesConfigUpdate;
 }

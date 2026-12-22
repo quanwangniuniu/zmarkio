@@ -185,6 +185,7 @@ export const useChatStore = create<ChatState>()(
       isWidgetOpen: false,
       isMessagePageOpen: false,
       selectedProjectId: null,  // For Messages page
+      messagesNavView: null,  // For Messages page nav rail
       widgetProjectId: null,    // For Chat Widget (independent)
       currentView: 'list',      // For Messages page
       widgetView: 'list',       // For Chat Widget (independent)
@@ -1059,6 +1060,10 @@ export const useChatStore = create<ChatState>()(
 
       setSelectedProjectId: (projectId: number | string | null) => {
         set({ selectedProjectId: projectId });
+      },
+
+      setMessagesNavView: (view) => {
+        set({ messagesNavView: view });
       },
 
       setView: (view: 'list' | 'chat') => {
