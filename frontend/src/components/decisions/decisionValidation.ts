@@ -61,12 +61,6 @@ export function validateDecisionDraft(
 
 export const decisionFieldSchema = yup.object({
   title: yup.string().max(255, 'Title must be 255 characters or fewer.'),
-  confidenceScore: yup
-    .number()
-    .nullable()
-    .integer('Confidence must be between 1 and 5.')
-    .min(1, 'Confidence must be between 1 and 5.')
-    .max(5, 'Confidence must be between 1 and 5.'),
   optionText: yup
     .string()
     .test('not-blank', 'Option text cannot be empty.', (value) => (value ?? '').trim().length > 0)
