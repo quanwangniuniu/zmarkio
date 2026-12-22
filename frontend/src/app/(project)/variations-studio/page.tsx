@@ -476,6 +476,12 @@ function VariationsStudioContent() {
           >
             AI Drafts
           </button>
+          <Link
+            href={buildUrl("/variations-studio/library")}
+            className={`${STUDIO_TAB_BUTTON_BASE} ${STUDIO_TAB_INACTIVE}`}
+          >
+            Content Library
+          </Link>
         </div>
 
         {studioTab === "generate" && (
