@@ -1,5 +1,6 @@
 using DecisionService.Decisions;
 using DecisionService.Decisions.Relationships;
+using DecisionService.Playbooks;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Npgsql;
@@ -56,12 +57,14 @@ if (string.Equals(storage, "postgres", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddScoped<IDecisionConnectionsOperations>(service =>
         service.GetRequiredService<DecisionRelationshipService>());
     builder.Services.AddScoped<IDecisionRepository, PostgresDecisionRepository>();
+    builder.Services.AddScoped<IPlaybookRepository, PostgresPlaybookRepository>();
 }
 else
 {
     builder.Services.AddSingleton<IDecisionRepository, InMemoryDecisionRepository>();
     builder.Services.AddSingleton<IDecisionConnectionsOperations>(service =>
         (IDecisionConnectionsOperations)service.GetRequiredService<IDecisionRepository>());
+    builder.Services.AddSingleton<IPlaybookRepository, InMemoryPlaybookRepository>();
 }
 
 var app = builder.Build();
