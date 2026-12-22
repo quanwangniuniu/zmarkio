@@ -397,6 +397,7 @@ export interface ChatState {
   isWidgetOpen: boolean;
   isMessagePageOpen: boolean;
   selectedProjectId: number | string | null;
+  messagesNavView: 'home' | 'dms' | 'activity' | 'files' | null;
   widgetProjectId: number | string | null;  // Widget's own project selection
   currentView: 'list' | 'chat';
   widgetView: 'list' | 'chat';     // Widget's own view state
@@ -459,6 +460,7 @@ export interface ChatState {
   closeWidget: () => void;
   setMessagePageOpen: (isOpen: boolean) => void;
   setSelectedProjectId: (projectId: number | string | null) => void;
+  setMessagesNavView: (view: 'home' | 'dms' | 'activity' | 'files' | null) => void;
   setView: (view: 'list' | 'chat') => void;
   
   setLoading: (loading: boolean) => void;
@@ -712,6 +714,7 @@ export interface MessageSearchResult {
 
 export interface SearchMessagesParams {
   q: string;
+  project_id: number;
   from_user?: string;
   in_chat?: number;
   has?: 'file' | 'link';
