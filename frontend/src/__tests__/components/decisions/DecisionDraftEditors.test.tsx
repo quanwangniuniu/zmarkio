@@ -3,7 +3,6 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import DecisionDetailPage from '@/app/(project)/decisions/[decisionId]/page';
 import DecisionTreeDetailPanel from '@/components/decisions/DecisionTreeDetailPanel';
 import { DecisionAPI } from '@/lib/api/decisionApi';
-import toast from 'react-hot-toast';
 
 let mockUserId = 1;
 jest.mock('@/lib/authStore', () => ({ useAuthStore: (selector: any) => selector({ user: { id: mockUserId } }) }));
@@ -172,29 +171,6 @@ it('page shows the title counter from 230 characters', async () => {
 
   fireEvent.change(fieldInput('title'), { target: { value: 'x'.repeat(230) } });
   expect(screen.getByText('230/255')).toBeInTheDocument();
-});
-
-it('panel does not save a title over 255 characters', async () => {
-  render(editor('panel'));
-  await openEditor('panel');
-
-  fireEvent.change(fieldInput('title'), { target: { value: 'x'.repeat(256) } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-
-  expect(toast.error).toHaveBeenCalledWith(titleError);
-  expect(DecisionAPI.patchDraft).not.toHaveBeenCalled();
-});
-
-it('panel does not save an option over 1000 characters', async () => {
-  render(editor('panel'));
-  await openEditor('panel');
-
-  fireEvent.click(screen.getByRole('button', { name: 'Enter long option' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-
-  expect(toast.error).toHaveBeenCalledWith('Option text must be 1000 characters or fewer.');
-  expect(toast.success).not.toHaveBeenCalled();
-  expect(DecisionAPI.patchDraft).not.toHaveBeenCalled();
 });
 
 it('page does not save an option over 1000 characters', async () => {

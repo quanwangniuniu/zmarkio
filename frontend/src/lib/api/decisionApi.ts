@@ -1,4 +1,5 @@
 import api from '../api';
+import { slugify } from '@/lib/utils/slugify';
 import type {
   DecisionCommitResponse,
   DecisionCommittedResponse,
@@ -49,15 +50,6 @@ const withProject = (projectId?: number | string | null) => {
     params: { project_id: projectId },
   };
 };
-
-// Topic keys only allow a-z, 0-9, "_" and "-": "Budget Shift" → "budget-shift", "Q4 / Budget" → "q4-budget".
-const toTopicKey = (title: string) =>
-  title
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 64);
 
 export const DecisionAPI = {
   createDraft: async (
@@ -275,7 +267,7 @@ export const DecisionAPI = {
     title: string,
   ) => {
     const response = await api.post<DecisionTopicLabelResponse>(
-      `/api/decisions/topic-labels/${encodeURIComponent(toTopicKey(title))}`,
+      `/api/decisions/topic-labels/${encodeURIComponent(slugify(title, 64))}`,
       { title },
       withProject(projectId),
     );

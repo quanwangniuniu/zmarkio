@@ -59,7 +59,6 @@ export function validateDecisionDraft(
   return errors;
 }
 
-// Same rules and messages as decision-service, so the editor blocks what the API would reject.
 export const decisionFieldSchema = yup.object({
   title: yup.string().max(255, 'Title must be 255 characters or fewer.'),
   confidenceScore: yup
