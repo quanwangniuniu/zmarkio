@@ -22,7 +22,7 @@ public sealed record NormalizedPlaybook(
     IReadOnlyList<PlaybookRequiredSignalInput> RequiredSignals
 );
 
-// 内存实现和 Postgres 实现共用这套校验，保证两边行为一致。
+// The in-memory and Postgres implementations share this validation so both behave the same.
 public static class PlaybookValidation
 {
     public const int MaxNameLength = 255;
