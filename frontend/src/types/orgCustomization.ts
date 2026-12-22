@@ -1,3 +1,5 @@
+import type { MeetingStatus } from '@/types/meeting';
+
 export interface TaskTypeConfig {
   key: string;
   default_label: string;
@@ -74,13 +76,23 @@ export interface MeetingTypeConfig {
   order: number;
 }
 
+export interface MeetingStatusConfig {
+  key: MeetingStatus;
+  default_label: string;
+  label: string | null;
+}
+
 export interface MeetingConfig {
   meeting_types: MeetingTypeConfig[];
+  meeting_statuses: MeetingStatusConfig[];
+  can_edit: boolean;
 }
+
+export type MeetingConfigUpdate = Partial<Pick<MeetingConfig, 'meeting_types' | 'meeting_statuses'>>;
 
 export interface SystemConfig {
   task: Omit<TaskConfig, 'can_edit'>;
-  meeting: MeetingConfig;
+  meeting: Omit<MeetingConfig, 'can_edit'>;
   csm: Omit<OptionModuleConfig, 'can_edit'>;
   decisions: Omit<OptionModuleConfig, 'can_edit'>;
   campaigns: Omit<OptionModuleConfig, 'can_edit'>;
@@ -92,7 +104,7 @@ export interface SystemConfig {
 
 export interface SystemConfigUpdate {
   task?: TaskConfigUpdate;
-  meeting?: MeetingConfig;
+  meeting?: MeetingConfigUpdate;
   csm?: { options: OptionConfig[] };
   decisions?: { options: OptionConfig[] };
   campaigns?: { options: OptionConfig[] };

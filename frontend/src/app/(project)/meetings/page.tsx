@@ -25,10 +25,11 @@ import {
   advancedFilterToParams,
   type AdvancedFilterState,
 } from '@/components/meetings/AdvancedFilterDialog';
-import { useSelector } from 'react-redux';
-import type { RootState } from '@/store';
-import { useMeetingsConfig } from '@/hooks/useMeetingsConfig';
-import { selectMeetingTypeOptions } from '@/store/modules/orgCustomization';
+import { useDispatch, useSelector } from 'react-redux';
+import type { AppDispatch, RootState } from '@/store';
+import type { MeetingTypeOption } from '@/types/meeting';
+import { loadSystemConfig, selectSystemConfig } from '@/store/modules/orgCustomization';
+import { hiddenMeetingOptions, meetingStatusLabels } from '@/lib/meetings/meetingsModuleConfig';
 
 function dedupeByKey<T>(rows: T[], key: (row: T) => string): T[] {
   const seen = new Set<string>();
@@ -43,8 +44,25 @@ function dedupeByKey<T>(rows: T[], key: (row: T) => string): T[] {
 }
 
 export default function MeetingsV2Page() {
-  const { projectId, activeProject } = useActiveProjectForFlatRoute();
-  useMeetingsConfig(projectId);
+  const { activeProject } = useActiveProjectForFlatRoute();
+  const projectId = activeProject?.id ?? null;
+  const dispatch = useDispatch<AppDispatch>();
+  const systemConfig = useSelector((state: RootState) =>
+    projectId ? selectSystemConfig(state, projectId) : undefined
+  );
+  const hiddenFilters = useMemo(() => hiddenMeetingOptions(systemConfig?.meetings.options), [systemConfig]);
+  const statusLabels = useMemo(() => meetingStatusLabels(systemConfig?.meeting.meeting_statuses), [systemConfig]);
+  const [typeFilterOptions, setTypeFilterOptions] = useState<MeetingTypeOption[]>([]);
+
+  useEffect(() => {
+    if (projectId) dispatch(loadSystemConfig(projectId));
+  }, [projectId, dispatch]);
+
+  useEffect(() => {
+    if (!projectId) return;
+    // Includes the project's custom types, which are not part of the system config.
+    MeetingsAPI.listMeetingTypes(projectId).then(setTypeFilterOptions).catch(() => {});
+  }, [projectId]);
 
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -117,7 +135,6 @@ export default function MeetingsV2Page() {
   );
 
   // Types come from the backend with disabled ones already removed; just display them.
-  const typeFilterOptions = useSelector((state: RootState) => selectMeetingTypeOptions(state, projectId ?? undefined));
   const typeSuggestions = useMemo(() => typeFilterOptions.map((t) => t.label), [typeFilterOptions]);
 
   const tagOptions = useMemo(() => {
@@ -156,6 +173,7 @@ export default function MeetingsV2Page() {
             tagOptions={tagOptions}
             advanced={advanced}
             onAdvancedChange={setAdvanced}
+            hiddenFilters={hiddenFilters}
           />
 
           {!projectId && (
@@ -190,6 +208,7 @@ export default function MeetingsV2Page() {
               completedSort={completedSort}
               onCompletedSortChange={setCompletedSort}
               projectId={projectId}
+              statusLabels={statusLabels}
               onCreate={() => setCreateOpen(true)}
               searchQuery={debouncedSearch}
             />

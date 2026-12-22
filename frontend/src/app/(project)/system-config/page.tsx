@@ -17,10 +17,10 @@ import { useProjectStore } from '@/lib/projectStore';
 import { storeTaskConfig } from '@/lib/tasks/taskConfig';
 import { storeTasksModuleConfig } from '@/lib/tasks/tasksModuleConfig';
 import type { AppDispatch, RootState } from '@/store';
-import { loadSystemConfig, clearMeetingTypes, saveSystemConfig, selectSystemConfig, selectSystemConfigSaving, setMeetingsConfig } from '@/store/modules/orgCustomization';
+import { loadSystemConfig, saveSystemConfig, selectSystemConfig, selectSystemConfigSaving } from '@/store/modules/orgCustomization';
 import { getTaskTypeDefinition } from '@/lib/tasks/taskTypes';
 import { getDefaultFieldOptions } from '@/lib/tasks/typeFieldSchemas';
-import type { MeetingTypeConfig, OptionConfig, SystemConfig, TaskConfig, TaskFieldOptionConfig } from '@/types/orgCustomization';
+import type { MeetingStatusConfig, MeetingTypeConfig, OptionConfig, SystemConfig, TaskConfig, TaskFieldOptionConfig } from '@/types/orgCustomization';
 
 const headerCell = 'px-4 py-2 text-left text-xs font-medium uppercase text-gray-500 dark:text-gray-400';
 const bodyCell = 'px-4 py-2 text-sm text-gray-900 dark:text-gray-100';
@@ -101,7 +101,10 @@ const CONFIG_PAGES: { key: ConfigPage; title: string; icon: LucideIcon; items: {
     key: 'meeting',
     title: 'Meetings',
     icon: PAGE_ICONS.meeting,
-    items: [{ id: 'meeting-types', title: 'Meeting Types' }],
+    items: [
+      { id: 'meeting-types', title: 'Meeting Types' },
+      { id: 'meeting-statuses', title: 'Meeting Statuses' },
+    ],
   },
   ...MODULE_KEYS.map((module) => ({
     key: module,
@@ -257,6 +260,7 @@ export default function SystemConfigPage() {
   const [optionType, setOptionType] = useState('');
   const [moduleOptions, setModuleOptions] = useState<Record<ModuleKey, OptionConfig[]>>({ csm: [], decisions: [], campaigns: [], navigation: [], tasks: [], meetings: [] });
   const [meetingTypes, setMeetingTypeRows] = useState<MeetingTypeConfig[]>([]);
+  const [meetingStatuses, setMeetingStatusRows] = useState<MeetingStatusConfig[]>([]);
   const [activePage, setActivePage] = useState<ConfigPage | 'all'>('all');
   const [scrollTarget, setScrollTarget] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState('task-types');
@@ -295,11 +299,12 @@ export default function SystemConfigPage() {
     setConfig({ ...next.task, can_edit: next.can_edit });
     setOptionRows(buildOptionRows(next.task.task_field_options));
     setMeetingTypeRows(next.meeting.meeting_types);
+    setMeetingStatusRows(next.meeting.meeting_statuses);
     setModuleOptions({ csm: next.csm.options, decisions: next.decisions.options, campaigns: next.campaigns.options, navigation: next.navigation.options, tasks: next.tasks.options, meetings: next.meetings.options });
   };
 
   const dispatch = useDispatch<AppDispatch>();
-  const systemConfig = useSelector((state: RootState) => selectSystemConfig(state, projectId));
+  const systemConfig = useSelector((state: RootState) => (projectId ? selectSystemConfig(state, projectId) : undefined));
   const saving = useSelector(selectSystemConfigSaving);
 
   useEffect(() => {
@@ -344,6 +349,8 @@ export default function SystemConfigPage() {
 
   const updateMeetingType = (key: string, patch: Partial<MeetingTypeConfig>) =>
     setMeetingTypeRows((prev) => prev.map((item) => (item.key === key ? { ...item, ...patch } : item)));
+  const updateMeetingStatus = (key: string, label: string | null) =>
+    setMeetingStatusRows((prev) => prev.map((item) => (item.key === key ? { ...item, label } : item)));
 
   const handleSave = async () => {
     if (!config || !projectId) return;
@@ -362,7 +369,7 @@ export default function SystemConfigPage() {
             task_priorities: config.task_priorities,
             task_field_options: optionRowsToSave(optionRows),
           },
-          meeting: { meeting_types: meetingTypes },
+          meeting: { meeting_types: meetingTypes, meeting_statuses: meetingStatuses },
           csm: { options: moduleOptions.csm },
           decisions: { options: moduleOptions.decisions },
           campaigns: { options: moduleOptions.campaigns },
@@ -377,8 +384,6 @@ export default function SystemConfigPage() {
       storeCampaignConfig(projectId, { ...saved.campaigns, can_edit: saved.can_edit });
       storeNavigationConfig(projectId, { ...saved.navigation, can_edit: saved.can_edit });
       storeTasksModuleConfig(projectId, { ...saved.tasks, can_edit: saved.can_edit });
-      dispatch(setMeetingsConfig({ projectId, options: saved.meetings.options }));
-      dispatch(clearMeetingTypes(projectId));
       toast.success('System configuration saved');
     } catch (message) {
       toast.error(typeof message === 'string' ? message : 'Failed to save system configuration');
@@ -699,6 +704,31 @@ export default function SystemConfigPage() {
                           </td>
                           <td className={bodyCell}>
                             <OrderInput value={item.order} onChange={(order) => updateMeetingType(item.key, { order })} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div id="meeting-statuses" className="scroll-mt-32 space-y-1">
+                  <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">Meeting Statuses</h3>
+                  <table className={tableClass}>
+                    <thead>
+                      <tr>
+                        <th className={headerCell}>Status</th>
+                        <th className={headerCell}>Label</th>
+                      </tr>
+                    </thead>
+                    <tbody className={bodyClass}>
+                      {meetingStatuses.map((item) => (
+                        <tr key={item.key}>
+                          <td className={bodyCell}>{item.default_label}</td>
+                          <td className={bodyCell}>
+                            <LabelInput
+                              value={item.label}
+                              placeholder={item.default_label}
+                              onChange={(label) => updateMeetingStatus(item.key, label)}
+                            />
                           </td>
                         </tr>
                       ))}

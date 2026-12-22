@@ -5,7 +5,7 @@ from rest_framework.test import APIClient
 
 from core.models import CustomUser, Organization, OrganizationMembership, Project, ProjectMember
 from meetings.models import Meeting, MeetingTypeDefinition
-from org_customization.models import MeetingTypeConfig
+from org_customization.models import MeetingStatusConfig, MeetingTypeConfig
 
 SYSTEM_CONFIG_PATH = reverse('org-customization-system-config')
 
@@ -123,6 +123,32 @@ class MeetingSystemConfigTest(MeetingConfigTestBase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         stand_up = next(t for t in response.data['meeting_types'] if t['key'] == 'stand-up')
         self.assertFalse(stand_up['enabled'])
+
+
+    def test_returns_all_statuses_by_default(self):
+        response = self.client.get(self.url)
+
+        meeting_statuses = response.data['meeting']['meeting_statuses']
+        self.assertEqual([s['key'] for s in meeting_statuses], [key for key, _ in Meeting.STATUS_CHOICES])
+        self.assertTrue(all(s['label'] is None for s in meeting_statuses))
+
+    def test_put_saves_status_label(self):
+        response = self.client.put(self.url, {'meeting': {'meeting_statuses': [
+            {'key': 'in_progress', 'label': 'Live'},
+        ]}}, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(MeetingStatusConfig.objects.get(project_id=self.project.id, key='in_progress').label, 'Live')
+        in_progress = next(s for s in response.data['meeting']['meeting_statuses'] if s['key'] == 'in_progress')
+        self.assertEqual(in_progress['label'], 'Live')
+
+    def test_put_rejects_unknown_status(self):
+        response = self.client.put(self.url, {'meeting': {'meeting_statuses': [
+            {'key': 'cancelled', 'label': 'Cancelled'},
+        ]}}, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(MeetingStatusConfig.objects.exists())
 
 
 class EnabledMeetingTypesEndpointTest(MeetingConfigTestBase):

@@ -1,22 +1,17 @@
-import { createAsyncThunk, createSlice, type PayloadAction } from '@reduxjs/toolkit';
+import { createAsyncThunk, createSlice } from '@reduxjs/toolkit';
 import { fetchSystemConfig, saveSystemConfig as putSystemConfig } from '@/lib/api/orgCustomizationApi';
 import { getApiErrorDetail } from '@/lib/api/errorMessage';
-import type { OptionConfig, SystemConfig, SystemConfigUpdate } from '@/types/orgCustomization';
-import type { MeetingTypeOption } from '@/types/meeting';
-
-type ProjectId = number | string;
+import type { SystemConfig, SystemConfigUpdate } from '@/types/orgCustomization';
 
 export interface OrgCustomizationState {
-  systemConfigs: Record<string, SystemConfig>;
-  meetingsConfigs: Record<string, OptionConfig[]>;
-  meetingTypes: Record<string, MeetingTypeOption[]>;
+  systemConfigs: Record<number, SystemConfig>;
   loading: boolean;
   saving: boolean;
 }
 
-const initialState: OrgCustomizationState = { systemConfigs: {}, meetingsConfigs: {}, meetingTypes: {}, loading: false, saving: false };
+const initialState: OrgCustomizationState = { systemConfigs: {}, loading: false, saving: false };
 
-export const loadSystemConfig = createAsyncThunk<SystemConfig, ProjectId, { rejectValue: string }>(
+export const loadSystemConfig = createAsyncThunk<SystemConfig, number, { rejectValue: string }>(
   'orgCustomization/loadSystemConfig',
   async (projectId, { rejectWithValue }) => {
     try {
@@ -29,7 +24,7 @@ export const loadSystemConfig = createAsyncThunk<SystemConfig, ProjectId, { reje
 
 export const saveSystemConfig = createAsyncThunk<
   SystemConfig,
-  { projectId: ProjectId; config: SystemConfigUpdate },
+  { projectId: number; config: SystemConfigUpdate },
   { rejectValue: string }
 >('orgCustomization/saveSystemConfig', async ({ projectId, config }, { rejectWithValue }) => {
   try {
@@ -42,17 +37,7 @@ export const saveSystemConfig = createAsyncThunk<
 const orgCustomizationSlice = createSlice({
   name: 'orgCustomization',
   initialState,
-  reducers: {
-    setMeetingsConfig(state, action: PayloadAction<{ projectId: ProjectId; options: OptionConfig[] }>) {
-      state.meetingsConfigs[String(action.payload.projectId)] = action.payload.options;
-    },
-    setMeetingTypes(state, action: PayloadAction<{ projectId: ProjectId; meetingTypes: MeetingTypeOption[] }>) {
-      state.meetingTypes[String(action.payload.projectId)] = action.payload.meetingTypes;
-    },
-    clearMeetingTypes(state, action: PayloadAction<ProjectId>) {
-      delete state.meetingTypes[String(action.payload)];
-    },
-  },
+  reducers: {},
   extraReducers: (builder) =>
     builder
       .addCase(loadSystemConfig.pending, (state) => {
@@ -60,7 +45,7 @@ const orgCustomizationSlice = createSlice({
       })
       .addCase(loadSystemConfig.fulfilled, (state, action) => {
         state.loading = false;
-        state.systemConfigs[String(action.meta.arg)] = action.payload;
+        state.systemConfigs[action.meta.arg] = action.payload;
       })
       .addCase(loadSystemConfig.rejected, (state) => {
         state.loading = false;
@@ -70,12 +55,11 @@ const orgCustomizationSlice = createSlice({
       })
       .addCase(saveSystemConfig.fulfilled, (state, action) => {
         state.saving = false;
-        state.systemConfigs[String(action.meta.arg.projectId)] = action.payload;
+        state.systemConfigs[action.meta.arg.projectId] = action.payload;
       })
       .addCase(saveSystemConfig.rejected, (state) => {
         state.saving = false;
       }),
 });
 
-export const { clearMeetingTypes, setMeetingsConfig, setMeetingTypes } = orgCustomizationSlice.actions;
 export default orgCustomizationSlice.reducer;

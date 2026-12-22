@@ -12,6 +12,7 @@ import { MeetingsAPI } from '@/lib/api/meetingsApi';
 import type {
   Meeting,
   MeetingStatus,
+  MeetingTypeOption,
   MeetingPartialUpdateRequest,
   AgendaItem,
   ParticipantLink,
@@ -29,10 +30,10 @@ import AgendaSection from '@/components/meetings/detail/AgendaSection';
 import ActionItemsSection from '@/components/meetings/detail/ActionItemsSection';
 import ContextualKnowledgeSection from '@/components/meetings/detail/ContextualKnowledgeSection';
 import RelatedArtifactsSection from '@/components/meetings/detail/RelatedArtifactsSection';
-import { useSelector } from 'react-redux';
-import type { RootState } from '@/store';
-import { useMeetingsConfig } from '@/hooks/useMeetingsConfig';
-import { selectHiddenMeetingOptions, selectMeetingTypeOptions } from '@/store/modules/orgCustomization';
+import { useDispatch, useSelector } from 'react-redux';
+import type { AppDispatch, RootState } from '@/store';
+import { loadSystemConfig, selectSystemConfig } from '@/store/modules/orgCustomization';
+import { hiddenMeetingOptions, meetingStatusLabels } from '@/lib/meetings/meetingsModuleConfig';
 
 interface Member {
   id: number;
@@ -67,12 +68,27 @@ export default function MeetingDetailPage() {
   const router = useRouter();
   const buildUrl = useBuildUrl();
   const params = useParams<{ meetingId: string }>();
-  const { projectId } = useActiveProjectForFlatRoute();
+  const { activeProject } = useActiveProjectForFlatRoute();
+  const projectId = activeProject?.id ?? null;
   const meetingId = String(params.meetingId);
-  useMeetingsConfig(projectId);
-  const hiddenSections = useSelector((state: RootState) => selectHiddenMeetingOptions(state, projectId ?? undefined));
+  const dispatch = useDispatch<AppDispatch>();
+  const systemConfig = useSelector((state: RootState) =>
+    projectId ? selectSystemConfig(state, projectId) : undefined
+  );
+  const hiddenSections = useMemo(() => hiddenMeetingOptions(systemConfig?.meetings.options), [systemConfig]);
   const isVisible = (key: string) => !hiddenSections.includes(key);
-  const meetingTypes = useSelector((state: RootState) => selectMeetingTypeOptions(state, projectId ?? undefined));
+  const statusLabels = useMemo(() => meetingStatusLabels(systemConfig?.meeting.meeting_statuses), [systemConfig]);
+  const [meetingTypes, setMeetingTypes] = useState<MeetingTypeOption[]>([]);
+
+  useEffect(() => {
+    if (projectId) dispatch(loadSystemConfig(projectId));
+  }, [projectId, dispatch]);
+
+  useEffect(() => {
+    if (!projectId) return;
+    // Includes the project's custom types, which are not part of the system config.
+    MeetingsAPI.listMeetingTypes(projectId).then(setMeetingTypes).catch(() => {});
+  }, [projectId]);
 
   const [meeting, setMeeting] = useState<Meeting | null>(null);
   const [availableTransitions, setAvailableTransitions] = useState<string[]>([]);
@@ -249,6 +265,7 @@ export default function MeetingDetailPage() {
           <div className="space-y-5">
             <MeetingDetailHeader
               projectId={projectId}
+              statusLabels={statusLabels}
               meeting={meeting}
               availableTransitions={availableTransitions}
               participantsCount={participants.length}

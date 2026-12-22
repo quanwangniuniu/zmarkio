@@ -3,11 +3,7 @@
 import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
-import { useSelector } from 'react-redux';
 import type { MeetingListQueryParams } from '@/types/meeting';
-import type { RootState } from '@/store';
-import { useActiveProjectForFlatRoute } from '@/lib/useActiveProjectForFlatRoute';
-import { selectHiddenMeetingOptions } from '@/store/modules/orgCustomization';
 
 export interface AdvancedFilterState {
   date_from: string;
@@ -54,6 +50,7 @@ interface Props {
   onOpenChange: (open: boolean) => void;
   value: AdvancedFilterState;
   onApply: (state: AdvancedFilterState) => void;
+  hiddenFilters: string[];
 }
 
 function TriState({
@@ -103,10 +100,9 @@ export default function AdvancedFilterDialog({
   onOpenChange,
   value,
   onApply,
+  hiddenFilters,
 }: Props) {
   const [draft, setDraft] = useState<AdvancedFilterState>(value);
-  const { projectId } = useActiveProjectForFlatRoute();
-  const hiddenFilters = useSelector((state: RootState) => selectHiddenMeetingOptions(state, projectId ?? undefined));
   const isVisible = (key: string) => !hiddenFilters.includes(key);
 
   useEffect(() => {

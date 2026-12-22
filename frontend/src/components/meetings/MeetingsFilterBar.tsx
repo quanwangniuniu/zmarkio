@@ -22,6 +22,7 @@ interface Props {
   tagOptions: { slug: string; label: string }[];
   advanced: AdvancedFilterState;
   onAdvancedChange: (next: AdvancedFilterState) => void;
+  hiddenFilters: string[];
 }
 
 export default function MeetingsFilterBar({
@@ -35,6 +36,7 @@ export default function MeetingsFilterBar({
   tagOptions,
   advanced,
   onAdvancedChange,
+  hiddenFilters,
 }: Props) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
@@ -114,6 +116,7 @@ export default function MeetingsFilterBar({
         onOpenChange={setAdvancedOpen}
         value={advanced}
         onApply={onAdvancedChange}
+        hiddenFilters={hiddenFilters}
       />
     </section>
   );

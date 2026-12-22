@@ -14,7 +14,7 @@ export const useOptionConfigVersion = () =>
   useSyncExternalStore(subscribe, () => configVersion, () => 0);
 
 export function createConfigLoader<T>(
-  fetchConfig: (projectId: number | string) => Promise<T>,
+  fetchConfig: (projectId: number) => Promise<T>,
   applyConfig: (config: T) => void,
 ) {
   const requests = new Map<string, Promise<T | null>>();
@@ -26,7 +26,7 @@ export function createConfigLoader<T>(
     listeners.forEach((listener) => listener());
   };
 
-  const load = (projectId: number | string): Promise<T | null> => {
+  const load = (projectId: number): Promise<T | null> => {
     const key = String(projectId);
     currentProjectKey = key;
     let request = requests.get(key);
@@ -43,7 +43,7 @@ export function createConfigLoader<T>(
     });
   };
 
-  const store = (projectId: number | string, config: T): void => {
+  const store = (projectId: number, config: T): void => {
     requests.set(String(projectId), Promise.resolve(config));
     if (currentProjectKey === String(projectId)) apply(config);
   };

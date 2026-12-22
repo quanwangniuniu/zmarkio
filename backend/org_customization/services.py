@@ -8,10 +8,11 @@ from rest_framework import serializers
 from campaign.models import Campaign, PerformanceCheckIn, PerformanceSnapshot
 from csm.models import Ticket
 from decision.models import Decision, Review, Signal
-from meetings.models import MeetingTypeDefinition
+from meetings.models import Meeting, MeetingTypeDefinition
 from task.models import Task
 
 from .models import (
+    MeetingStatusConfig,
     MeetingTypeConfig,
     OptionConfig,
     TaskFieldOptionConfig,
@@ -313,7 +314,17 @@ def get_meeting_config(project):
             'order': row.order if row else index,
         })
     meeting_types.sort(key=lambda item: item['order'])
-    return {'meeting_types': meeting_types}
+
+    status_rows = _rows_by_key(MeetingStatusConfig, project)
+    meeting_statuses = []
+    for key, default_label in Meeting.STATUS_CHOICES:
+        row = status_rows.get(key)
+        meeting_statuses.append({
+            'key': key,
+            'default_label': default_label,
+            'label': row.label if row else None,
+        })
+    return {'meeting_types': meeting_types, 'meeting_statuses': meeting_statuses}
 
 
 def get_enabled_meeting_types(project):
@@ -336,6 +347,7 @@ def get_enabled_meeting_types(project):
 def save_meeting_config(project, data):
     clear_config_cache(project)
     _save_rows(MeetingTypeConfig, project, data.get('meeting_types', []), ['key'])
+    _save_rows(MeetingStatusConfig, project, data.get('meeting_statuses', []), ['key'])
 
 
 def get_system_config(project, cached=False):

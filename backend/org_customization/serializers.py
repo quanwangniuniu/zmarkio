@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from meetings.models import MeetingTypeDefinition
+from meetings.models import Meeting, MeetingTypeDefinition
 from task.models import Task
 
 from .services import MODULE_OPTION_FIELDS, STATUS_CATEGORIES, clean_options
@@ -65,8 +65,14 @@ class MeetingTypeConfigItemSerializer(serializers.Serializer):
     order = order_field()
 
 
+class MeetingStatusConfigItemSerializer(serializers.Serializer):
+    key = serializers.ChoiceField(choices=Meeting.STATUS_CHOICES)
+    label = label_field()
+
+
 class MeetingConfigSerializer(serializers.Serializer):
     meeting_types = MeetingTypeConfigItemSerializer(many=True, required=False)
+    meeting_statuses = MeetingStatusConfigItemSerializer(many=True, required=False)
 
 
 class OptionConfigItemSerializer(serializers.Serializer):
