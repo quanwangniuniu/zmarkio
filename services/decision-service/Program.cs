@@ -55,6 +55,7 @@ if (string.Equals(storage, "postgres", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddScoped<DecisionRelationshipService>();
     builder.Services.AddScoped<IDecisionConnectionsOperations>(service =>
         service.GetRequiredService<DecisionRelationshipService>());
+    builder.Services.AddSingleton<DecisionDraftValidator>();
     builder.Services.AddScoped<IDecisionRepository, PostgresDecisionRepository>();
 }
 else

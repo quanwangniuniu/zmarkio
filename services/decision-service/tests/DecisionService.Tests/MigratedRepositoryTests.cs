@@ -85,7 +85,7 @@ public sealed class MigratedDatabase : IAsyncLifetime
             new DjangoJwtValidator(Options.Create(new DjangoJwtOptions { SigningKey = "test-signing-key" })),
             new HttpContextAccessor());
         relationships = Relationships(connections);
-        return new PostgresDecisionRepository(connections, relationships);
+        return new PostgresDecisionRepository(connections, relationships, new DecisionDraftValidator());
     }
 
     public static DecisionRelationshipService Relationships(TenantConnectionFactory connections) =>
@@ -808,9 +808,9 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
     [Fact]
     public async Task UpsertTopicLabel_inserts_then_updates()
     {
-        await repository.UpsertTopicLabelAsync(ProjectId, "Brand", "Brand", CancellationToken.None);
+        await repository.UpsertTopicLabelAsync(ProjectId, "Brand", "Brand", validateTopic: true, CancellationToken.None);
 
-        var label = await repository.UpsertTopicLabelAsync(ProjectId, "brand", "Brand health", CancellationToken.None);
+        var label = await repository.UpsertTopicLabelAsync(ProjectId, "brand", "Brand health", validateTopic: true, CancellationToken.None);
 
         Assert.Equal("brand", label?.Topic);
         Assert.Equal("Brand health", label?.Title);
@@ -820,7 +820,7 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
     public async Task DeleteTopicLabel_refuses_used_topics()
     {
         await repository.CreateAsync(ProjectId, UserId, Draft("Uses pricing"), CancellationToken.None);
-        await repository.UpsertTopicLabelAsync(ProjectId, "unused", "Unused", CancellationToken.None);
+        await repository.UpsertTopicLabelAsync(ProjectId, "unused", "Unused", validateTopic: true, CancellationToken.None);
 
         Assert.Equal(TopicLabelDeleteResult.NotEmpty, await repository.DeleteTopicLabelAsync(ProjectId, "pricing", CancellationToken.None));
         Assert.Equal(TopicLabelDeleteResult.Deleted, await repository.DeleteTopicLabelAsync(ProjectId, "unused", CancellationToken.None));

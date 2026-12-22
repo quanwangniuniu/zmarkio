@@ -301,7 +301,7 @@ public sealed class TenantIsolationTests : IAsyncLifetime
         var before = await Scalar<string>(snapshot);
 
         var result = useRepository
-            ? await new PostgresDecisionRepository(connections, service)
+            ? await new PostgresDecisionRepository(connections, service, new DecisionDraftValidator())
                 .UpdateConnectionsAsync("source", actor, superuserHint, request, CancellationToken.None)
             : await service.UpdateConnectionsAsync("source", actor, superuserHint, request, CancellationToken.None);
 
@@ -365,7 +365,7 @@ public sealed class TenantIsolationTests : IAsyncLifetime
         }
         var relationships = MigratedDatabase.Relationships(connections);
         var controller = new DecisionConnectionsController(
-            new PostgresDecisionRepository(connections, relationships), access, relationships)
+            new PostgresDecisionRepository(connections, relationships, new DecisionDraftValidator()), access, relationships)
         {
             ControllerContext = new ControllerContext { HttpContext = context },
         };
@@ -433,7 +433,7 @@ public sealed class TenantIsolationTests : IAsyncLifetime
     private PostgresDecisionRepository Repository(int userId)
     {
         var connections = Connections(userId);
-        return new PostgresDecisionRepository(connections, MigratedDatabase.Relationships(connections));
+        return new PostgresDecisionRepository(connections, MigratedDatabase.Relationships(connections), new DecisionDraftValidator());
     }
 
     private JwtDecisionAccessService Access(int userId) => new(Connections(userId), Validator());

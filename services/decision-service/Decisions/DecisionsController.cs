@@ -104,7 +104,9 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
 
         try
         {
-            var label = await repository.UpsertTopicLabelAsync(projectId.Value, topic, title, cancellationToken);
+            // Only create checks the key, so topics saved before the topic rule can still be renamed.
+            var validateTopic = HttpMethods.IsPost(Request.Method);
+            var label = await repository.UpsertTopicLabelAsync(projectId.Value, topic, title, validateTopic, cancellationToken);
             return label is null ? BadRequest(new { detail = "Topic label could not be saved." }) : Ok(label);
         }
         catch (DecisionValidationException ex)
@@ -128,19 +130,12 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
 
-        try
+        return await repository.DeleteTopicLabelAsync(projectId.Value, topic, cancellationToken) switch
         {
-            return await repository.DeleteTopicLabelAsync(projectId.Value, topic, cancellationToken) switch
-            {
-                TopicLabelDeleteResult.Deleted or TopicLabelDeleteResult.NotFound => NoContent(),
-                TopicLabelDeleteResult.NotEmpty => BadRequest(new { detail = "Only empty topics can be deleted." }),
-                _ => BadRequest(new { detail = "Topic label could not be deleted." })
-            };
-        }
-        catch (DecisionValidationException ex)
-        {
-            return BadRequest(new Dictionary<string, string[]> { [ex.Field] = new[] { ex.Message } });
-        }
+            TopicLabelDeleteResult.Deleted or TopicLabelDeleteResult.NotFound => NoContent(),
+            TopicLabelDeleteResult.NotEmpty => BadRequest(new { detail = "Only empty topics can be deleted." }),
+            _ => BadRequest(new { detail = "Topic label could not be deleted." })
+        };
     }
 
     [HttpPatch("{lookup}")]

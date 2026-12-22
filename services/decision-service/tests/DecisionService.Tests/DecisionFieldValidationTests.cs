@@ -120,18 +120,27 @@ public sealed class DecisionFieldValidationTests : IDisposable
 
     [Theory]
     [MemberData(nameof(InvalidTopicKeys))]
-    public async Task Topic_label_routes_reject_invalid_topic_keys(string topic)
+    public async Task Topic_label_create_rejects_invalid_topic_keys(string topic)
     {
         using var client = Client();
         var path = $"/api/decisions/topic-labels/{Uri.EscapeDataString(topic)}";
 
         var create = await client.PostAsJsonAsync(path, new { title = "Budget shift" });
+
+        await AssertFieldError(create, "topic", TopicError);
+    }
+
+    [Fact]
+    public async Task Topic_label_rename_and_delete_accept_keys_saved_before_the_rule()
+    {
+        using var client = Client();
+        var path = $"/api/decisions/topic-labels/{Uri.EscapeDataString("budget shift")}";
+
         var rename = await client.PatchAsJsonAsync(path, new { title = "Budget shift" });
         var delete = await client.DeleteAsync(path);
 
-        await AssertFieldError(create, "topic", TopicError);
-        await AssertFieldError(rename, "topic", TopicError);
-        await AssertFieldError(delete, "topic", TopicError);
+        Assert.Equal(HttpStatusCode.OK, rename.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
     }
 
     [Fact]

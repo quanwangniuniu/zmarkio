@@ -1363,7 +1363,7 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
     private PostgresDecisionRepository Repository(int userId)
     {
         var connections = Connections(userId);
-        return new PostgresDecisionRepository(connections, MigratedDatabase.Relationships(connections));
+        return new PostgresDecisionRepository(connections, MigratedDatabase.Relationships(connections), new DecisionDraftValidator());
     }
     private TenantConnectionFactory Connections(int userId) =>
         new(dataSource, Validator(), new HttpContextAccessor { HttpContext = Request(userId).HttpContext });

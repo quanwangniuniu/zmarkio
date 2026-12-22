@@ -27,7 +27,7 @@ public interface IDecisionRepository
     Task<DecisionConnectionsResponse?> GetConnectionsAsync(string lookup, CancellationToken ct);
     Task<DecisionConnectionsResponse?> UpdateConnectionsAsync(string lookup, int? actorId, bool isSuperuser, DecisionConnectionsUpdateRequest request, CancellationToken ct);
     Task<DecisionGraphResponse> GetGraphAsync(int projectId, bool allProjects, int userId, bool isSuperuser, CancellationToken ct);
-    Task<DecisionTopicLabelResponse?> UpsertTopicLabelAsync(int projectId, string topic, string title, CancellationToken ct);
+    Task<DecisionTopicLabelResponse?> UpsertTopicLabelAsync(int projectId, string topic, string title, bool validateTopic, CancellationToken ct);
     Task<TopicLabelDeleteResult> DeleteTopicLabelAsync(int projectId, string topic, CancellationToken ct);
     Task<IReadOnlyList<DecisionReviewDto>?> ListReviewsAsync(string lookup, CancellationToken ct);
     Task<DecisionDetailDto?> CreateReviewAsync(string lookup, int? actorId, DecisionReviewInput input, CancellationToken ct);
@@ -62,7 +62,6 @@ public sealed class DecisionConnectionsNotSupportedException()
 public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionConnectionsOperations
 {
     private readonly ConcurrentDictionary<int, DecisionRecord> _decisions = new();
-    private readonly DecisionDraftValidator _validator = new();
     private int _nextDecisionId = 1;
     private int _nextOptionId = 1;
     private int _nextSignalId = 1;
@@ -120,7 +119,8 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
 
     public Task<DecisionDetailDto> CreateAsync(int? projectId, int? actorId, CreateDecisionDraftRequest request, CancellationToken ct)
     {
-        _validator.Validate(request);
+        var validator = new DecisionDraftValidator();
+        validator.Validate(request);
         RejectUnsupportedParents(request.ParentDecisionIds);
         var now = DateTimeOffset.UtcNow;
         var id = Interlocked.Increment(ref _nextDecisionId) - 1;
@@ -167,7 +167,8 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
 
     public Task<DecisionDetailDto?> UpdateDraftAsync(string lookup, int? actorId, UpdateDecisionDraftRequest request, CancellationToken ct)
     {
-        _validator.Validate(request);
+        var validator = new DecisionDraftValidator();
+        validator.Validate(request);
         if (Find(lookup) is not { } existing)
         {
             return Task.FromResult<DecisionDetailDto?>(null);
@@ -510,16 +511,19 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
         return Task.FromResult(new DecisionGraphResponse(nodes, Array.Empty<DecisionGraphEdgeDto>(), topics));
     }
 
-    public Task<DecisionTopicLabelResponse?> UpsertTopicLabelAsync(int projectId, string topic, string title, CancellationToken ct)
+    public Task<DecisionTopicLabelResponse?> UpsertTopicLabelAsync(int projectId, string topic, string title, bool validateTopic, CancellationToken ct)
     {
-        _validator.ValidateTopic(topic);
+        if (validateTopic)
+        {
+            var validator = new DecisionDraftValidator();
+            validator.ValidateTopic(topic);
+        }
         var normalizedTopic = NormalizeTopic(topic);
         return Task.FromResult<DecisionTopicLabelResponse?>(new DecisionTopicLabelResponse(normalizedTopic, title.Trim(), TopicLabel(normalizedTopic)));
     }
 
     public Task<TopicLabelDeleteResult> DeleteTopicLabelAsync(int projectId, string topic, CancellationToken ct)
     {
-        _validator.ValidateTopic(topic);
         var normalizedTopic = NormalizeTopic(topic);
         return Task.FromResult(_decisions.Values.Any(decision =>
             decision.ProjectId == projectId &&

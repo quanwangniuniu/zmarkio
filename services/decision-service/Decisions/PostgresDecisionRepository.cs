@@ -7,10 +7,8 @@ using NpgsqlTypes;
 namespace DecisionService.Decisions;
 
 public sealed class PostgresDecisionRepository(
-    TenantConnectionFactory connections, DecisionRelationshipService relationships) : IDecisionRepository
+    TenantConnectionFactory connections, DecisionRelationshipService relationships, DecisionDraftValidator validator) : IDecisionRepository
 {
-    private readonly DecisionDraftValidator validator = new();
-
     public async Task<DecisionListResponse> ListAsync(int? projectId, DecisionListQuery query, CancellationToken ct)
     {
         var (cursor, offset, pageSize) = DecisionListValidator.Validate(query);
@@ -887,9 +885,12 @@ public sealed class PostgresDecisionRepository(
         return new DecisionGraphResponse(nodes, edges, topics);
     }
 
-    public async Task<DecisionTopicLabelResponse?> UpsertTopicLabelAsync(int projectId, string topic, string title, CancellationToken ct)
+    public async Task<DecisionTopicLabelResponse?> UpsertTopicLabelAsync(int projectId, string topic, string title, bool validateTopic, CancellationToken ct)
     {
-        validator.ValidateTopic(topic);
+        if (validateTopic)
+        {
+            validator.ValidateTopic(topic);
+        }
         var normalizedTopic = NormalizeTopic(topic);
         var trimmedTitle = title.Trim();
         if (string.IsNullOrWhiteSpace(trimmedTitle) || trimmedTitle.Length > 80)
@@ -931,7 +932,6 @@ public sealed class PostgresDecisionRepository(
 
     public async Task<TopicLabelDeleteResult> DeleteTopicLabelAsync(int projectId, string topic, CancellationToken ct)
     {
-        validator.ValidateTopic(topic);
         var normalizedTopic = NormalizeTopic(topic);
         await using var session = await connections.OpenAsync(ct);
         var connection = session.Connection;
