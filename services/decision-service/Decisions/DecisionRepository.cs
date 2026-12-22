@@ -121,6 +121,7 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
     {
         var validator = new DecisionDraftValidator();
         validator.Validate(request);
+        var topic = TopicKey.Parse(request.Topic).Value;
         RejectUnsupportedParents(request.ParentDecisionIds);
         var now = DateTimeOffset.UtcNow;
         var id = Interlocked.Increment(ref _nextDecisionId) - 1;
@@ -136,7 +137,7 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
             Reasoning = request.Reasoning,
             RiskLevel = request.RiskLevel,
             ConfidenceScore = request.ConfidenceScore,
-            Topic = NormalizeTopic(request.Topic),
+            Topic = topic,
             CreatedAt = now,
             CreatedBy = actorId,
             LastEditedAt = now,
@@ -169,6 +170,7 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
     {
         var validator = new DecisionDraftValidator();
         validator.Validate(request);
+        var topic = request.Topic is null ? null : TopicKey.Parse(request.Topic).Value;
         if (Find(lookup) is not { } existing)
         {
             return Task.FromResult<DecisionDetailDto?>(null);
@@ -187,7 +189,7 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
             Reasoning = request.HasReasoning ? request.Reasoning : existing.Reasoning,
             RiskLevel = request.HasRiskLevel ? request.RiskLevel : existing.RiskLevel,
             ConfidenceScore = request.HasConfidenceScore ? request.ConfidenceScore : existing.ConfidenceScore,
-            Topic = request.Topic is null ? existing.Topic : NormalizeTopic(request.Topic),
+            Topic = topic ?? existing.Topic,
             IsReferenceCase = request.IsReferenceCase ?? existing.IsReferenceCase,
             PlannedDecisionDate = request.HasPlannedDecisionDate ? request.PlannedDecisionDate : existing.PlannedDecisionDate,
             LastEditedAt = now,
@@ -513,12 +515,7 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
 
     public Task<DecisionTopicLabelResponse?> UpsertTopicLabelAsync(int projectId, string topic, string title, bool validateTopic, CancellationToken ct)
     {
-        if (validateTopic)
-        {
-            var validator = new DecisionDraftValidator();
-            validator.ValidateTopic(topic);
-        }
-        var normalizedTopic = NormalizeTopic(topic);
+        var normalizedTopic = validateTopic ? TopicKey.Parse(topic).Value : NormalizeTopic(topic);
         return Task.FromResult<DecisionTopicLabelResponse?>(new DecisionTopicLabelResponse(normalizedTopic, title.Trim(), TopicLabel(normalizedTopic)));
     }
 

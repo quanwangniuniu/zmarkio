@@ -180,6 +180,7 @@ public sealed class PostgresDecisionRepository(
     public async Task<DecisionDetailDto> CreateAsync(int? projectId, int? actorId, CreateDecisionDraftRequest request, CancellationToken ct)
     {
         validator.Validate(request);
+        var topic = TopicKey.Parse(request.Topic).Value;
         if (projectId is null)
         {
             throw new InvalidOperationException("Project context is required.");
@@ -198,7 +199,6 @@ public sealed class PostgresDecisionRepository(
 
         var now = DateTimeOffset.UtcNow;
         var projectSeq = await NextProjectSequenceAsync(connection, projectId.Value, ct);
-        var topic = NormalizeTopic(request.Topic);
 
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -289,6 +289,7 @@ public sealed class PostgresDecisionRepository(
     public async Task<DecisionDetailDto?> UpdateDraftAsync(string lookup, int? actorId, UpdateDecisionDraftRequest request, CancellationToken ct)
     {
         validator.Validate(request);
+        var topic = request.Topic is null ? null : TopicKey.Parse(request.Topic).Value;
         await using var session = await connections.OpenAsync(ct);
         var connection = session.Connection;
         var transaction = session.Transaction;
@@ -340,7 +341,7 @@ public sealed class PostgresDecisionRepository(
 
         command.Parameters.AddWithValue("id", existing.Id);
         command.Parameters.AddWithValue("now", now);
-        AddNullableText(command, "topic", request.Topic is null ? null : NormalizeTopic(request.Topic));
+        AddNullableText(command, "topic", topic);
         AddNullableBoolean(command, "is_reference_case", request.IsReferenceCase);
         AddNullableInteger(command, "actor_id", actorId);
 
@@ -887,11 +888,7 @@ public sealed class PostgresDecisionRepository(
 
     public async Task<DecisionTopicLabelResponse?> UpsertTopicLabelAsync(int projectId, string topic, string title, bool validateTopic, CancellationToken ct)
     {
-        if (validateTopic)
-        {
-            validator.ValidateTopic(topic);
-        }
-        var normalizedTopic = NormalizeTopic(topic);
+        var normalizedTopic = validateTopic ? TopicKey.Parse(topic).Value : NormalizeTopic(topic);
         var trimmedTitle = title.Trim();
         if (string.IsNullOrWhiteSpace(trimmedTitle) || trimmedTitle.Length > 80)
         {
