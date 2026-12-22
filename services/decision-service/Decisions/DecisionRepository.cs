@@ -145,6 +145,7 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
             CreatedByAgent = false,
             AgentSessionId = null,
             PlannedDecisionDate = request.PlannedDecisionDate,
+            PlaybookId = request.PlaybookId,
             OriginMeeting = request.OriginMeetingId.HasValue
                 ? new DecisionOriginMeetingDto(
                     request.OriginMeetingId.Value,
@@ -682,7 +683,8 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
             decision.PlannedDecisionDate,
             decision.Signals,
             decision.Options,
-            decision.OriginMeeting
+            decision.OriginMeeting,
+            decision.PlaybookId
         );
     }
     public sealed record DecisionCommitRecord(
@@ -741,6 +743,7 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
         public Guid? AgentSessionId { get; init; }
         public DateTimeOffset? PlannedDecisionDate { get; init; }
         public DecisionOriginMeetingDto? OriginMeeting { get; init; }
+        public int? PlaybookId { get; init; }
         public required IReadOnlyList<DecisionSignalDto> Signals { get; init; }
         public required IReadOnlyList<DecisionOptionDto> Options { get; init; }
     }
