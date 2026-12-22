@@ -59,7 +59,7 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
         return Ok(await repository.GetGraphAsync(projectId.Value, allProjects, access.UserId, access.IsSuperuser, cancellationToken));
     }
 
-    [HttpGet("{lookup:regex(^(?!graph$).+)}")]
+    [HttpGet("{lookup:regex(^(?!(graph|playbooks)$).+)}")]
     public async Task<ActionResult<DecisionDetailDto>> Retrieve([FromRoute] string lookup, CancellationToken cancellationToken)
     {
         var decision = await repository.GetAsync(lookup, cancellationToken);
