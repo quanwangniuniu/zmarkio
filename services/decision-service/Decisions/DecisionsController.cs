@@ -1,10 +1,11 @@
 using Microsoft.AspNetCore.Mvc;
+using DecisionService.Playbooks;
 
 namespace DecisionService.Decisions;
 
 [ApiController]
 [Route("api/decisions")]
-public sealed class DecisionsController(IDecisionRepository repository, IDecisionAccessService accessService) : ControllerBase
+public sealed class DecisionsController(IDecisionRepository repository, IDecisionAccessService accessService, IPlaybookRepository playbooks) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<DecisionListResponse>> List(
@@ -347,6 +348,16 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
         {
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
+        // A decision started from a playbook cannot be committed until every required signal is present.
+        if ((transitionAction is DecisionTransitionAction.Commit or DecisionTransitionAction.Approve)
+            && existing.PlaybookId is not null)
+        {
+            var missing = await MissingRequiredSignalsAsync(existing, cancellationToken);
+            if (missing.Count > 0)
+            {
+                return BadRequest(new Dictionary<string, string[]> { ["required_signals"] = missing.ToArray() });
+            }
+        }
         try
         {
             var decision = await repository.TransitionAsync(
@@ -380,6 +391,23 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
                 }
             );
         }
+    }
+
+        // Returns "metric (period)" labels for each playbook required signal the decision does not have yet.
+    private async Task<List<string>> MissingRequiredSignalsAsync(DecisionDetailDto decision, CancellationToken cancellationToken)
+    {
+        var playbook = await playbooks.GetAsync(decision.PlaybookId!.Value, cancellationToken);
+        if (playbook is null)
+        {
+            return [];
+        }
+
+        return playbook.RequiredSignals
+            .Where(required => !decision.Signals.Any(signal =>
+                string.Equals(signal.Metric?.Trim(), required.Metric, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(signal.Period?.Trim(), required.Period, StringComparison.OrdinalIgnoreCase)))
+            .Select(required => $"{required.Metric} ({required.Period})")
+            .ToList();
     }
 
     private int? ProjectId()

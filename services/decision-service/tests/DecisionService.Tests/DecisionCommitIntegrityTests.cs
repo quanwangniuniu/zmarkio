@@ -1,5 +1,6 @@
 using DecisionService.Decisions;
 using DecisionService.Decisions.Relationships;
+using DecisionService.Playbooks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
@@ -474,7 +475,8 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
             new JwtDecisionAccessService(
                 Connections(TestUser),
                 Validator()
-            )
+            ),
+            new InMemoryPlaybookRepository()
         );
 
         controller.ControllerContext = new ControllerContext
@@ -611,7 +613,7 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
         var controller = new DecisionsController(
             repository,
             Access(TestUser)
-        );
+        , new InMemoryPlaybookRepository());
 
         controller.ControllerContext = new ControllerContext
         {
@@ -703,7 +705,7 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
         var controller = new DecisionsController(
             repository,
             Access(TestUser)
-        );
+        , new InMemoryPlaybookRepository());
 
         controller.ControllerContext = new ControllerContext
         {
@@ -760,7 +762,7 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
 
         await command.ExecuteNonQueryAsync();
 
-        var controller = new DecisionsController(repository, Access(TestUser));
+        var controller = new DecisionsController(repository, Access(TestUser), new InMemoryPlaybookRepository());
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = Request(TestUser).HttpContext
@@ -891,7 +893,7 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
             DecisionStatus.AWAITING_APPROVAL,
             submitted.Status);
         Assert.NotNull(submitted.CommittedAt);
-        var submitterController = new DecisionsController(repository, Access(TestUser))
+        var submitterController = new DecisionsController(repository, Access(TestUser), new InMemoryPlaybookRepository())
         {
             ControllerContext = new ControllerContext
             {
@@ -904,7 +906,7 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
         var forbidden = Assert.IsType<ObjectResult>(selfApproval.Result);
         Assert.Equal(StatusCodes.Status403Forbidden, forbidden.StatusCode);
 
-        var controller = new DecisionsController(Repository(2), Access(2))
+        var controller = new DecisionsController(Repository(2), Access(2), new InMemoryPlaybookRepository())
         {
             ControllerContext = new ControllerContext
             {
@@ -1256,7 +1258,7 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
         }
 
         var controller = new DecisionsController(
-    Repository(transitionUser), Access(transitionUser))
+    Repository(transitionUser), Access(transitionUser), new InMemoryPlaybookRepository())
         {
             ControllerContext = new ControllerContext
             {
