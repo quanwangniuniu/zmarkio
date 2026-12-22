@@ -132,6 +132,9 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
 
     private readonly PostgresDecisionRepository repository = database.Repository();
 
+    // Counts the migration files on disk, so adding a migration never breaks these tests.
+    private static int MigrationCount => Directory.GetFiles(MigratedDatabase.MigrationsDirectory(), "*.sql").Length;
+
     [Fact]
     public async Task Migrations_are_recorded_and_not_reapplied()
     {
@@ -139,7 +142,7 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
             .ApplyAsync(MigratedDatabase.MigrationsDirectory(), CancellationToken.None);
 
         Assert.Empty(appliedAgain);
-        Assert.Equal(3, await database.Count("SELECT count(*) FROM decision_schema_migrations"));
+        Assert.Equal(MigrationCount, await database.Count("SELECT count(*) FROM decision_schema_migrations"));
     }
 
        [Fact]
@@ -154,7 +157,7 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
             .ApplyToTenantsAsync(MigratedDatabase.MigrationsDirectory(), NullLogger.Instance, CancellationToken.None);
 
         Assert.Empty(failed);
-        Assert.Equal(3, await database.Count("SELECT count(*) FROM org_alpha.decision_schema_migrations"));
+        Assert.Equal(MigrationCount, await database.Count("SELECT count(*) FROM org_alpha.decision_schema_migrations"));
         Assert.Equal(1, await database.Count("SELECT count(*) FROM pg_tables WHERE schemaname = 'org_beta' AND tablename = 'decision_playbooks'"));
     } 
 
@@ -1099,7 +1102,7 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
 
     private DecisionDraftsController DraftController()
     {
-        var controller = new DecisionDraftsController(repository, new AllowedAccessService(isSuperuser: false));
+        var controller = new DecisionDraftsController(repository, new AllowedAccessService(isSuperuser: false), new DecisionService.Playbooks.InMemoryPlaybookRepository());
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
         return controller;
     }

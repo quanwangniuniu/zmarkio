@@ -19,6 +19,8 @@ public sealed class PlaybookApprovalTests
 {
     private const string Approver = "Organization Admin";
     private const string Editor = "Copywriter";
+    private const int ApproverUserId = 42;
+    private const int EditorUserId = 7;
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -30,8 +32,8 @@ public sealed class PlaybookApprovalTests
     {
         var decisions = new InMemoryDecisionRepository();
         var playbooks = new InMemoryPlaybookRepository();
-        await using var approverFactory = new SharedFactory(Approver, decisions, playbooks);
-        await using var editorFactory = new SharedFactory(Editor, decisions, playbooks);
+        await using var approverFactory = new SharedFactory(Approver, ApproverUserId, decisions, playbooks);
+        await using var editorFactory = new SharedFactory(Editor, EditorUserId, decisions, playbooks);
         using var approver = Client(approverFactory);
         using var editor = Client(editorFactory);
 
@@ -45,7 +47,7 @@ public sealed class PlaybookApprovalTests
 
         Assert.Equal(HttpStatusCode.OK, submitted.StatusCode);
         Assert.Equal(DecisionStatus.AWAITING_APPROVAL, (await Read(submitted)).Status);
-        Assert.Equal(HttpStatusCode.Forbidden, resubmitted.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, resubmitted.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, editorApproves.StatusCode);
         Assert.Equal(HttpStatusCode.OK, approved.StatusCode);
         Assert.Equal(DecisionStatus.COMMITTED, (await Read(approved)).Status);
@@ -56,7 +58,7 @@ public sealed class PlaybookApprovalTests
     {
         var decisions = new InMemoryDecisionRepository();
         var playbooks = new InMemoryPlaybookRepository();
-        await using var factory = new SharedFactory(Approver, decisions, playbooks);
+        await using var factory = new SharedFactory(Approver, ApproverUserId, decisions, playbooks);
         using var approver = Client(factory);
 
         var playbook = await CreatePlaybook(approver, alwaysRequiresApproval: true);
@@ -72,8 +74,8 @@ public sealed class PlaybookApprovalTests
     {
         var decisions = new InMemoryDecisionRepository();
         var playbooks = new InMemoryPlaybookRepository();
-        await using var approverFactory = new SharedFactory(Approver, decisions, playbooks);
-        await using var editorFactory = new SharedFactory(Editor, decisions, playbooks);
+        await using var approverFactory = new SharedFactory(Approver, ApproverUserId, decisions, playbooks);
+        await using var editorFactory = new SharedFactory(Editor, EditorUserId, decisions, playbooks);
         using var approver = Client(approverFactory);
         using var editor = Client(editorFactory);
 
@@ -91,8 +93,8 @@ public sealed class PlaybookApprovalTests
     {
         var decisions = new InMemoryDecisionRepository();
         var playbooks = new InMemoryPlaybookRepository();
-        await using var approverFactory = new SharedFactory(Approver, decisions, playbooks);
-        await using var editorFactory = new SharedFactory(Editor, decisions, playbooks);
+        await using var approverFactory = new SharedFactory(Approver, ApproverUserId, decisions, playbooks);
+        await using var editorFactory = new SharedFactory(Editor, EditorUserId, decisions, playbooks);
         using var approver = Client(approverFactory);
         using var editor = Client(editorFactory);
 
@@ -104,6 +106,24 @@ public sealed class PlaybookApprovalTests
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var errors = await response.Content.ReadFromJsonAsync<Dictionary<string, string[]>>(JsonOptions);
         Assert.Contains("required_signals", errors!.Keys);
+    }
+
+    [Fact]
+    public async Task Submitter_cannot_approve_their_own_decision()
+    {
+        var decisions = new InMemoryDecisionRepository();
+        var playbooks = new InMemoryPlaybookRepository();
+        await using var factory = new SharedFactory(Approver, ApproverUserId, decisions, playbooks);
+        using var approver = Client(factory);
+
+        var playbook = await CreatePlaybook(approver, alwaysRequiresApproval: true);
+        var draft = await CreateDraft(approver, playbook.Id);
+
+        var submitted = await approver.PostAsync($"/api/decisions/{draft.Slug}/commit", null);
+        var selfApproval = await approver.PostAsync($"/api/decisions/{draft.Slug}/approve", null);
+
+        Assert.Equal(DecisionStatus.AWAITING_APPROVAL, (await Read(submitted)).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, selfApproval.StatusCode);
     }
 
     private static HttpClient Client(WebApplicationFactory<Program> factory)
@@ -123,7 +143,7 @@ public sealed class PlaybookApprovalTests
         {
             ["name"] = "Budget change",
             ["topic"] = "budget",
-            ["defaultRiskLevel"] = 2,
+            ["defaultRiskLevel"] = 0,
             ["alwaysRequiresApproval"] = alwaysRequiresApproval,
             ["requiredSignals"] = new[] { new { metric = "CTR", period = "LAST_7_DAYS" } },
         });
@@ -145,7 +165,7 @@ public sealed class PlaybookApprovalTests
     }
 
     // Both factories share the same repositories, so an Editor and an Approver see the same data.
-    private sealed class SharedFactory(string role, IDecisionRepository decisions, IPlaybookRepository playbooks)
+    private sealed class SharedFactory(string role, int userId, IDecisionRepository decisions, IPlaybookRepository playbooks)
         : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -162,13 +182,13 @@ public sealed class PlaybookApprovalTests
                 services.RemoveAll<IDecisionAccessService>();
                 services.AddSingleton(decisions);
                 services.AddSingleton(playbooks);
-                services.AddSingleton<IDecisionAccessService>(new RoleAccessService(role));
+                services.AddSingleton<IDecisionAccessService>(new RoleAccessService(role, userId));
             });
         }
     }
 
     // Uses the real permission policy, so Editors get Edit/View but not Approve.
-    private sealed class RoleAccessService(string role) : IDecisionAccessService
+    private sealed class RoleAccessService(string role, int userId) : IDecisionAccessService
     {
         public Task<DecisionAccessContext?> AuthorizeAsync(
             HttpRequest request,
@@ -183,7 +203,7 @@ public sealed class PlaybookApprovalTests
 
             return Task.FromResult<DecisionAccessContext?>(new DecisionAccessContext(
                 DecisionPermissionPolicy.IsAllowed(role, action),
-                42,
+                userId,
                 "tester@example.com",
                 false,
                 projectId,

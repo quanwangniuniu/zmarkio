@@ -137,7 +137,7 @@ public sealed class PlaybookRepositoryTests(MigratedDatabase database) : IClassF
         var reviewed = await decisions.CreateAsync(ProjectId, UserId, Draft("Reviewed", used.Id), CancellationToken.None);
         await decisions.CreateAsync(ProjectId, UserId, Draft("Open", used.Id), CancellationToken.None);
         var deleted = await decisions.CreateAsync(ProjectId, UserId, Draft("Deleted", used.Id), CancellationToken.None);
-        await decisions.TransitionAsync(reviewed.Slug, UserId, DecisionStatus.COMMITTED, CancellationToken.None);
+        await decisions.TransitionAsync(reviewed.Slug, UserId, DecisionTransitionAction.Commit, CancellationToken.None);
         await decisions.CreateReviewAsync(reviewed.Slug, UserId, new DecisionReviewInput("Hit target", "Would do again", "GOOD"), CancellationToken.None);
         await decisions.DeleteAsync(deleted.Slug, UserId, CancellationToken.None);
 
@@ -177,8 +177,8 @@ public sealed class PlaybookRepositoryTests(MigratedDatabase database) : IClassF
         new(name, topic, risk, reasoning, alwaysApproval, options, signals);
 
     private static CreateDecisionDraftRequest Draft(string title, int? playbookId = null) =>
-        new(title, "Context", DecisionRiskLevel.LOW, 70, "Reasoning", "pricing", false, false, null, null,
-            [Signal("CTR")], [new DecisionOptionInput("Ship it", true, 0)], null, null, playbookId);
+        new(title, "Context", DecisionRiskLevel.LOW, 70, "Reasoning", "pricing", false, null,
+            [Signal("CTR")], [new DecisionOptionInput("Ship it", true, 0)], null, PlaybookId: playbookId);
 
     private static DecisionSignalInput Signal(string metric) =>
         new(metric, "DOWN", "LAST_7_DAYS", null, null, null, 12.5m, "%", null);
