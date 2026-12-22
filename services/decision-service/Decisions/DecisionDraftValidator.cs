@@ -12,7 +12,6 @@ public sealed class DecisionDraftValidator
 
     public void ValidateTopic(string? topic)
     {
-        // The repository trims and lowercases a topic before saving it.
         if (topic is not null && !Regex.IsMatch(topic.Trim().ToLowerInvariant(), "^[a-z0-9_-]{0,64}$"))
             throw new DecisionValidationException(
                 "topic", "Topic must be 64 characters or fewer and use only letters, numbers, hyphens and underscores.");

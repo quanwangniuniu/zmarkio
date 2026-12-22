@@ -37,7 +37,6 @@ export default function DecisionOptionsSection({
     }
   };
 
-  // Only add the row here; it is saved on blur once it has text, as the API rejects empty options.
   const addOption = () => {
     setLocal([...local, { text: '', isSelected: false, order: local.length }]);
   };
