@@ -37,7 +37,7 @@ public sealed class PostgresPlaybookRepository(TenantConnectionFactory connectio
                 RETURNING id
                 """;
             insert.Parameters.AddWithValue("now", now);
-            AddNullableInteger(insert, "project_id", request.OrgWide ? null : projectId);
+            AddNullableInteger(insert, "project_id", projectId);
             insert.Parameters.AddWithValue("name", normalized.Name);
             insert.Parameters.AddWithValue("topic", normalized.Topic);
             AddNullableText(insert, "risk", normalized.DefaultRiskLevel?.ToString());
@@ -66,7 +66,6 @@ public sealed class PostgresPlaybookRepository(TenantConnectionFactory connectio
             update.CommandText = """
                 UPDATE decision_playbooks
                 SET updated_at = @now,
-                    project_id = CASE WHEN @org_wide THEN NULL ELSE COALESCE(@project_id, project_id) END,
                     name = @name,
                     topic = @topic,
                     default_risk_level = @risk,
@@ -75,8 +74,6 @@ public sealed class PostgresPlaybookRepository(TenantConnectionFactory connectio
                 WHERE id = @id
                 """;
             update.Parameters.AddWithValue("now", now);
-            update.Parameters.AddWithValue("org_wide", request.OrgWide);
-            AddNullableInteger(update, "project_id", projectId);
             update.Parameters.AddWithValue("name", normalized.Name);
             update.Parameters.AddWithValue("topic", normalized.Topic);
             AddNullableText(update, "risk", normalized.DefaultRiskLevel?.ToString());
@@ -133,7 +130,7 @@ public sealed class PostgresPlaybookRepository(TenantConnectionFactory connectio
         await using var command = session.Connection.CreateCommand();
         command.Transaction = session.Transaction;
         // The condition d.is_deleted = false must go in the ON clause, not in WHERE:
-// putting it in WHERE would filter out playbooks that have no decisions, and the LEFT JOIN would degrade into an INNER JOIN.
+        // putting it in WHERE would filter out playbooks that have no decisions, and the LEFT JOIN would degrade into an INNER JOIN.
         command.CommandText = """
             SELECT
                 p.id,
@@ -142,7 +139,7 @@ public sealed class PostgresPlaybookRepository(TenantConnectionFactory connectio
                 COUNT(d.id) FILTER (WHERE d.status = 'REVIEWED') AS reviewed_count
             FROM decision_playbooks p
             LEFT JOIN decisions d ON d.playbook_id = p.id AND d.is_deleted = false
-            WHERE (@project_id IS NULL OR p.project_id IS NULL OR p.project_id = @project_id)
+            WHERE (@project_id IS NULL OR p.project_id = @project_id)
             GROUP BY p.id, p.name
             ORDER BY lower(p.name), p.id
             """;
@@ -164,7 +161,7 @@ public sealed class PostgresPlaybookRepository(TenantConnectionFactory connectio
     }
 
     // Load the playbooks, then their options and required signals, and assemble the full DTOs.
-// A connection can only have one open reader at a time, so the three queries run one after another.
+    // A connection can only have one open reader at a time, so the three queries run one after another.
     private static async Task<List<DecisionPlaybookDto>> LoadAsync(
         TenantSession session,
         int? id,
@@ -184,7 +181,7 @@ public sealed class PostgresPlaybookRepository(TenantConnectionFactory connectio
                 FROM decision_playbooks
                 WHERE (@id IS NULL OR id = @id)
                   AND (@include_archived OR archived_at IS NULL)
-                  AND (@project_id IS NULL OR project_id IS NULL OR project_id = @project_id)
+                  AND (@project_id IS NULL OR project_id = @project_id)
                 ORDER BY lower(name), id
                 """;
             AddNullableInteger(command, "id", id);

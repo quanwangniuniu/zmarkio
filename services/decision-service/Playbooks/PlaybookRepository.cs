@@ -134,7 +134,7 @@ public sealed class InMemoryPlaybookRepository : IPlaybookRepository
             var id = _nextPlaybookId++;
             var playbook = new DecisionPlaybookDto(
                 id,
-                request.OrgWide ? null : projectId,
+                projectId,
                 normalized.Name,
                 normalized.Topic,
                 normalized.DefaultRiskLevel,
@@ -165,7 +165,6 @@ public sealed class InMemoryPlaybookRepository : IPlaybookRepository
 
             var updated = existing with
             {
-                ProjectId = request.OrgWide ? null : (projectId ?? existing.ProjectId),
                 Name = normalized.Name,
                 Topic = normalized.Topic,
                 DefaultRiskLevel = normalized.DefaultRiskLevel,
@@ -217,7 +216,7 @@ public sealed class InMemoryPlaybookRepository : IPlaybookRepository
 
     private static bool VisibleTo(DecisionPlaybookDto playbook, int? projectId)
     {
-        return projectId is null || playbook.ProjectId is null || playbook.ProjectId == projectId;
+        return projectId is null || playbook.ProjectId == projectId;
     }
 
     private IReadOnlyList<PlaybookOptionDto> BuildOptions(IReadOnlyList<PlaybookOptionInput> options)

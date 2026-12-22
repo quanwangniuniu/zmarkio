@@ -52,8 +52,7 @@ public sealed record SavePlaybookRequest(
     string? ReasoningPrompt,
     bool AlwaysRequiresApproval,
     IReadOnlyList<PlaybookOptionInput>? Options,
-    IReadOnlyList<PlaybookRequiredSignalInput>? RequiredSignals,
-    bool OrgWide = false
+    IReadOnlyList<PlaybookRequiredSignalInput>? RequiredSignals
 );
 
 public sealed record PlaybookUsageDto(

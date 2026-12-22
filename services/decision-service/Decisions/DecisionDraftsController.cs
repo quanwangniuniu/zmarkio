@@ -22,13 +22,13 @@ public sealed class DecisionDraftsController(IDecisionRepository repository, IDe
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
 
-            // When a playbook is referenced, validate it and prefill the blank draft fields from it.
+        // When a playbook is referenced, validate it and prefill the blank draft fields from it.
         if (request.PlaybookId is not null)
         {
             var playbook = await playbooks.GetAsync(request.PlaybookId.Value, cancellationToken);
 
-            // A playbook is usable only if it is org-wide or belongs to this project.
-            if (playbook is null || (playbook.ProjectId is not null && playbook.ProjectId != projectId))
+            // A playbook is usable only if it belongs to this project.
+            if (playbook is null || playbook.ProjectId != projectId)
             {
                 return BadRequest(new Dictionary<string, string[]> { ["playbook_id"] = new[] { "Playbook not found." } });
             }

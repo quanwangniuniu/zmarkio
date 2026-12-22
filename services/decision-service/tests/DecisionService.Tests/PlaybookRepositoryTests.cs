@@ -117,17 +117,14 @@ public sealed class PlaybookRepositoryTests(MigratedDatabase database) : IClassF
     }
 
     [Fact]
-    public async Task List_returns_project_and_org_wide_playbooks_but_not_other_projects()
+    public async Task List_returns_only_playbooks_of_the_requested_project()
     {
         var own = await playbooks.CreateAsync(ProjectId, UserId, Playbook("Own project"), CancellationToken.None);
-        var orgWide = await playbooks.CreateAsync(ProjectId, UserId, Playbook("Org wide", orgWide: true), CancellationToken.None);
         var other = await playbooks.CreateAsync(OtherProjectId, UserId, Playbook("Other project"), CancellationToken.None);
 
         var visible = await playbooks.ListAsync(ProjectId, false, CancellationToken.None);
 
-        Assert.Null(orgWide.ProjectId);
         Assert.Contains(visible, item => item.Id == own.Id);
-        Assert.Contains(visible, item => item.Id == orgWide.Id);
         Assert.DoesNotContain(visible, item => item.Id == other.Id);
     }
 
@@ -176,9 +173,8 @@ public sealed class PlaybookRepositoryTests(MigratedDatabase database) : IClassF
         string? reasoning = null,
         bool alwaysApproval = false,
         IReadOnlyList<PlaybookOptionInput>? options = null,
-        IReadOnlyList<PlaybookRequiredSignalInput>? signals = null,
-        bool orgWide = false) =>
-        new(name, topic, risk, reasoning, alwaysApproval, options, signals, orgWide);
+        IReadOnlyList<PlaybookRequiredSignalInput>? signals = null) =>
+        new(name, topic, risk, reasoning, alwaysApproval, options, signals);
 
     private static CreateDecisionDraftRequest Draft(string title, int? playbookId = null) =>
         new(title, "Context", DecisionRiskLevel.LOW, 70, "Reasoning", "pricing", false, false, null, null,
