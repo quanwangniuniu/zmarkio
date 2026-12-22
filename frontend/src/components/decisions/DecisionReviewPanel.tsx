@@ -1,5 +1,7 @@
 'use client';
 
+import { useDispatch } from 'react-redux';
+import { dueForReviewApi } from '@/store/dueForReviewApi';
 import { useState } from 'react';
 import toast from 'react-hot-toast';
 import { DecisionAPI } from '@/lib/api/decisionApi';
@@ -28,6 +30,7 @@ const DecisionReviewPanel = ({
   mode = 'edit',
   review = null,
 }: DecisionReviewPanelProps) => {
+  const dispatch = useDispatch();
   const [outcomeText, setOutcomeText] = useState(review?.outcomeText || '');
   const [reflectionText, setReflectionText] = useState(review?.reflectionText || '');
   const [decisionQuality, setDecisionQuality] = useState<DecisionQuality | ''>(
@@ -56,6 +59,7 @@ const DecisionReviewPanel = ({
         decisionQuality: decisionQuality as DecisionQuality,
       };
       const response = await DecisionAPI.createReview(decisionId, payload, projectId);
+      dispatch(dueForReviewApi.util.invalidateTags(['DueForReview']));
       toast.success(response.detail || 'Review submitted.');
       setOutcomeText(payload.outcomeText);
       setReflectionText(payload.reflectionText);

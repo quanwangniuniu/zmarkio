@@ -36,42 +36,6 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
     }
 
 
-    [HttpGet("due_for_review")]
-    public async Task<ActionResult<IReadOnlyList<DecisionDueForReviewItemDto>>> ListDueForReview(
-        [FromQuery] int? projectId,
-        CancellationToken cancellationToken = default)
-    {
-        projectId ??= ProjectId();
-        var access = await accessService.AuthorizeAsync(
-            Request, projectId, DecisionAccessAction.View, cancellationToken);
-        if (access is not { Allowed: true })
-        {
-            return DecisionAccessResponses.UnauthorizedOrForbidden(access);
-        }
-
-        projectId = access.ProjectId ?? projectId;
-        var asOf = DateTimeOffset.UtcNow;
-        return Ok(await repository.ListDueForReviewAsync(projectId, asOf, cancellationToken));
-    }
-
-    [HttpGet("due_for_review/count")]
-    public async Task<ActionResult<DecisionDueForReviewCountResponse>> CountDueForReview(
-        [FromQuery] int? projectId,
-        CancellationToken cancellationToken = default)
-    {
-        projectId ??= ProjectId();
-        var access = await accessService.AuthorizeAsync(
-            Request, projectId, DecisionAccessAction.View, cancellationToken);
-        if (access is not { Allowed: true })
-        {
-            return DecisionAccessResponses.UnauthorizedOrForbidden(access);
-        }
-
-        projectId = access.ProjectId ?? projectId;
-        var asOf = DateTimeOffset.UtcNow;
-        return Ok(new DecisionDueForReviewCountResponse(await repository.CountDueForReviewAsync(projectId, asOf, cancellationToken)));
-    }
-
     [HttpGet("graph")]
     public async Task<ActionResult<DecisionGraphResponse>> Graph(
         [FromQuery] int? projectId,

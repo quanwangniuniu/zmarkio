@@ -25,7 +25,7 @@ public sealed class DecisionApiTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Due_for_review_routes_serialize_array_dates_days_and_count(bool headerContext)
+    public async Task Due_for_review_serializes_page_dates_days_and_count(bool headerContext)
     {
         await using var factory = new DecisionApiFactory(authenticated: true);
         using var client = factory.CreateClient();
@@ -38,50 +38,44 @@ public sealed class DecisionApiTests
         using var response = await client.GetAsync("/api/decisions/due_for_review" + query);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var item = Assert.Single(json.RootElement.EnumerateArray());
+        Assert.Equal(1, json.RootElement.GetProperty("totalCount").GetInt32());
+        Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("nextPageToken").ValueKind);
+        var item = Assert.Single(json.RootElement.GetProperty("items").EnumerateArray());
         Assert.Equal(new[] { "daysOverdue", "decision", "plannedDecisionDate" },
             item.EnumerateObject().Select(x => x.Name).OrderBy(x => x));
         Assert.Equal(decision.Id, item.GetProperty("decision").GetProperty("id").GetInt32());
         Assert.Equal(planned, item.GetProperty("plannedDecisionDate").GetDateTimeOffset());
         Assert.Equal(5, item.GetProperty("daysOverdue").GetInt32());
-        using var count = await client.GetAsync("/api/decisions/due_for_review/count" + query);
-        Assert.Equal(HttpStatusCode.OK, count.StatusCode);
-        Assert.Equal("{\"count\":1}", await count.Content.ReadAsStringAsync());
     }
 
-    [Theory]
-    [InlineData("due_for_review")]
-    [InlineData("due_for_review/count")]
-    public async Task Due_for_review_requires_authentication(string route)
+    [Fact]
+    public async Task Due_for_review_requires_authentication()
     {
         await using var factory = new DecisionApiFactory(authenticated: false);
         using var client = factory.CreateClient();
         Assert.Equal(HttpStatusCode.Unauthorized,
-            (await client.GetAsync("/api/decisions/" + route + "?project_id=12")).StatusCode);
+            (await client.GetAsync("/api/decisions/due_for_review?project_id=12")).StatusCode);
     }
 
-    [Theory]
-    [InlineData("due_for_review")]
-    [InlineData("due_for_review/count")]
-    public async Task Due_for_review_denied_access_returns_forbidden(string route)
+    [Fact]
+    public async Task Due_for_review_denied_access_returns_forbidden()
     {
         await using var factory = new DecisionApiFactory(authenticated: true, allowed: false);
         using var client = factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
         Assert.Equal(HttpStatusCode.Forbidden,
-            (await client.GetAsync("/api/decisions/" + route + "?project_id=12")).StatusCode);
+            (await client.GetAsync("/api/decisions/due_for_review?project_id=12")).StatusCode);
     }
 
-    [Theory]
-    [InlineData("due_for_review")]
-    [InlineData("due_for_review/count")]
-    public async Task Due_for_review_missing_project_context_matches_list(string route)
+    [Fact]
+    public async Task Due_for_review_requires_project_and_valid_cursor()
     {
         await using var factory = new DecisionApiFactory(authenticated: true);
         using var client = factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
-        Assert.Equal((await client.GetAsync("/api/decisions")).StatusCode,
-            (await client.GetAsync("/api/decisions/" + route)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/decisions/due_for_review")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await client.GetAsync("/api/decisions/due_for_review?project_id=12&pageToken=broken")).StatusCode);
     }
 
     [Theory]

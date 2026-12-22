@@ -1,5 +1,7 @@
 'use client';
 
+import { useDispatch } from 'react-redux';
+import { dueForReviewApi } from '@/store/dueForReviewApi';
 import { useCallback, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
@@ -58,6 +60,7 @@ function DecisionDetailContent() {
   const status = detail.status;
   const base = detail.base;
 
+  const dispatch = useDispatch();
   const [reviews, setReviews] = useState<any[]>([]);
   const [commitOpen, setCommitOpen] = useState(false);
   const [approveOpen, setApproveOpen] = useState(false);
@@ -235,6 +238,7 @@ function DecisionDetailContent() {
   const performAddReview = async (payload: { outcomeText: string; reflectionText: string; decisionQuality: 'GOOD' | 'ACCEPTABLE' | 'POOR' }) => {
     if (!decisionId) return;
     await DecisionAPI.createReview(decisionId, payload as any, projectId);
+    dispatch(dueForReviewApi.util.invalidateTags(['DueForReview']));
     toast.success('Review submitted');
     await loadReviews();
     await detail.refetch();

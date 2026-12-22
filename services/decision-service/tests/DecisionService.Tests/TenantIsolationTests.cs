@@ -69,10 +69,8 @@ public sealed class TenantIsolationTests : IAsyncLifetime
         await postgres.DisposeAsync();
     }
 
-    [Theory]
-    [InlineData("due_for_review")]
-    [InlineData("due_for_review/count")]
-    public async Task Due_for_review_preserves_tenant_project_and_view_permissions(string route)
+    [Fact]
+    public async Task Due_for_review_preserves_tenant_project_and_view_permissions()
     {
         await Execute("""
             INSERT INTO org_acme.core_project (id, name, organization_id) VALUES (20, 'Restricted', 1);
@@ -84,18 +82,14 @@ public sealed class TenantIsolationTests : IAsyncLifetime
             """);
         await using var factory = new PostgresApiFactory(postgres.GetConnectionString());
         using var client = factory.CreateClient();
-        var path = "/api/decisions/" + route;
+        var path = "/api/decisions/due_for_review";
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(path + "?project_id=10")).StatusCode);
         client.DefaultRequestHeaders.Authorization = new("Bearer", JwtTestTokenFactory.CreateValidToken(AcmeUser));
         using var allowed = await client.GetAsync(path + "?project_id=10");
         Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
-        if (route.EndsWith("/count"))
-            Assert.Equal(1, (await allowed.Content.ReadFromJsonAsync<DecisionDueForReviewCountResponse>())!.Count);
-        else
-        {
-            using var json = System.Text.Json.JsonDocument.Parse(await allowed.Content.ReadAsStringAsync());
-            Assert.Equal(101, Assert.Single(json.RootElement.EnumerateArray()).GetProperty("decision").GetProperty("id").GetInt32());
-        }
+        using var json = System.Text.Json.JsonDocument.Parse(await allowed.Content.ReadAsStringAsync());
+        Assert.Equal(1, json.RootElement.GetProperty("totalCount").GetInt32());
+        Assert.Equal(101, Assert.Single(json.RootElement.GetProperty("items").EnumerateArray()).GetProperty("decision").GetProperty("id").GetInt32());
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(path + "?project_id=20")).StatusCode);
         var existingList = await client.GetAsync("/api/decisions");
         Assert.Equal(HttpStatusCode.Forbidden, existingList.StatusCode);

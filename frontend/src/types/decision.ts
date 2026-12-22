@@ -177,6 +177,12 @@ export interface DecisionListItem {
   agentSessionId?: string | null;
 }
 
+export interface DecisionDueForReviewResponse {
+  items: { decision: DecisionListItem; plannedDecisionDate: string; daysOverdue: number }[];
+  totalCount: number;
+  nextPageToken: string | null;
+}
+
 export interface DecisionListResponse {
   items: DecisionListItem[];
   nextPageToken?: string | null;

@@ -4,6 +4,10 @@ import DecisionsGraphSection from '@/components/decisions/DecisionsGraphSection'
 import { DecisionAPI } from '@/lib/api/decisionApi';
 import toast from 'react-hot-toast';
 
+jest.mock('@/store/dueForReviewApi', () => ({
+  dueForReviewApi: { useDueForReviewInfiniteQuery: () => ({}) },
+}));
+
 const mockUpdateMapUrl = jest.fn();
 const mockUpdated = jest.fn();
 jest.mock('@/lib/api/decisionApi', () => ({ DecisionAPI: { createDraft: jest.fn(), patchDraft: jest.fn() } }));
