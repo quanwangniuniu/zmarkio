@@ -65,6 +65,26 @@ else
 }
 
 var app = builder.Build();
+if (string.Equals(storage, "postgres", StringComparison.OrdinalIgnoreCase)
+    && !string.Equals(builder.Configuration["DECISION_SERVICE_MIGRATE_ON_STARTUP"], "false", StringComparison.OrdinalIgnoreCase))
+{
+    var migrationsDirectory = builder.Configuration["DECISION_SERVICE_MIGRATIONS_DIR"]
+        ?? Path.Combine(AppContext.BaseDirectory, "migrations");
+    var migrationLogger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("SchemaMigrator");
+    if (!Directory.Exists(migrationsDirectory))
+    {
+        migrationLogger.LogError("Decision migrations directory not found: {Directory}", migrationsDirectory);
+    }
+    else
+    {
+        var failedSchemas = await new SchemaMigrator(app.Services.GetRequiredService<NpgsqlDataSource>())
+            .ApplyToTenantsAsync(migrationsDirectory, migrationLogger, CancellationToken.None);
+        if (failedSchemas.Count > 0)
+        {
+            migrationLogger.LogError("Decision migrations failed for {Count} schema(s): {Schemas}", failedSchemas.Count, string.Join(", ", failedSchemas));
+        }
+    }
+}
 
 app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
