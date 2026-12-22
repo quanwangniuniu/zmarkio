@@ -18,7 +18,7 @@ public interface IDecisionRepository
     Task<DecisionDetailDto?> GetAsync(string lookup, CancellationToken ct);
     Task<DecisionDetailDto> CreateAsync(int? projectId, int? actorId, CreateDecisionDraftRequest request, CancellationToken ct);
     Task<DecisionDetailDto?> UpdateDraftAsync(string lookup, int? actorId, UpdateDecisionDraftRequest request, CancellationToken ct);
-    Task<DecisionDetailDto?> TransitionAsync(string lookup, int? actorId, DecisionTransitionAction action, CancellationToken ct);
+    Task<DecisionDetailDto?> TransitionAsync(string lookup, int? actorId, DecisionTransitionAction action, CancellationToken ct, bool requireApproval = false);
     Task<bool> DeleteAsync(string lookup, int? actorId, CancellationToken ct);
     Task<DecisionSignalListResponse> ListSignalsAsync(string lookup, CancellationToken ct);
     Task<DecisionSignalDto?> CreateSignalAsync(string lookup, int? actorId, DecisionSignalInput input, CancellationToken ct);
@@ -204,7 +204,8 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
         string lookup,
         int? actorId,
         DecisionTransitionAction action,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool requireApproval = false)
     {
         if (Find(lookup) is not { } existing)
         {
@@ -236,7 +237,7 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
         switch (action)
         {
             case DecisionTransitionAction.Commit:
-                targetStatus = existing.RiskLevel == DecisionRiskLevel.HIGH
+                targetStatus = existing.RiskLevel == DecisionRiskLevel.HIGH || requireApproval
                     ? DecisionStatus.AWAITING_APPROVAL
                     : DecisionStatus.COMMITTED;
                 break;
@@ -286,7 +287,7 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
             ? actorId
             : existing.CommittedBy,
             RequiresApproval = action == DecisionTransitionAction.Commit
-            ? existing.RiskLevel == DecisionRiskLevel.HIGH
+            ? existing.RiskLevel == DecisionRiskLevel.HIGH || requireApproval
             : existing.RequiresApproval,
             ApprovedAt = action == DecisionTransitionAction.Approve
             ? now

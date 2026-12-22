@@ -425,7 +425,8 @@ public sealed class PostgresDecisionRepository(
         string lookup,
         int? actorId,
         DecisionTransitionAction action,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool requireApproval = false)
     {
         await using var session = await connections.OpenAsync(ct);
         var connection = session.Connection;
@@ -472,7 +473,7 @@ public sealed class PostgresDecisionRepository(
         switch (action)
         {
             case DecisionTransitionAction.Commit:
-                targetStatus = existing.RiskLevel == DecisionRiskLevel.HIGH
+                targetStatus = existing.RiskLevel == DecisionRiskLevel.HIGH || requireApproval
                 ? DecisionStatus.AWAITING_APPROVAL
                 : DecisionStatus.COMMITTED;
                 break;
@@ -538,7 +539,7 @@ public sealed class PostgresDecisionRepository(
                     )
             """;
         command.Parameters.AddWithValue("action", action.ToString());
-        command.Parameters.AddWithValue("requires_approval", existing.RiskLevel == DecisionRiskLevel.HIGH);
+        command.Parameters.AddWithValue("requires_approval", existing.RiskLevel == DecisionRiskLevel.HIGH || requireApproval);
         command.Parameters.AddWithValue("id", existing.Id);
         command.Parameters.AddWithValue("status", targetStatus.ToString());
         command.Parameters.AddWithValue("from_status", existing.Status.ToString());

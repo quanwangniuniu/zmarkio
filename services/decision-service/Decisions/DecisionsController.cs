@@ -358,13 +358,21 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
                 return BadRequest(new Dictionary<string, string[]> { ["required_signals"] = missing.ToArray() });
             }
         }
+        // Playbooks marked "always requires approval" send every commit through the approval step.
+        var requireApproval = false;
+        if (transitionAction == DecisionTransitionAction.Commit && existing.PlaybookId is not null)
+        {
+            var playbook = await playbooks.GetAsync(existing.PlaybookId.Value, cancellationToken);
+            requireApproval = playbook?.AlwaysRequiresApproval == true;
+        }
         try
         {
             var decision = await repository.TransitionAsync(
                 lookup,
                 access.UserId,
                 transitionAction,
-                cancellationToken
+                cancellationToken,
+                requireApproval
             );
 
             return decision is null
