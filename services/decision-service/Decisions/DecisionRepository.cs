@@ -31,6 +31,7 @@ public interface IDecisionRepository
     Task<TopicLabelDeleteResult> DeleteTopicLabelAsync(int projectId, string topic, CancellationToken ct);
     Task<IReadOnlyList<DecisionReviewDto>?> ListReviewsAsync(string lookup, CancellationToken ct);
     Task<DecisionDetailDto?> CreateReviewAsync(string lookup, int? actorId, DecisionReviewInput input, CancellationToken ct);
+    Task<DecisionPrecedentsResponse?> GetPrecedentsAsync(string lookup, int userId, bool isSuperuser, CancellationToken ct);
 
 }
 
@@ -537,7 +538,11 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
         ct
         ) ?? await GetAsync(lookup, ct);
     }
-
+    public Task<DecisionPrecedentsResponse?> GetPrecedentsAsync(string lookup, int userId, bool isSuperuser, CancellationToken ct)
+    {
+        return Task.FromResult<DecisionPrecedentsResponse?>(
+            Find(lookup) is null ? null : new DecisionPrecedentsResponse([]));
+    }
     private DecisionRecord? Find(string lookup)
     {
         if (int.TryParse(lookup, out var id) && _decisions.TryGetValue(id, out var byId))
