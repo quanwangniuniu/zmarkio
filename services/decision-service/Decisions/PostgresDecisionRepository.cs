@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Dapper;
 using DecisionService.Decisions.Relationships;
 using Npgsql;
 using NpgsqlTypes;
@@ -8,33 +9,87 @@ namespace DecisionService.Decisions;
 public sealed class PostgresDecisionRepository(
     TenantConnectionFactory connections, DecisionRelationshipService relationships) : IDecisionRepository
 {
-    public async Task<DecisionListResponse> ListAsync(int? projectId, DecisionStatus? status, int pageSize, int pageToken, CancellationToken ct)
+    public async Task<DecisionListResponse> ListAsync(int? projectId, DecisionListQuery query, CancellationToken ct)
     {
+        var (cursor, offset, pageSize) = DecisionListValidator.Validate(query);
         await using var session = await connections.OpenAsync(ct);
         var connection = session.Connection;
-        using var command = connection.CreateCommand();
-        command.CommandText = """
+        var parameters = new DynamicParameters();
+        var predicates = new List<string> { "d.is_deleted = false" };
+        if (projectId.HasValue)
+        {
+            predicates.Add("d.project_id = @project_id");
+            parameters.Add("project_id", projectId.Value);
+        }
+        if (query.Status.HasValue)
+        {
+            predicates.Add("d.status = @status");
+            parameters.Add("status", query.Status.Value.ToString());
+        }
+        if (!string.IsNullOrEmpty(query.Q))
+        {
+            predicates.Add("(d.title ILIKE @q ESCAPE '!' OR d.context_summary ILIKE @q ESCAPE '!')");
+            parameters.Add("q", "%" + query.Q.Replace("!", "!!").Replace("%", "!%").Replace("_", "!_") + "%");
+        }
+        if (query.Topic is not null)
+        {
+            predicates.Add("d.topic = @topic");
+            parameters.Add("topic", query.Topic);
+        }
+        if (query.RiskLevel.HasValue)
+        {
+            predicates.Add("d.risk_level = @risk_level");
+            parameters.Add("risk_level", query.RiskLevel.Value.ToString());
+        }
+        if (query.AuthorId.HasValue)
+        {
+            predicates.Add("d.author_id = @author_id");
+            parameters.Add("author_id", query.AuthorId.Value);
+        }
+        foreach (var (name, column, comparison, value) in new[]
+        {
+            ("created_from", "created_at", ">=", query.CreatedFrom),
+            ("created_to", "created_at", "<", query.CreatedTo),
+            ("committed_from", "committed_at", ">=", query.CommittedFrom),
+            ("committed_to", "committed_at", "<", query.CommittedTo),
+        })
+        {
+            if (value.HasValue)
+            {
+                predicates.Add($"d.{column} {comparison} @{name}");
+                parameters.Add(name, value.Value.ToUniversalTime());
+            }
+        }
+        if (cursor is not null)
+        {
+            predicates.Add("(d.created_at, d.id) < (@cursor_created_at, @cursor_id)");
+            parameters.Add("cursor_created_at", cursor.CreatedAt.ToUniversalTime());
+            parameters.Add("cursor_id", cursor.Id);
+        }
+        var sql = $"""
             SELECT
-                d.id,
-                d.slug,
-                d.project_seq,
-                d.status,
-                d.title,
-                d.context_summary,
-                selected_option.text AS selected_option_text,
-                d.risk_level,
-                d.confidence,
-                d.created_at,
-                d.author_id,
-                d.committed_at,
-                d.project_id,
-                p.name AS project_name,
-                d.topic,
-                d.created_by_agent,
-                d.agent_session_id,
+                d.id::bigint AS Id,
+                d.slug AS Slug,
+                d.project_seq AS ProjectSeq,
+                d.status AS Status,
+                d.title AS Title,
+                d.context_summary AS ContextSummary,
+                selected_option.text AS SelectedOptionText,
+                d.risk_level AS RiskLevel,
+                d.confidence AS Confidence,
+                d.created_at AS CreatedAt,
+                d.author_id::bigint AS AuthorId,
+                d.committed_at AS CommittedAt,
+                d.project_id::bigint AS ProjectId,
+                p.name AS ProjectName,
+                d.topic AS Topic,
+                d.created_by_agent AS CreatedByAgent,
+                d.agent_session_id AS AgentSessionId,
                 EXISTS (
-                    SELECT 1 FROM decision_reviews r WHERE r.decision_id = d.id AND r.is_deleted = false
-                ) AS has_reviews
+                    SELECT 1 FROM decision_reviews r
+                    WHERE r.decision_id = d.id
+                      AND r.is_deleted = false
+                ) AS HasReviews
             FROM decisions d
             LEFT JOIN core_project p ON p.id = d.project_id
             LEFT JOIN LATERAL (
@@ -44,51 +99,76 @@ public sealed class PostgresDecisionRepository(
                 ORDER BY o."order", o.created_at
                 LIMIT 1
             ) selected_option ON true
-            WHERE d.is_deleted = false
-              AND (@project_id IS NULL OR d.project_id = @project_id)
-              AND (@status IS NULL OR d.status = @status)
-            ORDER BY d.updated_at DESC, d.id DESC
-            OFFSET @offset
+            WHERE {string.Join(" AND ", predicates)}
+            ORDER BY d.created_at DESC, d.id DESC
+            {(offset > 0 ? "OFFSET @offset" : "")}
             LIMIT @limit
             """;
-        AddNullableInteger(command, "project_id", projectId);
-        AddNullableText(command, "status", status?.ToString());
-        command.Parameters.AddWithValue("offset", pageToken);
-        command.Parameters.AddWithValue("limit", pageSize + 1);
+        if (offset > 0) parameters.Add("offset", offset);
+        parameters.Add("limit", pageSize + 1);
 
-        var items = new List<DecisionSummaryDto>();
-        await using var reader = await command.ExecuteReaderAsync(ct);
-        while (await reader.ReadAsync(ct))
-        {
-            items.Add(new DecisionSummaryDto(
-                reader.GetInt32(reader.GetOrdinal("id")),
-                GetNullableString(reader, "slug") ?? Slug(reader.GetInt32(reader.GetOrdinal("id"))),
-                reader.GetInt32(reader.GetOrdinal("project_seq")),
-                ParseStatus(reader.GetString(reader.GetOrdinal("status"))),
-                GetNullableString(reader, "title"),
-                GetNullableString(reader, "context_summary"),
-                GetNullableString(reader, "selected_option_text"),
-                ParseRisk(GetNullableString(reader, "risk_level")),
-                GetNullableInt32(reader, "confidence"),
-                GetDateTimeOffset(reader, "created_at")!.Value,
-                GetNullableInt32(reader, "author_id"),
-                GetDateTimeOffset(reader, "committed_at"),
-                GetNullableInt32(reader, "project_id"),
-                GetNullableString(reader, "project_name"),
-                NormalizeTopic(GetNullableString(reader, "topic")),
-                TopicLabel(NormalizeTopic(GetNullableString(reader, "topic"))),
-                reader.GetBoolean(reader.GetOrdinal("has_reviews")),
-                reader.GetBoolean(reader.GetOrdinal("created_by_agent")),
-                GetNullableGuid(reader, "agent_session_id")
+        var rows = await connection.QueryAsync<DecisionListRow>(
+            new CommandDefinition(
+                sql,
+                parameters,
+                session.Transaction,
+                cancellationToken: ct
             ));
-        }
+
+        var items = rows.Select(row => new DecisionSummaryDto(
+            checked((int)row.Id),
+            row.Slug ?? Slug(checked((int)row.Id)),
+            row.ProjectSeq,
+            ParseStatus(row.Status),
+            row.Title,
+            row.ContextSummary,
+            row.SelectedOptionText,
+            ParseRisk(row.RiskLevel),
+            row.Confidence,
+            new DateTimeOffset(row.CreatedAt, TimeSpan.Zero),
+            row.AuthorId.HasValue
+                ? checked((int)row.AuthorId.Value)
+                : null,
+            row.CommittedAt.HasValue
+                ? new DateTimeOffset(row.CommittedAt.Value, TimeSpan.Zero)
+                : null,
+            row.ProjectId.HasValue
+                ? checked((int)row.ProjectId.Value)
+                : null,
+            row.ProjectName,
+            NormalizeTopic(row.Topic),
+            TopicLabel(NormalizeTopic(row.Topic)),
+            row.HasReviews,
+            row.CreatedByAgent,
+            row.AgentSessionId
+        )).ToList();
 
         var hasMore = items.Count > pageSize;
-        return new DecisionListResponse(
-            items.Take(pageSize).ToList(),
-            hasMore ? (pageToken + pageSize).ToString() : null
-        );
+        var page = items.Take(pageSize).ToList();
+        return new DecisionListResponse(page, hasMore
+            ? new DecisionListPosition(page[^1].CreatedAt, page[^1].Id).Encode() : null);
     }
+
+    private sealed record DecisionListRow(
+        long Id,
+        string? Slug,
+        int ProjectSeq,
+        string Status,
+        string? Title,
+        string? ContextSummary,
+        string? SelectedOptionText,
+        string? RiskLevel,
+        int? Confidence,
+        DateTime CreatedAt,
+        long? AuthorId,
+        DateTime? CommittedAt,
+        long? ProjectId,
+        string? ProjectName,
+        string? Topic,
+        bool CreatedByAgent,
+        Guid? AgentSessionId,
+        bool HasReviews
+    );
 
     public async Task<DecisionDetailDto?> GetAsync(string lookup, CancellationToken ct)
     {
@@ -283,19 +363,25 @@ public sealed class PostgresDecisionRepository(
             UPDATE decisions
             SET
                 updated_at = @now,
-                title = COALESCE(@title, title),
-                context_summary = COALESCE(@context_summary, context_summary),
-                reasoning = COALESCE(@reasoning, reasoning),
-                risk_level = COALESCE(@risk_level, risk_level),
-                confidence = COALESCE(@confidence, confidence),
+                title = CASE WHEN @has_title THEN @title ELSE title END,
+                context_summary = CASE WHEN @has_context_summary THEN @context_summary ELSE context_summary END,
+                reasoning = CASE WHEN @has_reasoning THEN @reasoning ELSE reasoning END,
+                risk_level = CASE WHEN @has_risk_level THEN @risk_level ELSE risk_level END,
+                confidence = CASE WHEN @has_confidence THEN @confidence ELSE confidence END,
                 topic = COALESCE(@topic, topic),
                 is_reference_case = COALESCE(@is_reference_case, is_reference_case),
-                planned_decision_date = COALESCE(@planned_decision_date, planned_decision_date),
+                planned_decision_date = CASE WHEN @has_planned_decision_date THEN @planned_decision_date ELSE planned_decision_date END,
                 last_edited_by_id = @actor_id
             WHERE id = @id
                 AND is_deleted = false
                 AND status IN ('PREDRAFT', 'DRAFT', 'AWAITING_APPROVAL')
             """;
+            command.Parameters.AddWithValue("has_title", request.HasTitle);
+            command.Parameters.AddWithValue("has_context_summary", request.HasContextSummary);
+            command.Parameters.AddWithValue("has_reasoning", request.HasReasoning);
+            command.Parameters.AddWithValue("has_risk_level", request.HasRiskLevel);
+            command.Parameters.AddWithValue("has_confidence", request.HasConfidenceScore);
+            command.Parameters.AddWithValue("has_planned_decision_date", request.HasPlannedDecisionDate);
             AddNullableText(command, "title", request.Title);
             AddNullableText(command, "context_summary", request.ContextSummary);
             AddNullableText(command, "reasoning", request.Reasoning);

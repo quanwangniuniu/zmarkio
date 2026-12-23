@@ -18,6 +18,7 @@ export interface DecisionDraftPayload {
   reasoning?: string | null;
   riskLevel?: string | null;
   confidenceScore?: number | null;
+  plannedDecisionDate?: string | null;
   options?: DecisionOptionDraft[];
   topic?: string | null;
   parentDecisionIds?: number[];

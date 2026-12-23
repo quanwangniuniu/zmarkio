@@ -36,6 +36,7 @@ export type VariationRow = {
   creativeId: bigint | null;
   projectId: bigint | null;
   slug: string;
+  baseCopy: Record<string, string> | null;
 };
 
 export type VariationInsert = {
@@ -53,6 +54,7 @@ export type VariationInsert = {
   creativeId: bigint | null;
   projectId: bigint | null;
   slug: string;
+  baseCopy?: Record<string, string> | null;
 };
 
 export const META_COLUMN_FIELDS = Prisma.sql`jsonb_build_object(
@@ -81,7 +83,8 @@ export const COLUMNS = Prisma.sql`
   created_by_id AS "createdById",
   creative_id AS "creativeId",
   project_id AS "projectId",
-  slug
+  slug,
+  base_copy AS "baseCopy"
 `;
 
 export function table(schema: string): Prisma.Sql {

@@ -20,6 +20,8 @@ import {
 import { TEMP_MUTE_OPTIONS, formatMutedUntil, getTemporaryMuteUntil, isParticipantCurrentlyMuted } from '@/lib/chatMute';
 import toast from 'react-hot-toast';
 import type { MessagesNavView } from './NavRail';
+import type { ChatNavConfig } from '@/types/orgCustomization';
+import { messagesTabLabel, visibleMessagesTabs } from '@/lib/messages/messagesModuleConfig';
 import FilesSidebarView from './FilesSidebarView';
 import ActivitySidebarView from './ActivitySidebarView';
 import ProjectMembersSection from './ProjectMembersSection';
@@ -44,6 +46,7 @@ interface HomeSidebarProps {
   view: MessagesNavView;
   onChangeView: (view: MessagesNavView) => void;
   selectedProjectId: number | string | null;
+  navItems?: ChatNavConfig[];
   chats: Chat[];
   currentChatId: number | null;
   onSelectChat: (chatId: number) => void;
@@ -525,6 +528,7 @@ export default function HomeSidebar({
   view,
   onChangeView,
   selectedProjectId,
+  navItems,
   chats,
   currentChatId,
   onSelectChat,
@@ -1136,6 +1140,11 @@ export default function HomeSidebar({
     { id: 'files', label: 'Files', icon: <FolderOpen className="w-3.5 h-3.5" />, testid: 'messages-nav-files' },
   ];
 
+  const visibleTabItems = visibleMessagesTabs(navItems).flatMap((id) => {
+    const tab = tabItems.find((item) => item.id === id);
+    return tab ? [tab] : [];
+  });
+
   return (
     <div
       className="h-full w-full flex flex-col bg-white"
@@ -1146,7 +1155,7 @@ export default function HomeSidebar({
         className="flex items-stretch border-b border-gray-200 px-1"
         data-testid="messages-nav-rail"
       >
-        {tabItems.map((tab) => {
+        {visibleTabItems.map((tab) => {
           const isActive = view === tab.id;
           return (
             <button
@@ -1163,7 +1172,7 @@ export default function HomeSidebar({
               data-testid={tab.testid}
             >
               {tab.icon}
-              {tab.label}
+              {messagesTabLabel(navItems, tab.id)}
             </button>
           );
         })}

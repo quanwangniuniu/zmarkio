@@ -17,10 +17,12 @@ function parseBaseCopy(raw: unknown, fields: PlatformSpec['fields']): Record<str
 export const customMode: SourceModeHandler = {
   mode: 'custom',
   async resolve(ctx: GenerateContext, body: Record<string, unknown>): Promise<SourceModeResult> {
+    const baseCopy = parseBaseCopy(body.base_copy, ctx.spec.fields);
     return {
-      userPrompt: buildUserPrompt(parseBaseCopy(body.base_copy, ctx.spec.fields), ctx.instruction, ctx.spec),
+      userPrompt: buildUserPrompt(baseCopy, ctx.instruction, ctx.spec),
       creativeId: null,
       sourceRef: '',
+      baseCopy,
     };
   },
 };

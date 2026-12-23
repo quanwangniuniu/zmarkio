@@ -893,6 +893,18 @@ export default function SpreadsheetsV2DetailPage() {
           allOps,
           false
         );
+        setSheets((prev) => prev.map((sheet) => {
+          if (sheet.id !== activeSheetId || !sheet.pivot_config) return sheet;
+          return {
+            ...sheet,
+            pivot_config: {
+              ...sheet.pivot_config,
+              rows_config: newConfig.rows,
+              columns_config: newConfig.columns,
+              values_config: newConfig.values,
+            },
+          };
+        }));
         setPivotDimensionsBySheet((prev) => ({
           ...prev,
           [activeSheetId]: { rowCount: pivotResult.rowCount, colCount: pivotResult.colCount },
@@ -1083,6 +1095,7 @@ export default function SpreadsheetsV2DetailPage() {
                       loading={loading || !activeSheet}
                       spreadsheetName={spreadsheet?.name ?? undefined}
                       sheetName={activeSheet?.name}
+                      pivotConfig={activeSheet?.kind === 'pivot' ? activeSheet.pivot_config : null}
                       frozenRowCount={activeSheet?.frozen_row_count ?? 0}
                       onSelectionChange={onSelectionChange}
                       collabClientId={collabClientId}

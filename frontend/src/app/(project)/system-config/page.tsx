@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarDays, CheckSquare, GitBranch, Headset, LayoutList, ListFilter, Megaphone, PanelLeft, type LucideIcon } from 'lucide-react';
+import { CalendarDays, CheckSquare, GitBranch, Headset, LayoutList, ListFilter, Megaphone, MessageSquare, PanelLeft, Users, type LucideIcon } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useDispatch, useSelector } from 'react-redux';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
@@ -20,13 +20,7 @@ import type { AppDispatch, RootState } from '@/store';
 import { loadSystemConfig, saveSystemConfig, selectSystemConfig, selectSystemConfigSaving } from '@/store/modules/orgCustomization';
 import { getTaskTypeDefinition } from '@/lib/tasks/taskTypes';
 import { getDefaultFieldOptions } from '@/lib/tasks/typeFieldSchemas';
-import type {
-  OptionConfig,
-  RecurrenceFrequencyConfig,
-  SystemConfig,
-  TaskConfig,
-  TaskFieldOptionConfig,
-} from '@/types/orgCustomization';
+import type { MeetingStatusConfig, MeetingTypeConfig, MessagesConfig, OptionConfig, RecurrenceFrequencyConfig, SystemConfig, TaskConfig, TaskFieldOptionConfig } from '@/types/orgCustomization';
 
 const headerCell = 'px-4 py-2 text-left text-xs font-medium uppercase text-gray-500 dark:text-gray-400';
 const bodyCell = 'px-4 py-2 text-sm text-gray-900 dark:text-gray-100';
@@ -36,8 +30,9 @@ const bodyClass = 'divide-y divide-gray-200 dark:divide-gray-700';
 const sectionTitle = 'text-lg font-semibold text-gray-900 dark:text-gray-100';
 
 type ConfigListKey = 'task_types' | 'task_statuses' | 'task_priorities';
+type MessagesConfigListKey = 'nav_items' | 'search_filters' | 'panels';
 
-type ModuleKey = 'csm' | 'decisions' | 'campaigns' | 'navigation' | 'tasks';
+type ModuleKey = 'csm' | 'decisions' | 'campaigns' | 'navigation' | 'tasks' | 'meetings';
 
 const MODULE_SECTIONS: Record<ModuleKey, { title: string; fields: Record<string, string> }> = {
   csm: { title: 'CSM', fields: { ticket_priority: 'Ticket Priorities' } },
@@ -70,20 +65,70 @@ const MODULE_SECTIONS: Record<ModuleKey, { title: string; fields: Record<string,
     title: 'Tasks Page',
     fields: { tab: 'Tabs', filter: 'Filters', filter_status: 'Status Filter' },
   },
+  meetings: {
+    title: 'Meetings Page',
+    fields: { filter: 'Advanced Filters', panel: 'Detail Panels', section: 'Detail Sections' },
+  },
 };
 
 const MODULE_KEYS = Object.keys(MODULE_SECTIONS) as ModuleKey[];
 
-type ConfigPage = 'task' | 'calendar' | ModuleKey;
+const MESSAGES_FIELDS: Record<string, string> = {
+  nav_rail: 'Navigation Tabs',
+  filter: 'Search Filters',
+  panel: 'Chat Panels',
+  section: 'Project Selection',
+};
+
+const MESSAGES_FIELD_LISTS: Record<string, MessagesConfigListKey> = {
+  nav_rail: 'nav_items',
+  filter: 'search_filters',
+  panel: 'panels',
+  section: 'panels',
+};
+
+const messagesOptionRows = (config: MessagesConfig): OptionConfig[] => [
+  ...config.nav_items.map((item) => ({
+    ...item,
+    field: 'nav_rail',
+    value: item.key,
+    color: null,
+    is_default: false,
+    editable: ['enabled', 'label', 'order'],
+  })),
+  ...config.search_filters.map((item) => ({
+    ...item,
+    field: 'filter',
+    value: item.key,
+    color: null,
+    is_default: false,
+    editable: ['enabled', 'label', 'order'],
+  })),
+  ...config.panels.map((item) => ({
+    ...item,
+    field: item.key === 'project_selector' ? 'section' : 'panel',
+    value: item.key,
+    label: null,
+    color: null,
+    order: 0,
+    is_default: false,
+    editable: ['enabled'],
+  })),
+];
+
+type ConfigPage = 'task' | 'calendar' | 'meeting' | 'messages' | ModuleKey;
 
 const PAGE_ICONS: Record<ConfigPage, LucideIcon> = {
   task: CheckSquare,
   calendar: CalendarDays,
+  meeting: Users,
   csm: Headset,
   decisions: GitBranch,
   campaigns: Megaphone,
   navigation: PanelLeft,
   tasks: ListFilter,
+  meetings: ListFilter,
+  messages: MessageSquare,
 };
 
 const CONFIG_PAGES: { key: ConfigPage; title: string; icon: LucideIcon; items: { id: string; title: string }[] }[] = [
@@ -104,12 +149,30 @@ const CONFIG_PAGES: { key: ConfigPage; title: string; icon: LucideIcon; items: {
     icon: PAGE_ICONS.calendar,
     items: [{ id: 'calendar-repeat-frequencies', title: 'Repeat Frequencies' }],
   },
+  {
+    key: 'meeting',
+    title: 'Meetings',
+    icon: PAGE_ICONS.meeting,
+    items: [
+      { id: 'meeting-types', title: 'Meeting Types' },
+      { id: 'meeting-statuses', title: 'Meeting Statuses' },
+    ],
+  },
   ...MODULE_KEYS.map((module) => ({
     key: module,
     title: MODULE_SECTIONS[module].title,
     icon: PAGE_ICONS[module],
     items: Object.entries(MODULE_SECTIONS[module].fields).map(([field, title]) => ({ id: `${module}-${field}`, title })),
   })),
+  {
+    key: 'messages',
+    title: 'Messages Page',
+    icon: PAGE_ICONS.messages,
+    items: Object.entries(MESSAGES_FIELDS).map(([field, title]) => ({
+      id: `messages-${field}`,
+      title,
+    })),
+  },
 ];
 
 interface OptionRow extends TaskFieldOptionConfig {
@@ -181,7 +244,7 @@ function OrderInput({ value, onChange }: { value: number; onChange: (value: numb
 }
 
 function OptionConfigTables({ module, options, fieldTitles, onChange }: {
-  module: ModuleKey;
+  module: ModuleKey | 'messages';
   options: OptionConfig[];
   fieldTitles: Record<string, string>;
   onChange: (target: OptionConfig, patch: Partial<OptionConfig>) => void;
@@ -254,10 +317,13 @@ export default function SystemConfigPage() {
   const activeProject = useProjectStore((state) => state.activeProject);
   const projectId = activeProject?.id;
   const [config, setConfig] = useState<TaskConfig | null>(null);
+  const [messagesConfig, setMessagesConfig] = useState<MessagesConfig | null>(null);
   const [optionRows, setOptionRows] = useState<OptionRow[]>([]);
   const [optionType, setOptionType] = useState('');
+  const [moduleOptions, setModuleOptions] = useState<Record<ModuleKey, OptionConfig[]>>({ csm: [], decisions: [], campaigns: [], navigation: [], tasks: [], meetings: [] });
   const [frequencies, setFrequencies] = useState<RecurrenceFrequencyConfig[]>([]);
-  const [moduleOptions, setModuleOptions] = useState<Record<ModuleKey, OptionConfig[]>>({ csm: [], decisions: [], campaigns: [], navigation: [], tasks: [] });
+  const [meetingTypes, setMeetingTypeRows] = useState<MeetingTypeConfig[]>([]);
+  const [meetingStatuses, setMeetingStatusRows] = useState<MeetingStatusConfig[]>([]);
   const [activePage, setActivePage] = useState<ConfigPage | 'all'>('all');
   const [scrollTarget, setScrollTarget] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState('task-types');
@@ -294,14 +360,16 @@ export default function SystemConfigPage() {
 
   const loadConfig = (next: SystemConfig) => {
     setConfig({ ...next.task, can_edit: next.can_edit });
+    setMessagesConfig({ ...next.messages, can_edit: next.can_edit });
     setOptionRows(buildOptionRows(next.task.task_field_options));
-    // A config cached before this section existed has no `calendar` yet; it fills in on the next load.
-    setFrequencies(next.calendar?.recurrence_frequencies ?? []);
-    setModuleOptions({ csm: next.csm.options, decisions: next.decisions.options, campaigns: next.campaigns.options, navigation: next.navigation.options, tasks: next.tasks.options });
+    setFrequencies(next.calendar.recurrence_frequencies);
+    setMeetingTypeRows(next.meeting.meeting_types);
+    setMeetingStatusRows(next.meeting.meeting_statuses);
+    setModuleOptions({ csm: next.csm.options, decisions: next.decisions.options, campaigns: next.campaigns.options, navigation: next.navigation.options, tasks: next.tasks.options, meetings: next.meetings.options });
   };
 
   const dispatch = useDispatch<AppDispatch>();
-  const systemConfig = useSelector((state: RootState) => selectSystemConfig(state, projectId));
+  const systemConfig = useSelector((state: RootState) => (projectId ? selectSystemConfig(state, projectId) : undefined));
   const saving = useSelector(selectSystemConfigSaving);
 
   useEffect(() => {
@@ -313,7 +381,10 @@ export default function SystemConfigPage() {
 
   useEffect(() => {
     if (systemConfig) loadConfig(systemConfig);
-    else setConfig(null);
+    else {
+      setConfig(null);
+      setMessagesConfig(null);
+    }
   }, [systemConfig]);
 
   const optionTypes = useMemo(
@@ -335,8 +406,13 @@ export default function SystemConfigPage() {
       [list]: (prev[list] as { key: string }[]).map((item) => (item.key === key ? { ...item, ...patch } : item)),
     });
 
-  const updateFrequency = (key: string, patch: Partial<RecurrenceFrequencyConfig>) =>
-    setFrequencies((prev) => prev.map((item) => (item.key === key ? { ...item, ...patch } : item)));
+  const updateMessagesItem = (list: MessagesConfigListKey, key: string, patch: Record<string, unknown>) =>
+    setMessagesConfig((prev) => prev && {
+      ...prev,
+      [list]: (prev[list] as { key: string }[]).map(
+        (item) => (item.key === key ? { ...item, ...patch } : item),
+      ),
+    });
 
   const updateOption = (target: OptionRow, patch: Partial<OptionRow>) =>
     setOptionRows((prev) => prev.map((row) => (row === target ? { ...row, ...patch } : row)));
@@ -347,11 +423,27 @@ export default function SystemConfigPage() {
       [module]: prev[module].map((row) => (row === target ? { ...row, ...patch } : row)),
     }));
 
+  const updateFrequency = (key: string, patch: Partial<RecurrenceFrequencyConfig>) =>
+    setFrequencies((prev) => prev.map((item) => (item.key === key ? { ...item, ...patch } : item)));
+
+  const updateMeetingType = (key: string, patch: Partial<MeetingTypeConfig>) =>
+    setMeetingTypeRows((prev) => prev.map((item) => (item.key === key ? { ...item, ...patch } : item)));
+  const updateMeetingStatus = (key: string, label: string | null) =>
+    setMeetingStatusRows((prev) => prev.map((item) => (item.key === key ? { ...item, label } : item)));
+
   const handleSave = async () => {
-    if (!config || !projectId) return;
+    if (!config || !messagesConfig || !projectId) return;
     const invalid = findInvalidOption(MODULE_KEYS.flatMap((module) => moduleOptions[module]));
     if (invalid) {
       toast.error(invalid);
+      return;
+    }
+    const longMessagesLabel = [...messagesConfig.nav_items, ...messagesConfig.search_filters].find((row) => (row.label ?? '').length > 100);
+
+    if (longMessagesLabel) {
+      toast.error(
+        `${longMessagesLabel.default_label} label must be 100 characters or fewer.`
+      );
       return;
     }
     try {
@@ -365,11 +457,18 @@ export default function SystemConfigPage() {
             task_field_options: optionRowsToSave(optionRows),
           },
           calendar: { recurrence_frequencies: frequencies },
+          meeting: { meeting_types: meetingTypes, meeting_statuses: meetingStatuses },
           csm: { options: moduleOptions.csm },
           decisions: { options: moduleOptions.decisions },
           campaigns: { options: moduleOptions.campaigns },
           navigation: { options: moduleOptions.navigation },
           tasks: { options: moduleOptions.tasks },
+          meetings: { options: moduleOptions.meetings },
+          messages: {
+            nav_items: messagesConfig.nav_items,
+            search_filters: messagesConfig.search_filters,
+            panels: messagesConfig.panels,
+          },
         },
       })).unwrap();
       storeTaskConfig(projectId, { ...saved.task, can_edit: saved.can_edit });
@@ -707,6 +806,74 @@ export default function SystemConfigPage() {
               </section>
               )}
 
+              {(activePage === 'all' || activePage === 'meeting') && (
+              <section className="space-y-3">
+                <h2 className={sectionTitle}>Meetings</h2>
+                <div id="meeting-types" className="scroll-mt-32 space-y-1">
+                  <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">Meeting Types</h3>
+                  <table className={tableClass}>
+                    <thead>
+                      <tr>
+                        <th className={headerCell}>Enabled</th>
+                        <th className={headerCell}>Type</th>
+                        <th className={headerCell}>Label</th>
+                        <th className={headerCell}>Order</th>
+                      </tr>
+                    </thead>
+                    <tbody className={bodyClass}>
+                      {meetingTypes.map((item) => (
+                        <tr key={item.key}>
+                          <td className={bodyCell}>
+                            <Checkbox
+                              checked={item.enabled}
+                              onCheckedChange={(checked) => updateMeetingType(item.key, { enabled: checked === true })}
+                              aria-label={`Enable ${item.default_label}`}
+                            />
+                          </td>
+                          <td className={bodyCell}>{item.default_label}</td>
+                          <td className={bodyCell}>
+                            <LabelInput
+                              value={item.label}
+                              placeholder={item.default_label}
+                              onChange={(label) => updateMeetingType(item.key, { label })}
+                            />
+                          </td>
+                          <td className={bodyCell}>
+                            <OrderInput value={item.order} onChange={(order) => updateMeetingType(item.key, { order })} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div id="meeting-statuses" className="scroll-mt-32 space-y-1">
+                  <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">Meeting Statuses</h3>
+                  <table className={tableClass}>
+                    <thead>
+                      <tr>
+                        <th className={headerCell}>Status</th>
+                        <th className={headerCell}>Label</th>
+                      </tr>
+                    </thead>
+                    <tbody className={bodyClass}>
+                      {meetingStatuses.map((item) => (
+                        <tr key={item.key}>
+                          <td className={bodyCell}>{item.default_label}</td>
+                          <td className={bodyCell}>
+                            <LabelInput
+                              value={item.label}
+                              placeholder={item.default_label}
+                              onChange={(label) => updateMeetingStatus(item.key, label)}
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+              )}
+
               {MODULE_KEYS.filter((module) => activePage === 'all' || module === activePage).map((module) => (
                 <section key={module} className="space-y-3">
                   <h2 className={sectionTitle}>{MODULE_SECTIONS[module].title}</h2>
@@ -718,6 +885,25 @@ export default function SystemConfigPage() {
                   />
                 </section>
               ))}
+
+              {messagesConfig && (activePage === 'all' || activePage === 'messages') && (
+                <section className="space-y-3">
+                  <h2 className={sectionTitle}>Messages Page</h2>
+                  <OptionConfigTables
+                    module="messages"
+                    options={messagesOptionRows(messagesConfig)}
+                    fieldTitles={MESSAGES_FIELDS}
+                    onChange={(target, patch) =>
+                      updateMessagesItem(
+                        MESSAGES_FIELD_LISTS[target.field],
+                        target.value,
+                        patch,
+                      )
+                    }
+                  />
+                </section>
+              )}
+
               </div>
             </div>
           )}

@@ -177,6 +177,141 @@ describe('SpreadsheetGrid resizing', () => {
   });
 });
 
+describe('SpreadsheetGrid pivot headers', () => {
+  const campaign = 'Enterprise Customer Acquisition Campaign Australia';
+  const metric = 'Net Revenue Attributed To Returning Customers';
+  const averageHeader = `AVG(${metric})`;
+  const config = {
+    rows_config: ['Region'], columns_config: ['Campaign'], values_config: [{ field: metric, aggregation: 'AVG' }],
+  };
+  const canvasDescriptor = Object.getOwnPropertyDescriptor(window, 'CanvasRenderingContext2D');
+
+  function loadPivot(group: string, metricHeader = averageHeader) {
+    const cells = [
+      { row_position: 0, column_position: 0, raw_input: 'Region' },
+      { row_position: 0, column_position: 1, raw_input: group },
+      { row_position: 1, column_position: 1, raw_input: metricHeader },
+      { row_position: 2, column_position: 0, raw_input: 'East' },
+      { row_position: 2, column_position: 1, raw_input: '125' },
+    ];
+    readCellRangeMock.mockResolvedValue({ cells, sheet_row_count: 3, sheet_column_count: 2 });
+  }
+
+  beforeEach(() => {
+    loadPivot(campaign);
+    Object.defineProperty(window, 'CanvasRenderingContext2D', { configurable: true, value: jest.fn() });
+    jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      measureText: (text: string) => ({ width: text.length * 8 }),
+    } as CanvasRenderingContext2D);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    if (canvasDescriptor) Object.defineProperty(window, 'CanvasRenderingContext2D', canvasDescriptor);
+    else Reflect.deleteProperty(window, 'CanvasRenderingContext2D');
+    readCellRangeMock.mockResolvedValue({ cells: [] });
+  });
+
+  it('applies wrapping to frozen and scrolling header content and keeps manual sizes on refresh', async () => {
+    const ref = React.createRef<SpreadsheetGridHandle>();
+    render(<SpreadsheetGrid ref={ref} spreadsheetId={1} sheetId={2521} pivotConfig={config} frozenRowCount={1} />);
+    const frozen = await screen.findByText(campaign);
+    const scrolling = screen.getByText(averageHeader);
+    expect(frozen.closest('td')).toHaveStyle({ position: 'sticky' });
+    for (const header of [frozen, scrolling]) {
+      expect(getComputedStyle(header).whiteSpace).toBe('normal');
+      expect(header).toHaveStyle({ overflowWrap: 'anywhere' });
+    }
+    expect(screen.getByText('East')).toHaveStyle({ whiteSpace: 'nowrap' });
+
+    const col = screen.getByTestId('col-width-1');
+    const row = screen.getByTestId('row-header-0');
+    const width = parseFloat(col.style.width) + 25;
+    const height = parseFloat(row.style.height) + 12;
+    function drag(handle: HTMLElement, end: { clientX?: number; clientY?: number }) {
+      handle.setPointerCapture = jest.fn();
+      handle.releasePointerCapture = jest.fn();
+      act(() => {
+        dispatchPointerEvent(handle, 'pointerdown');
+        dispatchPointerEvent(handle, 'pointermove', end);
+        dispatchPointerEvent(handle, 'pointerup', end);
+      });
+    }
+    drag(screen.getByTestId('col-resize-handle-1'), { clientX: 25 });
+    drag(screen.getByTestId('row-resize-handle-0'), { clientY: 12 });
+    const updated = campaign + ' Quarterly Results';
+    loadPivot(updated);
+    act(() => ref.current?.refresh());
+    expect(await screen.findByText(updated)).toBeInTheDocument();
+    expect(col).toHaveStyle({ width: `${width}px` });
+    expect(row).toHaveStyle({ height: `${height}px` });
+  });
+
+  it('recognizes a saved SUM header when aggregation was omitted', async () => {
+    const sumHeader = `SUM(${metric})`;
+    const savedConfig = { ...config, values_config: [{ field: metric }] };
+    loadPivot(campaign, sumHeader);
+    render(<SpreadsheetGrid spreadsheetId={1} sheetId={2524} pivotConfig={savedConfig} />);
+    expect(await screen.findByText(sumHeader)).toHaveStyle({ whiteSpace: 'normal' });
+  });
+
+  it('reloads distinct header tiles on a distant viewport refresh and keeps both frozen levels wrapped', async () => {
+    // The first row label, first aggregate, and distant group occupy three different column tiles.
+    const rows = Array.from({ length: 21 }, (_, i) => `Dimension ${i}`);
+    const values = [metric, ...Array.from({ length: 28 }, (_, i) => `Q${i + 1}`)];
+    let distantGroup = campaign;
+    readCellRangeMock.mockImplementation(async (_book, _sheet, r0, r1, c0, c1) => {
+      const cells = [];
+      for (let col = c0; col <= Math.min(c1, 50); col++) {
+        const label = rows[col] ?? (col === 21 ? 'Local' : col === 50 ? distantGroup : '');
+        if (r0 === 0 && label) cells.push({ row_position: 0, column_position: col, raw_input: label });
+        if (r0 <= 1 && r1 >= 1 && col >= rows.length) {
+          const field = values[(col - rows.length) % values.length];
+          cells.push({ row_position: 1, column_position: col, raw_input: `SUM(${field})` });
+        }
+      }
+      return { cells, sheet_row_count: 1000, sheet_column_count: 80 };
+    });
+    const ref = React.createRef<SpreadsheetGridHandle>();
+    const { container } = render(
+      <SpreadsheetGrid ref={ref} spreadsheetId={1} sheetId={2523}
+        frozenRowCount={2} pivotConfig={{
+          ...config, rows_config: rows, values_config: values.map(field => ({ field, aggregation: 'SUM' })),
+        }} />
+    );
+    const grid = screen.getByTestId('spreadsheet-grid');
+    Object.defineProperties(grid, { clientWidth: { value: 360 }, clientHeight: { value: 240 } });
+    await screen.findByText(rows[0]);
+    grid.scrollLeft = 50 * 120;
+    grid.scrollTop = 100 * 24;
+    fireEvent.scroll(grid);
+    await screen.findByText(distantGroup);
+
+    readCellRangeMock.mockClear();
+    distantGroup += ' Updated';
+    act(() => ref.current?.refresh());
+    expect(await screen.findByText(distantGroup)).toHaveStyle({ whiteSpace: 'normal' });
+    const metricCell = container.querySelector('td[data-row="1"][data-col="50"]')!;
+    expect(metricCell).toHaveTextContent(`SUM(${metric})`);
+    expect(metricCell.firstElementChild).toHaveStyle({ whiteSpace: 'normal' });
+    const headerTiles = readCellRangeMock.mock.calls.filter(call => call[2] === 0).map(call => call[4]);
+    expect(headerTiles).toEqual(expect.arrayContaining([0, 20, 40]));
+    expect(new Set(headerTiles).size).toBe(headerTiles.length);
+    expect(grid.scrollLeft).toBe(50 * 120);
+    expect(grid.scrollTop).toBe(100 * 24);
+  });
+
+  it.each(['ordinary sheet', 'unavailable canvas'])('keeps the default layout for %s', async (scenario) => {
+    if (scenario === 'unavailable canvas') {
+      jest.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(null);
+    }
+    render(<SpreadsheetGrid spreadsheetId={1} sheetId={2522} pivotConfig={scenario === 'ordinary sheet' ? null : config} />);
+    expect(await screen.findByText(campaign)).toHaveStyle({ whiteSpace: 'nowrap' });
+    expect(screen.getByTestId('col-width-1')).toHaveStyle({ width: '120px' });
+    expect(screen.getByTestId('row-header-0')).toHaveStyle({ height: '24px' });
+  });
+});
+
 describe('SpreadsheetGrid numeric display', () => {
   beforeEach(() => {
     jest.useFakeTimers();

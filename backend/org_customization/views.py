@@ -10,8 +10,8 @@ from core.models import Project, ProjectMember
 from core.permissions import is_project_owner
 from core.slug_mixins import resolve_project_pk
 
-from .serializers import SystemConfigSerializer, TaskConfigSerializer
-from .services import config_changes, get_system_config, save_system_config, save_task_config
+from .serializers import MeetingConfigSerializer, SystemConfigSerializer, TaskConfigSerializer
+from .services import config_changes, get_system_config, save_meeting_config, save_system_config, save_task_config
 
 
 def can_edit_project_config(user, project):
@@ -73,6 +73,16 @@ class TaskConfigView(ProjectConfigView):
 
     def save_config(self, project, data):
         save_task_config(project, data)
+
+
+class MeetingConfigView(ProjectConfigView):
+    serializer_class = MeetingConfigSerializer
+
+    def get_config(self, project, cached=True):
+        return get_system_config(project, cached)['meeting']
+
+    def save_config(self, project, data):
+        save_meeting_config(project, data)
 
 
 class OptionConfigView(ProjectConfigView):

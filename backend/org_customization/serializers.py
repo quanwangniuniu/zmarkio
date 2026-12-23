@@ -1,9 +1,10 @@
 from rest_framework import serializers
 
 from calendars.models import RecurrenceRule
+from meetings.models import Meeting, MeetingTypeDefinition
 from task.models import Task
 
-from .services import MODULE_OPTION_FIELDS, STATUS_CATEGORIES, clean_options
+from .services import MESSAGES_SURFACES, MODULE_OPTION_FIELDS, STATUS_CATEGORIES, clean_options
 
 TASK_TYPE_CHOICES = Task._meta.get_field('type').choices
 
@@ -57,6 +58,45 @@ class TaskConfigSerializer(serializers.Serializer):
     task_priorities = TaskPriorityConfigItemSerializer(many=True, required=False)
     task_field_options = TaskFieldOptionConfigItemSerializer(many=True, required=False)
 
+class ChatNavConfigItemSerializer(serializers.Serializer):
+    key = serializers.ChoiceField(choices=MESSAGES_SURFACES['nav_rail'])
+    label = label_field()
+    enabled = serializers.BooleanField(required=False, default=True)
+    order = order_field()
+
+class ChatSearchFilterConfigItemSerializer(serializers.Serializer):
+    key = serializers.ChoiceField(choices=MESSAGES_SURFACES['filter'])
+    label = label_field()
+    enabled = serializers.BooleanField(required=False, default=True)
+    order = order_field()
+
+class ChatPanelConfigItemSerializer(serializers.Serializer):
+    key = serializers.ChoiceField(
+        choices=MESSAGES_SURFACES['panel'] + MESSAGES_SURFACES['section']
+    )
+    enabled = serializers.BooleanField(required=False, default=True)
+
+class MessagesConfigSerializer(serializers.Serializer):
+    nav_items = ChatNavConfigItemSerializer(many=True, required=False)
+    search_filters = ChatSearchFilterConfigItemSerializer(many=True, required=False)
+    panels = ChatPanelConfigItemSerializer(many=True, required=False)
+
+class MeetingTypeConfigItemSerializer(serializers.Serializer):
+    key = serializers.ChoiceField(choices=MeetingTypeDefinition.SYSTEM_TYPES)
+    label = label_field()
+    enabled = serializers.BooleanField(default=True)
+    order = order_field()
+
+
+class MeetingStatusConfigItemSerializer(serializers.Serializer):
+    key = serializers.ChoiceField(choices=Meeting.STATUS_CHOICES)
+    label = label_field()
+
+
+class MeetingConfigSerializer(serializers.Serializer):
+    meeting_types = MeetingTypeConfigItemSerializer(many=True, required=False)
+    meeting_statuses = MeetingStatusConfigItemSerializer(many=True, required=False)
+
 
 class RecurrenceFrequencyConfigItemSerializer(serializers.Serializer):
     key = serializers.ChoiceField(choices=RecurrenceRule.FREQUENCY_CHOICES)
@@ -85,6 +125,8 @@ class OptionConfigSerializer(serializers.Serializer):
 class SystemConfigSerializer(serializers.Serializer):
     task = TaskConfigSerializer(required=False)
     calendar = CalendarConfigSerializer(required=False)
+    meeting = MeetingConfigSerializer(required=False)
+    messages = MessagesConfigSerializer(required=False)
 
     def get_fields(self):
         fields = super().get_fields()

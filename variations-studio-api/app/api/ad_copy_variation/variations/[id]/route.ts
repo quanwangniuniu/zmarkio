@@ -1,16 +1,9 @@
 import { NextResponse } from 'next/server';
 
-import { isAuthFailure } from '@/lib/auth';
 import { readJsonBody, responseFromUnknown } from '@/lib/bulk';
-import { isActiveProjectMember } from '@/lib/projects';
-import { requireStudioContext } from '@/lib/tenant';
 import { readDraftFields } from '@/lib/variationCopy';
-import {
-  deleteVariationById,
-  updateVariationFields,
-  type VariationRow,
-} from '@/lib/variationStore';
-import { findVariationBySlug, serializeVariation } from '@/lib/variations';
+import { deleteVariationById, updateVariationFields } from '@/lib/variationStore';
+import { loadOwnedVariation, serializeVariation } from '@/lib/variations';
 import { getPlatformSpec, listPlatformIds, type PlatformSpec } from '@/src/platforms';
 import { applyCtaPolicy } from '@/src/platforms/cta';
 import { formatCopyViolation, validateCopy } from '@/src/platforms/validateCopy';
@@ -21,50 +14,6 @@ const WRITABLE_STATUSES = new Set(['draft', 'reviewed']);
 
 // The path segment is a slug; the param stays named `id` to keep the Django URL.
 type RouteContext = { params: { id: string } };
-
-type LoadedVariation =
-  | { ok: false; response: NextResponse }
-  | { ok: true; schema: string; row: VariationRow };
-
-async function loadOwnedVariation(
-  request: Request,
-  idOrSlug: string
-): Promise<LoadedVariation> {
-  const auth = await requireStudioContext(request);
-  if (isAuthFailure(auth)) {
-    return {
-      ok: false,
-      response: NextResponse.json({ detail: auth.error }, { status: auth.status }),
-    };
-  }
-
-  const row = await findVariationBySlug(auth.schema, idOrSlug);
-  if (!row) {
-    return {
-      ok: false,
-      response: NextResponse.json({ detail: 'Not found.' }, { status: 404 }),
-    };
-  }
-
-  if (row.projectId) {
-    const allowed = await isActiveProjectMember(
-      auth.schema,
-      auth.userId,
-      row.projectId
-    );
-    if (!allowed) {
-      return {
-        ok: false,
-        response: NextResponse.json(
-          { error: 'You are not a member of this project.' },
-          { status: 403 }
-        ),
-      };
-    }
-  }
-
-  return { ok: true, schema: auth.schema, row };
-}
 
 export async function GET(request: Request, context: RouteContext) {
   const loaded = await loadOwnedVariation(request, context.params.id);

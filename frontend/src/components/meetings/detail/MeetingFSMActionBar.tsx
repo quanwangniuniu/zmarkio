@@ -7,10 +7,11 @@ import { MeetingsAPI } from '@/lib/api/meetingsApi';
 import type { MeetingStatus } from '@/types/meeting';
 
 interface Props {
-  projectId: number | string;
+  projectId: number;
   meetingId: number;
   currentStatus: MeetingStatus;
   availableTransitions: string[];
+  statusLabels: Record<string, string>;
   preCheck: (target: string) => string | null;
   onTransitioned: (nextStatus: MeetingStatus, nextAvailable: string[]) => void;
 }
@@ -47,6 +48,7 @@ export default function MeetingFSMActionBar({
   projectId,
   meetingId,
   availableTransitions,
+  statusLabels,
   preCheck,
   onTransitioned,
 }: Props) {
@@ -65,7 +67,7 @@ export default function MeetingFSMActionBar({
     setBusyTarget(target);
     try {
       const res = await MeetingsAPI.executeTransition(projectId, meetingId, target);
-      toast.success(`Meeting moved to ${res.status.replace('_', ' ')}`);
+      toast.success(`Meeting moved to ${statusLabels[res.status] ?? res.status.replace('_', ' ')}`);
       onTransitioned(res.status as MeetingStatus, res.available_transitions);
     } catch (e) {
       toast.error(normalizeErr(e));

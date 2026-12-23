@@ -109,6 +109,7 @@ export interface DecisionDraftResponse {
   contextSummary?: string | null;
   riskLevel?: DecisionRiskLevel | null;
   confidenceScore?: number | null;
+  plannedDecisionDate?: string | null;
   reasoning?: string | null;
   signals?: DecisionSignalDraft[];
   options?: DecisionOptionDraft[];

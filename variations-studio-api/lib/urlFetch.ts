@@ -3,10 +3,10 @@ import type { LookupFunction } from 'node:net';
 import * as http from 'node:http';
 import * as https from 'node:https';
 import { BlockList, isIP } from 'node:net';
-import { ApiError } from '@/lib/bulk';
+import { ApiError } from '@/src/platform/http';
 import { truncateRelevantTextByCharacters } from '@/lib/pageTextBudget';
 
-const DEFAULT_BASE = 'https://chrome.browserless.io';
+const HOSTED_BROWSERLESS_DOMAIN = 'browserless.io';
 const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_TEXT_CHARS = 20_000;
 const MAX_REDIRECTS = 5;
@@ -128,7 +128,7 @@ function assertSafeUrl(rawUrl: string): URL {
     .replace(/\.$/, '');
 
   if (!hostname) {
-    throw new BrowserlessError('URL host is not allowed');
+    throw new ApiError(400, 'URL host is not allowed');
   }
 
   if (
@@ -136,13 +136,13 @@ function assertSafeUrl(rawUrl: string): URL {
     blockedHostnameSuffixes.some((suffix) => hostname.endsWith(suffix)) ||
     !hostname.includes('.') && isIP(hostname) === 0
   ) {
-    throw new BrowserlessError('URL host is not allowed');
+    throw new ApiError(400, 'URL host is not allowed');
   }
 
   const family = isIP(hostname);
 
   if (family && isBlockedIp(hostname, family)) {
-    throw new BrowserlessError('URL host is not allowed');
+    throw new ApiError(400, 'URL host is not allowed');
   }
 
   return url;
@@ -155,7 +155,7 @@ async function resolvePublicAddresses(
 
   if (family) {
     if (isBlockedIp(hostname, family)) {
-      throw new BrowserlessError('URL host is not allowed');
+      throw new ApiError(400, 'URL host is not allowed');
     }
 
     return [{ address: hostname, family }];
@@ -172,16 +172,19 @@ async function resolvePublicAddresses(
     throw new BrowserlessError('Unable to resolve page hostname');
   }
 
-  if (
-    addresses.length === 0 ||
-    addresses.some(({ address, family: addressFamily }) =>
-      isBlockedIp(address, addressFamily)
-    )
-  ) {
-    throw new BrowserlessError('URL host resolves to a non-public address');
+  if (addresses.length === 0) {
+    throw new BrowserlessError('Unable to resolve page hostname');
+  }
+  if (addresses.some(({ address, family: addressFamily }) => isBlockedIp(address, addressFamily))) {
+    throw new ApiError(400, 'URL host resolves to a non-public address');
   }
 
   return addresses;
+}
+
+async function checkBrowserlessPageUrl(rawUrl: string): Promise<void> {
+  const url = assertSafeUrl(rawUrl);
+  await resolvePublicAddresses(url.hostname.replace(/^\[|\]$/g, ''));
 }
 
 function htmlToText(html: string): string {
@@ -328,6 +331,48 @@ async function fetchDirectly(pageUrl: string): Promise<string> {
   throw new BrowserlessError('Too many redirects');
 }
 
+function getBrowserlessEndpoint(): URL {
+  const base = process.env.BROWSERLESS_BASE?.trim();
+  if (!base) {
+    throw new BrowserlessError('BROWSERLESS_BASE is required when BROWSERLESS_API_KEY is set');
+  }
+
+  let endpoint: URL;
+  try {
+    endpoint = new URL('/content', base);
+  } catch {
+    throw new BrowserlessError('BROWSERLESS_BASE must be a valid HTTP or HTTPS URL');
+  }
+  if (endpoint.protocol !== 'http:' && endpoint.protocol !== 'https:') {
+    throw new BrowserlessError('BROWSERLESS_BASE must be a valid HTTP or HTTPS URL');
+  }
+  if (endpoint.username || endpoint.password) {
+    throw new BrowserlessError('BROWSERLESS_BASE must not contain credentials');
+  }
+
+  const hostname = endpoint.hostname.replace(/\.+$/, '');
+  if (hostname === HOSTED_BROWSERLESS_DOMAIN || hostname.endsWith(`.${HOSTED_BROWSERLESS_DOMAIN}`)) {
+    throw new BrowserlessError('BROWSERLESS_BASE must point to a self-hosted Browserless instance');
+  }
+  return endpoint;
+}
+
+async function checkBrowserlessResponse(headers: Headers): Promise<void> {
+  const finalUrl = headers.get('X-Response-URL');
+  const reportedIp = headers.get('X-Response-IP');
+  if (!finalUrl || !reportedIp) {
+    throw new BrowserlessError('Browserless did not report the final URL and IP address');
+  }
+
+  // Accept bracketed IPv6, and require a literal so this header never triggers DNS.
+  const ip = reportedIp.replace(/^\[(.*:.*)\]$/, '$1');
+  if (!isIP(ip)) {
+    throw new BrowserlessError('Browserless reported an invalid final IP address');
+  }
+  await resolvePublicAddresses(ip);
+  await checkBrowserlessPageUrl(finalUrl);
+}
+
 export async function fetchUrlText(pageUrl: string): Promise<string> {
   const apiKey = process.env.BROWSERLESS_API_KEY;
 
@@ -336,13 +381,17 @@ export async function fetchUrlText(pageUrl: string): Promise<string> {
     return fetchDirectly(pageUrl);
   }
 
-  const base = (process.env.BROWSERLESS_BASE || DEFAULT_BASE).replace(/\/$/, '');
-  const endpoint = new URL('/content', `${base}/`);
-  endpoint.searchParams.set('token', apiKey);
+  const endpoint = getBrowserlessEndpoint();
+  await checkBrowserlessPageUrl(pageUrl);
 
   const response = await fetch(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    // Keep the page URL on the configured service if its /content endpoint redirects.
+    redirect: 'manual',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
     body: JSON.stringify({
       url: pageUrl,
       gotoOptions: { waitUntil: 'networkidle2' },
@@ -357,5 +406,6 @@ export async function fetchUrlText(pageUrl: string): Promise<string> {
     );
   }
 
+  await checkBrowserlessResponse(response.headers);
   return htmlToText(await response.text());
 }

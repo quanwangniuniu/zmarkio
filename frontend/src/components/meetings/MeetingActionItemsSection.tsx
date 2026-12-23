@@ -18,7 +18,7 @@ import type { MeetingActionItem } from '@/types/meeting';
 const PRIORITIES = ['HIGHEST', 'LOWEST'] as const;
 
 export interface MeetingActionItemsSectionProps {
-  projectId: number | string;
+  projectId: number;
   meetingId: number | string;
   projectMembers: ProjectMemberData[];
   onChanged?: () => void;

@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Mvc;
 
 namespace DecisionService.Decisions;
 
@@ -107,6 +108,26 @@ public sealed record DecisionOptionDto(
     DateTimeOffset UpdatedAt
 );
 
+public sealed record DecisionListQuery(
+    DecisionStatus? Status = null,
+    int PageSize = 20,
+    string? PageToken = null,
+    string? Q = null,
+    string? Topic = null,
+    [FromQuery(Name = "risk_level")]
+    DecisionRiskLevel? RiskLevel = null,
+    [FromQuery(Name = "author_id")]
+    long? AuthorId = null,
+    [FromQuery(Name = "created_from")]
+    DateTimeOffset? CreatedFrom = null,
+    [FromQuery(Name = "created_to")]
+    DateTimeOffset? CreatedTo = null,
+    [FromQuery(Name = "committed_from")]
+    DateTimeOffset? CommittedFrom = null,
+    [FromQuery(Name = "committed_to")]
+    DateTimeOffset? CommittedTo = null
+);
+
 public sealed record DecisionListResponse(
     IReadOnlyList<DecisionSummaryDto> Items,
     string? NextPageToken
@@ -127,20 +148,134 @@ public sealed record CreateDecisionDraftRequest(
     [property: JsonPropertyName("origin_meeting_id")] int? OriginMeetingId = null
 );
 
-public sealed record UpdateDecisionDraftRequest(
-    string? Title,
-    string? ContextSummary,
-    DecisionRiskLevel? RiskLevel,
-    int? ConfidenceScore,
-    string? Reasoning,
-    string? Topic,
-    bool? IsReferenceCase,
-    DateTimeOffset? PlannedDecisionDate,
-    IReadOnlyList<DecisionSignalInput>? Signals,
-    IReadOnlyList<DecisionOptionInput>? Options,
-    IReadOnlyList<int>? ParentDecisionIds,
-    [property: JsonPropertyName("origin_meeting_id")] int? OriginMeetingId = null
-);
+public sealed record UpdateDecisionDraftRequest
+{
+    [JsonConstructor]
+    public UpdateDecisionDraftRequest() { }
+
+    // Preserve existing repository callers: null constructor arguments mean omitted.
+    // Use JSON or an object initializer to explicitly clear a field.
+    public UpdateDecisionDraftRequest(
+        string? Title,
+        string? ContextSummary,
+        DecisionRiskLevel? RiskLevel,
+        int? ConfidenceScore,
+        string? Reasoning,
+        string? Topic,
+        bool? IsReferenceCase,
+        DateTimeOffset? PlannedDecisionDate,
+        IReadOnlyList<DecisionSignalInput>? Signals,
+        IReadOnlyList<DecisionOptionInput>? Options,
+        IReadOnlyList<int>? ParentDecisionIds,
+        int? OriginMeetingId = null
+    )
+    {
+        if (Title is not null) this.Title = Title;
+        if (ContextSummary is not null) this.ContextSummary = ContextSummary;
+        if (RiskLevel is not null) this.RiskLevel = RiskLevel;
+        if (ConfidenceScore is not null) this.ConfidenceScore = ConfidenceScore;
+        if (Reasoning is not null) this.Reasoning = Reasoning;
+        if (PlannedDecisionDate is not null) this.PlannedDecisionDate = PlannedDecisionDate;
+        this.Topic = Topic;
+        this.IsReferenceCase = IsReferenceCase;
+        this.Signals = Signals;
+        this.Options = Options;
+        this.ParentDecisionIds = ParentDecisionIds;
+        this.OriginMeetingId = OriginMeetingId;
+    }
+
+    private string? title;
+    public string? Title
+    {
+        get => title;
+        init
+        {
+            title = value;
+            HasTitle = true;
+        }
+    }
+
+    [JsonIgnore]
+    public bool HasTitle { get; private set; }
+
+    private string? contextSummary;
+    public string? ContextSummary
+    {
+        get => contextSummary;
+        init
+        {
+            contextSummary = value;
+            HasContextSummary = true;
+        }
+    }
+
+    [JsonIgnore]
+    public bool HasContextSummary { get; private set; }
+
+    private DecisionRiskLevel? riskLevel;
+    public DecisionRiskLevel? RiskLevel
+    {
+        get => riskLevel;
+        init
+        {
+            riskLevel = value;
+            HasRiskLevel = true;
+        }
+    }
+
+    [JsonIgnore]
+    public bool HasRiskLevel { get; private set; }
+
+    private int? confidenceScore;
+    public int? ConfidenceScore
+    {
+        get => confidenceScore;
+        init
+        {
+            confidenceScore = value;
+            HasConfidenceScore = true;
+        }
+    }
+
+    [JsonIgnore]
+    public bool HasConfidenceScore { get; private set; }
+
+    private string? reasoning;
+    public string? Reasoning
+    {
+        get => reasoning;
+        init
+        {
+            reasoning = value;
+            HasReasoning = true;
+        }
+    }
+
+    [JsonIgnore]
+    public bool HasReasoning { get; private set; }
+
+    private DateTimeOffset? plannedDecisionDate;
+    public DateTimeOffset? PlannedDecisionDate
+    {
+        get => plannedDecisionDate;
+        init
+        {
+            plannedDecisionDate = value;
+            HasPlannedDecisionDate = true;
+        }
+    }
+
+    [JsonIgnore]
+    public bool HasPlannedDecisionDate { get; private set; }
+
+    public string? Topic { get; init; }
+    public bool? IsReferenceCase { get; init; }
+    public IReadOnlyList<DecisionSignalInput>? Signals { get; init; }
+    public IReadOnlyList<DecisionOptionInput>? Options { get; init; }
+    public IReadOnlyList<int>? ParentDecisionIds { get; init; }
+    [JsonPropertyName("origin_meeting_id")]
+    public int? OriginMeetingId { get; init; }
+}
 
 public sealed record DecisionSignalInput(
     string? Metric,

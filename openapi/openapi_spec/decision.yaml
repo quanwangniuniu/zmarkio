@@ -1600,6 +1600,10 @@ components:
         confidenceScore:
           $ref: '#/components/schemas/ConfidenceScore'
           nullable: true
+        plannedDecisionDate:
+          type: string
+          format: date-time
+          nullable: true
     CommitDecisionRequest:
       type: object
       properties:

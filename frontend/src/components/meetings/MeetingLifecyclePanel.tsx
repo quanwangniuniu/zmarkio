@@ -24,7 +24,7 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 interface MeetingLifecyclePanelProps {
-  projectId: number | string;
+  projectId: number;
   meetingId: number | string;
   /** Called after a successful transition so parent can refresh meeting data. */
   onStatusChanged?: (newStatus: string) => void;

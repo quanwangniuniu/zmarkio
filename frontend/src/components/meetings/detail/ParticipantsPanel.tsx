@@ -15,7 +15,7 @@ interface Member {
 }
 
 interface Props {
-  projectId: number | string;
+  projectId: number;
   meetingId: number;
   participants: ParticipantLink[];
   members: Member[];

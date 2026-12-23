@@ -1,6 +1,10 @@
+import { NextResponse } from 'next/server';
+
+import { isAuthFailure } from '@/lib/auth';
+import { isActiveProjectMember, toJsonSafe } from '@/lib/projects';
+import { requireStudioContext } from '@/lib/tenant';
 import type { VariationRow } from '@/lib/variationStore';
 import { findVariationBySlug as findBySlug } from '@/lib/variationStore';
-import { toJsonSafe } from '@/lib/projects';
 
 export function serializeVariation(row: VariationRow) {
   return {
@@ -35,4 +39,54 @@ export function serializeVariation(row: VariationRow) {
  */
 export async function findVariationBySlug(schema: string, slug: string) {
   return findBySlug(schema, slug);
+}
+
+export type LoadedVariation =
+  | { ok: false; response: NextResponse }
+  | { ok: true; schema: string; organizationId: bigint; userId: number; row: VariationRow };
+
+export async function loadOwnedVariation(
+  request: Request,
+  idOrSlug: string
+): Promise<LoadedVariation> {
+  const auth = await requireStudioContext(request);
+  if (isAuthFailure(auth)) {
+    return {
+      ok: false,
+      response: NextResponse.json({ detail: auth.error }, { status: auth.status }),
+    };
+  }
+
+  const row = await findVariationBySlug(auth.schema, idOrSlug);
+  if (!row) {
+    return {
+      ok: false,
+      response: NextResponse.json({ detail: 'Not found.' }, { status: 404 }),
+    };
+  }
+
+  if (row.projectId) {
+    const allowed = await isActiveProjectMember(
+      auth.schema,
+      auth.userId,
+      row.projectId
+    );
+    if (!allowed) {
+      return {
+        ok: false,
+        response: NextResponse.json(
+          { error: 'You are not a member of this project.' },
+          { status: 403 }
+        ),
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    schema: auth.schema,
+    organizationId: auth.organizationId,
+    userId: auth.userId,
+    row,
+  };
 }

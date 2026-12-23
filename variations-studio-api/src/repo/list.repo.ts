@@ -6,7 +6,7 @@ import {
   prisma,
   type SqlClient,
   type VariationRow,
-} from './internals';
+} from "./internals";
 
 export type VariationListFilter = {
   platform?: string;
@@ -29,7 +29,7 @@ function listWhere(filter: VariationListFilter): Prisma.Sql {
     parts.push(
       filter.accessibleProjectIds.length
         ? Prisma.sql`(project_id IN (${idList(filter.accessibleProjectIds)}) OR project_id IS NULL)`
-        : Prisma.sql`project_id IS NULL`
+        : Prisma.sql`project_id IS NULL`,
     );
   }
   if (filter.statuses?.length) {
@@ -44,13 +44,13 @@ function listWhere(filter: VariationListFilter): Prisma.Sql {
   if (filter.batchId) {
     parts.push(Prisma.sql`batch_id = ${filter.batchId}::uuid`);
   }
-  return Prisma.join(parts, ' AND ');
+  return Prisma.join(parts, " AND ");
 }
 
 export async function countVariations(
   schema: string,
   filter: VariationListFilter,
-  db: SqlClient = prisma
+  db: SqlClient = prisma,
 ): Promise<number> {
   const rows = await db.$queryRaw<{ count: bigint }[]>`
     SELECT COUNT(*)::bigint AS count FROM ${table(schema)}
@@ -63,7 +63,7 @@ export async function listVariations(
   filter: VariationListFilter,
   page: number,
   pageSize: number,
-  db: SqlClient = prisma
+  db: SqlClient = prisma,
 ): Promise<VariationRow[]> {
   const offset = (page - 1) * pageSize;
   return db.$queryRaw<VariationRow[]>`
@@ -71,4 +71,22 @@ export async function listVariations(
     WHERE ${listWhere(filter)}
     ORDER BY created_at DESC, id DESC
     OFFSET ${offset} LIMIT ${pageSize}`;
+}
+
+export async function listVariationsAfter(
+  schema: string,
+  filter: VariationListFilter,
+  limit: number,
+  after: { at: string; id: bigint } | null,
+  db: SqlClient = prisma,
+): Promise<(VariationRow & { cursorAt: string })[]> {
+  const cursor = after
+    ? Prisma.sql`AND (created_at, id) < (${after.at}::timestamptz, ${after.id})`
+    : Prisma.empty;
+  return db.$queryRaw<(VariationRow & { cursorAt: string })[]>`
+    SELECT ${COLUMNS}, created_at::text AS "cursorAt" FROM ${table(schema)}
+    WHERE ${listWhere(filter)}
+    ${cursor}
+    ORDER BY created_at DESC, id DESC
+    LIMIT ${limit}`;
 }

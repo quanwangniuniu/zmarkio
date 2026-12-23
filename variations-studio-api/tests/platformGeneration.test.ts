@@ -50,6 +50,7 @@ describe('platform configuration in generation and creation', () => {
       headline: row.fields.headline,
       description: row.fields.description,
       cta: row.fields.cta,
+      baseCopy: row.baseCopy ?? null,
       id: BigInt(index + 1),
       createdAt: new Date('2026-01-01T00:00:00Z'),
       updatedAt: new Date('2026-01-01T00:00:00Z'),
