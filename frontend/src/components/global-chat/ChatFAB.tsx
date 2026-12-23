@@ -62,7 +62,7 @@ const BTN_OFFSET = FAB_CENTER - BTN_SIZE / 2; // 28px
 export default function ChatFAB() {
   const activeProject = useProjectStore((s) => s.activeProject);
   const systemConfig = useSelector((state: RootState) =>
-    selectSystemConfig(state, activeProject?.id)
+    activeProject?.id ? selectSystemConfig(state, activeProject.id) : undefined
   );
 
   if (activeProject && !isMessagesPanelEnabled(systemConfig?.messages.panels, 'chat_fab')) {

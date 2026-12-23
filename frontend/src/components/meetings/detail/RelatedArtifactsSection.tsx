@@ -10,7 +10,7 @@ import AddArtifactDialog from './AddArtifactDialog';
 import { useBuildUrl } from '@/lib/buildUrl';
 
 interface Props {
-  projectId: number | string;
+  projectId: number;
   meetingId: number;
   relatedDecisions: KnowledgeNavigationLink[];
   relatedTasks: KnowledgeNavigationLink[];

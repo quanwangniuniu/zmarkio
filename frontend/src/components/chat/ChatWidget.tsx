@@ -25,7 +25,7 @@ export default function ChatWidget({ contextProjectId }: ChatWidgetProps = {}) {
   const activeProject = useProjectStore((s) => s.activeProject);
 
   const systemConfig = useSelector((state: RootState) =>
-    selectSystemConfig(state, activeProject?.id)
+    activeProject?.id ? selectSystemConfig(state, activeProject.id) : undefined
   );
 
   const chatWidgetEnabled = !activeProject || isMessagesPanelEnabled(
