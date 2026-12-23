@@ -34,19 +34,19 @@ import {
   buildRecurrencePayload,
   DEFAULT_REPEAT_STATE,
   formatRepeatSummary,
-  repeatPresetOptions,
   repeatStateFromEvent,
   repeatStatesEqual,
   type RepeatFormState,
+  type RepeatPreset,
 } from "@/utils/calendar/recurrenceUtils";
 import type { AppDispatch, RootState } from "@/store";
-import {
-  createEvent,
-  splitEventSeries,
-  updateEvent,
-  updateEventInstance,
-} from "@/store/modules/calendar/requests";
-import { loadSystemConfig, selectRecurrenceFrequencies } from "@/store/modules/orgCustomization";
+import { loadSystemConfig, selectSystemConfig } from "@/store/modules/orgCustomization";
+
+// The Repeat dropdown supports these presets; each maps to a backend frequency key.
+const REPEAT_PRESETS: { value: Exclude<RepeatPreset, "none">; key: string; label: string }[] = [
+  { value: "daily", key: "DAILY", label: "Daily" },
+  { value: "weekly", key: "WEEKLY", label: "Weekly" },
+];
 
 type EventPanelDialogProps = {
   open: boolean;
@@ -131,12 +131,26 @@ export function EventPanelDialog({
   // Team calendars follow their project's repeat frequency config; personal
   // calendars have no project and keep every frequency.
   const dispatch = useDispatch<AppDispatch>();
-  const projectId = mergedCalendars.find((cal) => cal.id === calendarId)?.project_id ?? undefined;
-  const frequencies = useSelector((state: RootState) => selectRecurrenceFrequencies(state, projectId));
+  const projectId = mergedCalendars.find((cal) => cal.id === calendarId)?.project_id ?? null;
+  const frequencies = useSelector((state: RootState) =>
+    projectId ? selectSystemConfig(state, projectId)?.calendar.recurrence_frequencies : undefined,
+  );
   React.useEffect(() => {
-    if (projectId !== undefined && !frequencies) dispatch(loadSystemConfig(projectId));
+    if (projectId && !frequencies) dispatch(loadSystemConfig(projectId));
   }, [dispatch, projectId, frequencies]);
-  const repeatOptions = repeatPresetOptions(frequencies, initialRepeatRef.current.preset);
+  // The event's saved preset stays listed even when disabled, so editing it still works.
+  const savedPreset = initialRepeatRef.current.preset;
+  const repeatOptions = REPEAT_PRESETS.map((preset) => {
+    const config = frequencies?.find((item) => item.key === preset.key);
+    return {
+      value: preset.value,
+      label: config?.label || preset.label,
+      enabled: config?.enabled ?? true,
+      order: config?.order ?? 0,
+    };
+  })
+    .filter((option) => option.enabled || option.value === savedPreset)
+    .sort((a, b) => a.order - b.order);
   const formSeedRef = React.useRef<string | null>(null);
   const formSeedKey = [
     mode,
@@ -483,20 +497,16 @@ export function EventPanelDialog({
       const recurrencePayload = buildRecurrenceWritePayload();
       await onSave({
         action: async () => {
-          await dispatch(
-            createEvent([
-              {
-                calendar_id: calendarId,
-                title: title.trim(),
-                description: description || "",
-                start_datetime: localStart.toISOString(),
-                end_datetime: localEnd.toISOString(),
-                timezone,
-                is_all_day: false,
-                ...recurrencePayload,
-              },
-            ]),
-          ).unwrap();
+          await CalendarAPI.createEvent({
+            calendar_id: calendarId,
+            title: title.trim(),
+            description: description || "",
+            start_datetime: localStart.toISOString(),
+            end_datetime: localEnd.toISOString(),
+            timezone,
+            is_all_day: false,
+            ...recurrencePayload,
+          });
         },
       });
     } else if (mode === "edit" && event) {
@@ -516,9 +526,11 @@ export function EventPanelDialog({
         const recurrencePayload = buildRecurrenceWritePayload();
         await onSave({
           action: async () => {
-            await dispatch(
-              updateEvent([event.id, { ...fields, ...recurrencePayload }, event.etag]),
-            ).unwrap();
+            await CalendarAPI.updateEvent(
+              event.id,
+              { ...fields, ...recurrencePayload },
+              event.etag,
+            );
           },
         });
         return;
@@ -535,13 +547,15 @@ export function EventPanelDialog({
         await onSave({
           action: async () => {
             if (editScope === "all") {
-              await dispatch(updateEvent([event.id, payload, event.etag])).unwrap();
+              await CalendarAPI.updateEvent(event.id, payload, event.etag);
             } else if (editScope === "future") {
-              await dispatch(splitEventSeries([event.id, originalStart, payload])).unwrap();
+              await CalendarAPI.splitEventSeries(event.id, originalStart, payload);
             } else {
-              await dispatch(
-                updateEventInstance([event.id, originalStart, payload]),
-              ).unwrap();
+              await CalendarAPI.updateEventInstance(
+                event.id,
+                originalStart,
+                payload,
+              );
             }
           },
         });
@@ -550,7 +564,7 @@ export function EventPanelDialog({
 
       await onSave({
         action: async () => {
-          await dispatch(updateEvent([event.id, payload, event.etag])).unwrap();
+          await CalendarAPI.updateEvent(event.id, payload, event.etag);
         },
       });
     }
