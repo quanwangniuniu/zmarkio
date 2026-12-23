@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
 
 import { ApiError, jsonError, responseFromUnknown, startBulkPost } from '@/lib/bulk';
-import { prisma } from '@/lib/prisma';
 import {
   deleteVariationsByIdsForProject,
   findVariationsByIdsForUpdate,
 } from '@/lib/variationStore';
+import { withVariationAudit } from '@/src/repo/variation.repo';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,32 +21,38 @@ export async function POST(request: Request) {
   }
 
   try {
-    const payload = await prisma.$transaction(async (tx) => {
-      const rows = await findVariationsByIdsForUpdate(
-        ctx.schema,
-        ctx.projectId,
-        ctx.selectedBigIds,
-        tx
-      );
-      if (rows.length !== ctx.selectedIds.length) {
-        throw new ApiError(400, 'selected_ids must all belong to the current project');
-      }
-      if (rows.some((row) => row.status !== expectedStatus)) {
-        throw new ApiError(400, `selected_ids must all be ${expectedStatus} rows`);
-      }
+    const payload = await withVariationAudit(
+      {
+        actorId: ctx.userId,
+        requestRoute: '/api/ad_copy_variation/variations/bulk_delete/',
+      },
+      async (tx) => {
+        const rows = await findVariationsByIdsForUpdate(
+          ctx.schema,
+          ctx.projectId,
+          ctx.selectedBigIds,
+          tx
+        );
+        if (rows.length !== ctx.selectedIds.length) {
+          throw new ApiError(400, 'selected_ids must all belong to the current project');
+        }
+        if (rows.some((row) => row.status !== expectedStatus)) {
+          throw new ApiError(400, `selected_ids must all be ${expectedStatus} rows`);
+        }
 
-      const deletedCount = await deleteVariationsByIdsForProject(
-        ctx.schema,
-        ctx.projectId,
-        ctx.selectedBigIds,
-        tx
-      );
+        const deletedCount = await deleteVariationsByIdsForProject(
+          ctx.schema,
+          ctx.projectId,
+          ctx.selectedBigIds,
+          tx
+        );
 
-      return {
-        deleted_count: deletedCount,
-        deleted_ids: ctx.selectedIds,
-      };
-    });
+        return {
+          deleted_count: deletedCount,
+          deleted_ids: ctx.selectedIds,
+        };
+      }
+    );
 
     return NextResponse.json(payload);
   } catch (err) {

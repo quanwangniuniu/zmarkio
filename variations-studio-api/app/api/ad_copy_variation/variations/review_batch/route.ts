@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 
 import { ApiError, jsonError, responseFromUnknown, startBulkPost } from '@/lib/bulk';
-import { prisma } from '@/lib/prisma';
 import {
   deleteUnselectedBatchDrafts,
   findBatchVariations,
@@ -9,6 +8,7 @@ import {
   markBatchReviewed,
 } from '@/lib/variationStore';
 import { serializeVariation } from '@/lib/variations';
+import { withVariationAudit } from '@/src/repo/variation.repo';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,52 +29,58 @@ export async function POST(request: Request) {
   }
 
   try {
-    const payload = await prisma.$transaction(async (tx) => {
-      const inBatch = await findBatchVariationsByIdsForUpdate(
-        ctx.schema,
-        ctx.projectId,
-        batchId,
-        ctx.selectedBigIds,
-        tx
-      );
-      if (inBatch.length !== ctx.selectedIds.length) {
-        throw new ApiError(
-          400,
-          'selected_ids must all belong to the current project and batch'
+    const payload = await withVariationAudit(
+      {
+        actorId: ctx.userId,
+        requestRoute: '/api/ad_copy_variation/variations/review_batch/',
+      },
+      async (tx) => {
+        const inBatch = await findBatchVariationsByIdsForUpdate(
+          ctx.schema,
+          ctx.projectId,
+          batchId,
+          ctx.selectedBigIds,
+          tx
         );
-      }
-      if (inBatch.some((row) => row.status !== 'draft')) {
-        throw new ApiError(400, 'selected_ids must all be draft rows');
-      }
+        if (inBatch.length !== ctx.selectedIds.length) {
+          throw new ApiError(
+            400,
+            'selected_ids must all belong to the current project and batch'
+          );
+        }
+        if (inBatch.some((row) => row.status !== 'draft')) {
+          throw new ApiError(400, 'selected_ids must all be draft rows');
+        }
 
-      const reviewedCount = await markBatchReviewed(
-        ctx.schema,
-        ctx.projectId,
-        batchId,
-        ctx.selectedBigIds,
-        tx
-      );
-      const deletedCount = await deleteUnselectedBatchDrafts(
-        ctx.schema,
-        ctx.projectId,
-        batchId,
-        ctx.selectedBigIds,
-        tx
-      );
-      const remaining = await findBatchVariations(
-        ctx.schema,
-        ctx.projectId,
-        batchId,
-        tx
-      );
+        const reviewedCount = await markBatchReviewed(
+          ctx.schema,
+          ctx.projectId,
+          batchId,
+          ctx.selectedBigIds,
+          tx
+        );
+        const deletedCount = await deleteUnselectedBatchDrafts(
+          ctx.schema,
+          ctx.projectId,
+          batchId,
+          ctx.selectedBigIds,
+          tx
+        );
+        const remaining = await findBatchVariations(
+          ctx.schema,
+          ctx.projectId,
+          batchId,
+          tx
+        );
 
-      return {
-        batch_id: batchId,
-        reviewed_count: reviewedCount,
-        deleted_count: deletedCount,
-        results: remaining.map(serializeVariation),
-      };
-    });
+        return {
+          batch_id: batchId,
+          reviewed_count: reviewedCount,
+          deleted_count: deletedCount,
+          results: remaining.map(serializeVariation),
+        };
+      }
+    );
 
     return NextResponse.json(payload);
   } catch (err) {

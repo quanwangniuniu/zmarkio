@@ -4,7 +4,7 @@ import { resolveRequestPlatform } from '@/lib/platforms';
 import { MODEL_NAME } from '@/lib/prompts';
 import { allocateSlugs, readSlugSource } from '@/lib/slugs';
 import { completeDraftFields, readDraftFields } from '@/lib/variationCopy';
-import { insertVariation } from '@/lib/variationStore';
+import { insertVariation, type VariationInsert } from '@/lib/variationStore';
 
 // Field rules come from AdCopyVariationSerializer plus the model defaults:
 // source_mode is the only required field, project and created_by are set by the
@@ -95,7 +95,7 @@ export async function createVariation(args: {
   const creativeId = await resolveCreativeId(args.body.creative, args.projectId, args.organizationId);
   const [slug] = allocateSlugs([readSlugSource(fields, spec)]);
 
-  return insertVariation(args.schema, {
+  const row: VariationInsert = {
     sourceMode,
     sourceRef,
     platform: spec.id,
@@ -110,5 +110,11 @@ export async function createVariation(args: {
     creativeId,
     projectId: args.projectId,
     slug,
-  });
+    modelDigest: null,
+    auditContext: {
+      actorId: args.userId,
+      requestRoute: '/api/ad_copy_variation/variations/',
+    },
+  };
+  return insertVariation(args.schema, row);
 }

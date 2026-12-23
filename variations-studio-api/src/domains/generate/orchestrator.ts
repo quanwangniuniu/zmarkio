@@ -4,6 +4,7 @@ import {
   BATCH_CONCURRENCY,
   MAX_BATCH,
   defaultCopyGenerator,
+  getOllamaConfig,
   type CopyGenerator,
   type CopyJson,
 } from '@/src/ai';
@@ -17,6 +18,7 @@ import { requireProjectForUser } from '@/lib/projects';
 import { makeSlug, readSlugSource } from '@/lib/slugs';
 import { completeDraftFields } from '@/lib/variationCopy';
 import { insertVariations, type VariationInsert, type VariationRow } from '@/src/repo';
+import type { AuditContext } from '@/src/repo/variation.repo';
 import { serializeVariation } from '@/lib/variations';
 
 import { isEarlyReturn } from './types';
@@ -142,6 +144,29 @@ function draftRows(
   });
 }
 
+const DIGEST_PATTERN = /^[0-9a-f]{64}$/;
+
+async function fetchModelDigest(): Promise<string | null> {
+  try {
+    const config = getOllamaConfig();
+    const response = await fetch(`${config.baseUrl}/api/tags`, {
+      method: 'GET',
+      signal: AbortSignal.timeout(config.timeoutMs),
+    });
+    if (!response.ok) return null;
+    const payload = (await response.json()) as {
+      models?: Array<{ name?: unknown; model?: unknown; digest?: unknown }>;
+    };
+    const models = Array.isArray(payload.models) ? payload.models : [];
+    const match = models.find((model) => model.name === config.model || model.model === config.model);
+    if (!match || typeof match.digest !== 'string') return null;
+    if (!DIGEST_PATTERN.test(match.digest)) return null;
+    return match.digest;
+  } catch {
+    return null;
+  }
+}
+
 export async function generateDrafts(args: {
   spec: PlatformSpec;
   userPrompt: string;
@@ -150,6 +175,7 @@ export async function generateDrafts(args: {
   batchId: string | null;
   source: DraftSource;
   save: (rows: VariationInsert[]) => Promise<VariationRow[]>;
+  auditContext?: AuditContext;
 }): Promise<GenerateBatchResponse> {
   const { copies, failedIndices, fieldFailures, providerError } = await generateCopies(
     args.spec,
@@ -158,7 +184,24 @@ export async function generateDrafts(args: {
     args.generator
   );
 
-  const rows = draftRows(args.spec, copies, args.source, args.batchId, args.generator.modelName);
+  const rows = draftRows(
+    args.spec,
+    copies,
+    args.source,
+    args.batchId,
+    args.generator.modelName
+  );
+  if (rows.length) {
+    // Only the default Ollama generator has a digest from the configured model.
+    // Injected generators must not query Ollama or inherit that model's digest.
+    const modelDigest = args.generator === defaultCopyGenerator
+      ? await fetchModelDigest()
+      : undefined;
+    for (const row of rows) {
+      if (modelDigest !== undefined) row.modelDigest = modelDigest;
+      if (args.auditContext) row.auditContext = args.auditContext;
+    }
+  }
   const saved = rows.length ? await args.save(rows) : [];
 
   const payload: GenerateBatchResponse = {
@@ -246,5 +289,9 @@ export async function runCustomGenerate(args: {
     },
     // insertVariations opens the transaction itself when no client is passed.
     save: (rows) => insertVariations(args.schema, rows),
+    auditContext: {
+      actorId: args.userId,
+      requestRoute: '/api/ad_copy_variation/variations/generate/',
+    },
   });
 }

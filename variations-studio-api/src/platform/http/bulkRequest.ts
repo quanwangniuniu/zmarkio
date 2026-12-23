@@ -14,6 +14,7 @@ export async function startBulkPost(request: Request): Promise<
       ok: true;
       schema: string;
       projectId: bigint;
+      userId: number;
       body: Record<string, unknown>;
       selectedIds: number[];
       selectedBigIds: bigint[];
@@ -54,6 +55,7 @@ export async function startBulkPost(request: Request): Promise<
     ok: true,
     schema: auth.schema,
     projectId: project.projectId,
+    userId: auth.userId,
     body: json.body,
     selectedIds: selected.ids,
     selectedBigIds: selected.ids.map((id) => BigInt(id)),
