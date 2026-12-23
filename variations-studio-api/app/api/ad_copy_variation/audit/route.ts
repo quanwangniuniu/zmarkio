@@ -145,9 +145,9 @@ export async function GET(request: Request) {
         before_snapshot,
         after_snapshot,
         request_route
-      FROM ${table}
+      FROM ${table} AS audit_event
       ${where}
-      ORDER BY occurred_at DESC, id DESC
+      ORDER BY audit_event.occurred_at DESC, audit_event.id DESC
       OFFSET ${offset} LIMIT ${pageSize}`,
   ]);
 

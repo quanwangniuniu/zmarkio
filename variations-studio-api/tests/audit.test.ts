@@ -37,6 +37,7 @@ const COPY = { hook: 'Generated hook', headline: 'Generated headline', descripti
 type AuditEvent = {
   id: string; action: string; variation_id: string; project_id: string | null;
   model_digest: string | null; before_snapshot: Record<string, unknown> | null;
+  occurred_at?: string;
 };
 
 let fixture: StudioFixture;
@@ -74,8 +75,37 @@ async function auditEvents(variationId: bigint | string | number) {
   return prisma.$queryRaw<AuditEvent[]>`
     SELECT id::text AS id, action, variation_id::text AS variation_id,
            project_id::text AS project_id, model_digest, before_snapshot
-    FROM ${tenantTable(fixture.schema, AUDIT_TABLE)}
-    WHERE variation_id = ${BigInt(variationId)} ORDER BY id`;
+    FROM ${tenantTable(fixture.schema, AUDIT_TABLE)} AS audit_event
+    WHERE audit_event.variation_id = ${BigInt(variationId)}
+    ORDER BY audit_event.id`;
+}
+
+/**
+ * Clear this tenant's audit history and make the next audit event ID exactly
+ * `nextId`, so the following events cross a known digit boundary.
+ */
+async function resetAuditIds(nextId: bigint) {
+  const sequence = `"${fixture.schema}".ad_copy_variation_variationauditevent_id_seq`;
+  await prisma.$executeRaw`DELETE FROM ${tenantTable(fixture.schema, AUDIT_TABLE)}`;
+  await prisma.$executeRaw`SELECT setval(${sequence}::regclass, ${nextId}, false)`;
+}
+
+async function grantOrganizationAdmin() {
+  await prisma.$executeRaw`
+    INSERT INTO public.core_organizationmembership (
+      created_at, updated_at, is_deleted, user_id, organization_id, role, joined_at, is_active
+    ) VALUES (now(), now(), false, ${BigInt(fixture.memberUserId)}, ${fixture.organizationId}, 'admin', now(), true)`;
+}
+
+async function revokeOrganizationAdmin() {
+  await prisma.$executeRaw`DELETE FROM public.core_organizationmembership
+    WHERE organization_id = ${fixture.organizationId} AND user_id = ${BigInt(fixture.memberUserId)}`;
+}
+
+async function readAuditPage(query: string) {
+  const response = await readAudit(studioRequest(`/api/ad_copy_variation/audit/?${query}`, { token }));
+  expect(response.status).toBe(200);
+  return (await readJson(response)).results as AuditEvent[];
 }
 
 async function variationSnapshot(id: bigint) {
@@ -260,4 +290,125 @@ it('restricts audit access to admins and filters by project and date', async () 
     await prisma.$executeRaw`DELETE FROM ${tenantTable(fixture.schema, 'core_projectmember')}
       WHERE project_id = ${fixture.projectB} AND user_id = ${BigInt(fixture.memberUserId)}`;
   }
+});
+
+describe('audit event ordering across digit boundaries', () => {
+  const SAME_TIME = '2021-02-03T04:05:06Z';
+  const compareIds = (a: string, b: string) => (BigInt(a) < BigInt(b) ? -1 : BigInt(a) > BigInt(b) ? 1 : 0);
+
+  beforeEach(async () => {
+    await grantOrganizationAdmin();
+  });
+
+  afterEach(async () => {
+    await resetAuditIds(BigInt(1));
+    await revokeOrganizationAdmin();
+  });
+
+  async function bulkReviewAndDelete(rows: { id: bigint }[]) {
+    const selected_ids = rows.map((row) => Number(row.id));
+    const reviewed = await bulkReview(studioRequest('/api/ad_copy_variation/variations/bulk_review/', {
+      token, body: { project_id: Number(fixture.projectA), selected_ids },
+    }));
+    expect(reviewed.status).toBe(200);
+    const deleted = await bulkDelete(studioRequest('/api/ad_copy_variation/variations/bulk_delete/', {
+      token, body: { project_id: Number(fixture.projectA), selected_ids, status: 'reviewed' },
+    }));
+    expect(deleted.status).toBe(200);
+  }
+
+  async function pinSameTimestamp(variationIds: bigint[]) {
+    for (const id of variationIds) {
+      await prisma.$executeRaw`
+        UPDATE ${tenantTable(fixture.schema, AUDIT_TABLE)} AS audit_event
+        SET occurred_at = ${SAME_TIME}::timestamptz
+        WHERE audit_event.variation_id = ${id}`;
+    }
+  }
+
+  function newestFirst(ids: string[]) {
+    return [...ids].sort((a, b) => (BigInt(a) > BigInt(b) ? -1 : BigInt(a) < BigInt(b) ? 1 : 0));
+  }
+
+  it.each([BigInt(9), BigInt(99)])('orders bulk review and bulk delete events numerically from audit ID %s', async (boundary) => {
+    const rows = [await draft(), await draft()];
+    const firstId = boundary;
+    await resetAuditIds(firstId);
+    await bulkReviewAndDelete(rows);
+    await pinSameTimestamp(rows.map((row) => row.id));
+
+    const events = (await Promise.all(rows.map((row) => auditEvents(row.id)))).flat();
+    expect(events.map((event) => event.id).sort(compareIds)).toEqual(
+      [BigInt(0), BigInt(1), BigInt(2), BigInt(3)].map((offset) => String(firstId + offset))
+    );
+    for (const row of rows) {
+      expect((await auditEvents(row.id)).map((event) => event.action)).toEqual(['review', 'delete']);
+    }
+
+    const apiRows = (await readAuditPage(`project_id=${fixture.projectA}&page_size=100`))
+      .filter((event) => rows.some((row) => event.variation_id === String(row.id)));
+    const expectedIds = newestFirst(events.map((event) => event.id));
+    expect(apiRows.map((event) => event.id)).toEqual(expectedIds);
+    expect(apiRows.every((event) => typeof event.id === 'string')).toBe(true);
+    expect(apiRows.every((event) => typeof event.variation_id === 'string')).toBe(true);
+    expect(apiRows.map((event) => event.occurred_at)).toEqual(
+      apiRows.map(() => new Date(SAME_TIME).toISOString())
+    );
+  });
+
+  it.each([
+    [BigInt(9), '2022-03-04'],
+    [BigInt(99), '2022-03-05'],
+  ])('returns newest audit events first across audit ID %s', async (boundary, day) => {
+    const row = await draft();
+    const firstId = boundary;
+    await resetAuditIds(firstId);
+    await patchVariation(studioRequest(`/api/ad_copy_variation/variations/${row.slug}/`, {
+      token, method: 'PATCH', body: { headline: 'Boundary edit', status: 'reviewed' },
+    }), { params: { id: row.slug } });
+    await deleteVariation(studioRequest(`/api/ad_copy_variation/variations/${row.slug}/`, {
+      token, method: 'DELETE',
+    }), { params: { id: row.slug } });
+    await prisma.$executeRaw`
+      UPDATE ${tenantTable(fixture.schema, AUDIT_TABLE)} AS audit_event
+      SET occurred_at = ${`${day}T04:05:06Z`}::timestamptz
+      WHERE audit_event.variation_id = ${row.id}`;
+
+    const events = await auditEvents(row.id);
+    const chronological = events.map((event) => event.id);
+    expect(chronological).toEqual([BigInt(0), BigInt(1), BigInt(2)].map((offset) => String(firstId + offset)));
+    expect(events.map((event) => event.action)).toEqual(['review', 'edit', 'delete']);
+
+    const query = `project_id=${fixture.projectA}&from=${day}&to=${day}`;
+    const all = await readAuditPage(`${query}&page_size=100`);
+    expect(all.map((event) => event.id)).toEqual([...chronological].reverse());
+    expect(all.map((event) => event.action)).toEqual(['delete', 'edit', 'review']);
+
+    const pages: string[] = [];
+    for (let page = 1; page <= 3; page += 1) {
+      const pageRows = await readAuditPage(`${query}&page_size=1&page=${page}`);
+      pages.push(...pageRows.map((event) => event.id));
+    }
+    expect(pages).toEqual([...chronological].reverse());
+  });
+
+  it('keeps occurred_at ahead of the numeric ID in the audit API', async () => {
+    const row = await draft();
+    const firstId = BigInt(9);
+    await resetAuditIds(firstId);
+    await bulkReviewAndDelete([row]);
+    const [review, deletion] = await auditEvents(row.id);
+    expect([review.id, deletion.id]).toEqual([String(firstId), String(firstId + BigInt(1))]);
+
+    await prisma.$executeRaw`
+      UPDATE ${tenantTable(fixture.schema, AUDIT_TABLE)} AS audit_event
+      SET occurred_at = CASE WHEN audit_event.action = 'review'
+        THEN '2023-04-05T04:05:07Z'::timestamptz ELSE '2023-04-05T04:05:06Z'::timestamptz END
+      WHERE audit_event.variation_id = ${row.id}`;
+
+    const apiRows = await readAuditPage(
+      `project_id=${fixture.projectA}&from=2023-04-05&to=2023-04-05&page_size=100`
+    );
+    expect(apiRows.map((event) => event.action)).toEqual(['review', 'delete']);
+  });
 });
