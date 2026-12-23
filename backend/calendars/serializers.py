@@ -13,6 +13,7 @@ from rest_framework import serializers
 from core.models import Organization, ProjectMember
 from core.permissions import can_manage_project_members
 from customer.models import Customer
+from org_customization.services import is_recurrence_frequency_enabled
 from .permissions import get_user_organization, CalendarAccessPermission
 from .models import (
     BookingLink,
@@ -358,7 +359,20 @@ class EventCreateUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"recurrence": "Non-recurring events must not include recurrence data."}
             )
+        self._validate_recurrence_frequency(attrs)
         return attrs
+
+    def _validate_recurrence_frequency(self, attrs: dict) -> None:
+        frequency = (attrs.get("recurrence") or {}).get("frequency")
+        current_rule = self.instance.recurrence_rule if self.instance else None
+        if not frequency or (current_rule and current_rule.frequency == frequency):
+            return
+        calendar_id = attrs.get("calendar_id")
+        calendar = self._ensure_calendar(calendar_id) if calendar_id else self.instance.calendar
+        if not is_recurrence_frequency_enabled(calendar.project, frequency):
+            raise serializers.ValidationError(
+                {"recurrence": "This repeat frequency is disabled for this project."}
+            )
 
     def _ensure_calendar(self, calendar_id, organization: Organization | None = None) -> Calendar:
         try:

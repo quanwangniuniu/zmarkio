@@ -101,13 +101,13 @@ class ConfigAuditCachePermissionTest(TestCase):
         self.assertEqual(task_type['label'], 'Spend')
 
     def test_cache_entry_in_the_old_key_format_is_not_read(self):
-        # Written before meeting config existed, so it has no `meeting` section.
-        cache.set(f'orgcfg:{self.org.id}:{self.project.id}', {'task': {}, 'can_edit': True})
+        # Written before calendar config existed, so it has no `calendar` section.
+        cache.set(f'orgcfg:v2:{self.org.id}:{self.project.id}', {'task': {}, 'can_edit': True})
 
         response = self.client.get(self.url)
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIn('meeting_statuses', response.data['meeting'])
+        self.assertIn('recurrence_frequencies', response.data['calendar'])
 
     def test_cached_read_skips_config_queries(self):
         self.client.get(self.url)

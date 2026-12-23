@@ -3,7 +3,7 @@ import {
   formatRepeatSummary,
   repeatStateFromRule,
   repeatStatesEqual,
-} from "@/components/calendar/recurrenceUtils";
+} from "@/utils/calendar/recurrenceUtils";
 
 describe("recurrenceUtils", () => {
   it("builds a weekly recurrence payload with interval and count", () => {

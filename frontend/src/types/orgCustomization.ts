@@ -51,6 +51,18 @@ export type TaskConfigUpdate = Partial<
   Pick<TaskConfig, 'task_types' | 'task_statuses' | 'task_priorities' | 'task_field_options'>
 >;
 
+export interface RecurrenceFrequencyConfig {
+  key: string;
+  default_label: string;
+  label: string | null;
+  enabled: boolean;
+  order: number;
+}
+
+export interface CalendarConfig {
+  recurrence_frequencies: RecurrenceFrequencyConfig[];
+}
+
 export interface ChatNavConfig {
   key: string;
   default_label: string;
@@ -125,6 +137,7 @@ export type MeetingConfigUpdate = Partial<Pick<MeetingConfig, 'meeting_types' | 
 
 export interface SystemConfig {
   task: Omit<TaskConfig, 'can_edit'>;
+  calendar: CalendarConfig;
   meeting: Omit<MeetingConfig, 'can_edit'>;
   csm: Omit<OptionModuleConfig, 'can_edit'>;
   decisions: Omit<OptionModuleConfig, 'can_edit'>;
@@ -138,6 +151,7 @@ export interface SystemConfig {
 
 export interface SystemConfigUpdate {
   task?: TaskConfigUpdate;
+  calendar?: Partial<CalendarConfig>;
   meeting?: MeetingConfigUpdate;
   csm?: { options: OptionConfig[] };
   decisions?: { options: OptionConfig[] };

@@ -6,6 +6,7 @@ from django.db import transaction
 from django.utils.text import slugify
 from rest_framework import serializers
 
+from calendars.models import RecurrenceRule
 from campaign.models import Campaign, PerformanceCheckIn, PerformanceSnapshot
 from csm.models import Ticket
 from decision.models import Decision, Review, Signal
@@ -13,6 +14,7 @@ from meetings.models import Meeting, MeetingTypeDefinition
 from task.models import Task
 
 from .models import (
+    CalendarRecurrenceFrequencyConfig,
     ChatNavConfig,
     ChatPanelConfig,
     ChatSearchFilterConfig,
@@ -193,7 +195,7 @@ def _project_rows(model, project):
 
 def _config_cache_key(project):
     # Bump the version when the cached shape changes, so old entries are not read after a deploy.
-    return f'orgcfg:v2:{project.organization_id}:{project.id}'
+    return f'orgcfg:v3:{project.organization_id}:{project.id}'
 
 
 def clear_config_cache(project):
@@ -372,6 +374,32 @@ def save_task_config(project, data):
     )
 
 
+def get_calendar_config(project):
+    rows = _rows_by_key(CalendarRecurrenceFrequencyConfig, project)
+    frequencies = []
+    for index, (key, default_label) in enumerate(RecurrenceRule.FREQUENCY_CHOICES):
+        row = rows.get(key)
+        frequencies.append({
+            'key': key,
+            'default_label': default_label,
+            'label': row.label if row else None,
+            'enabled': row.enabled if row else True,
+            'order': row.order if row else index,
+        })
+    frequencies.sort(key=lambda item: item['order'])
+    return {'recurrence_frequencies': frequencies}
+
+
+def is_recurrence_frequency_enabled(project, key):
+    return not _project_rows(CalendarRecurrenceFrequencyConfig, project).filter(key=key, enabled=False).exists()
+
+
+@transaction.atomic
+def save_calendar_config(project, data):
+    clear_config_cache(project)
+    _save_rows(CalendarRecurrenceFrequencyConfig, project, data.get('recurrence_frequencies', []), ['key'])
+
+
 def is_meeting_type_enabled(project, key):
     return not _project_rows(MeetingTypeConfig, project).filter(key=key, enabled=False).exists()
 
@@ -451,6 +479,7 @@ def get_system_config(project, cached=False):
     if not cached:
         return {
             'task': get_task_config(project),
+            'calendar': get_calendar_config(project),
             'meeting': get_meeting_config(project),
             'messages': get_messages_config(project),
             **{module: get_option_config(project, module) for module in MODULE_OPTION_FIELDS},
@@ -564,6 +593,8 @@ def save_option_config(project, module, items):
 def save_system_config(project, data):
     if 'task' in data:
         save_task_config(project, data['task'])
+    if 'calendar' in data:
+        save_calendar_config(project, data['calendar'])
     if 'meeting' in data:
         save_meeting_config(project, data['meeting'])
     if 'messages' in data:

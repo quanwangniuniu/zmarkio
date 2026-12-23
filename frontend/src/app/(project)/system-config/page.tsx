@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { CheckSquare, GitBranch, Headset, LayoutList, ListFilter, Megaphone, MessageSquare, PanelLeft, Users, type LucideIcon } from 'lucide-react';
+import { CalendarDays, CheckSquare, GitBranch, Headset, LayoutList, ListFilter, Megaphone, MessageSquare, PanelLeft, Users, type LucideIcon } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useDispatch, useSelector } from 'react-redux';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
@@ -20,7 +20,7 @@ import type { AppDispatch, RootState } from '@/store';
 import { loadSystemConfig, saveSystemConfig, selectSystemConfig, selectSystemConfigSaving } from '@/store/modules/orgCustomization';
 import { getTaskTypeDefinition } from '@/lib/tasks/taskTypes';
 import { getDefaultFieldOptions } from '@/lib/tasks/typeFieldSchemas';
-import type { MeetingStatusConfig, MeetingTypeConfig, MessagesConfig, OptionConfig, SystemConfig, TaskConfig, TaskFieldOptionConfig } from '@/types/orgCustomization';
+import type { MeetingStatusConfig, MeetingTypeConfig, MessagesConfig, OptionConfig, RecurrenceFrequencyConfig, SystemConfig, TaskConfig, TaskFieldOptionConfig } from '@/types/orgCustomization';
 
 const headerCell = 'px-4 py-2 text-left text-xs font-medium uppercase text-gray-500 dark:text-gray-400';
 const bodyCell = 'px-4 py-2 text-sm text-gray-900 dark:text-gray-100';
@@ -116,10 +116,11 @@ const messagesOptionRows = (config: MessagesConfig): OptionConfig[] => [
   })),
 ];
 
-type ConfigPage = 'task' | 'meeting' | 'messages' | ModuleKey;
+type ConfigPage = 'task' | 'calendar' | 'meeting' | 'messages' | ModuleKey;
 
 const PAGE_ICONS: Record<ConfigPage, LucideIcon> = {
   task: CheckSquare,
+  calendar: CalendarDays,
   meeting: Users,
   csm: Headset,
   decisions: GitBranch,
@@ -141,6 +142,12 @@ const CONFIG_PAGES: { key: ConfigPage; title: string; icon: LucideIcon; items: {
       { id: 'task-priorities', title: 'Task Priorities' },
       { id: 'task-dropdown-options', title: 'Dropdown Options' },
     ],
+  },
+  {
+    key: 'calendar',
+    title: 'Calendar',
+    icon: PAGE_ICONS.calendar,
+    items: [{ id: 'calendar-repeat-frequencies', title: 'Repeat Frequencies' }],
   },
   {
     key: 'meeting',
@@ -314,6 +321,7 @@ export default function SystemConfigPage() {
   const [optionRows, setOptionRows] = useState<OptionRow[]>([]);
   const [optionType, setOptionType] = useState('');
   const [moduleOptions, setModuleOptions] = useState<Record<ModuleKey, OptionConfig[]>>({ csm: [], decisions: [], campaigns: [], navigation: [], tasks: [], meetings: [] });
+  const [frequencies, setFrequencies] = useState<RecurrenceFrequencyConfig[]>([]);
   const [meetingTypes, setMeetingTypeRows] = useState<MeetingTypeConfig[]>([]);
   const [meetingStatuses, setMeetingStatusRows] = useState<MeetingStatusConfig[]>([]);
   const [activePage, setActivePage] = useState<ConfigPage | 'all'>('all');
@@ -354,6 +362,7 @@ export default function SystemConfigPage() {
     setConfig({ ...next.task, can_edit: next.can_edit });
     setMessagesConfig({ ...next.messages, can_edit: next.can_edit });
     setOptionRows(buildOptionRows(next.task.task_field_options));
+    setFrequencies(next.calendar.recurrence_frequencies);
     setMeetingTypeRows(next.meeting.meeting_types);
     setMeetingStatusRows(next.meeting.meeting_statuses);
     setModuleOptions({ csm: next.csm.options, decisions: next.decisions.options, campaigns: next.campaigns.options, navigation: next.navigation.options, tasks: next.tasks.options, meetings: next.meetings.options });
@@ -414,6 +423,9 @@ export default function SystemConfigPage() {
       [module]: prev[module].map((row) => (row === target ? { ...row, ...patch } : row)),
     }));
 
+  const updateFrequency = (key: string, patch: Partial<RecurrenceFrequencyConfig>) =>
+    setFrequencies((prev) => prev.map((item) => (item.key === key ? { ...item, ...patch } : item)));
+
   const updateMeetingType = (key: string, patch: Partial<MeetingTypeConfig>) =>
     setMeetingTypeRows((prev) => prev.map((item) => (item.key === key ? { ...item, ...patch } : item)));
   const updateMeetingStatus = (key: string, label: string | null) =>
@@ -444,6 +456,7 @@ export default function SystemConfigPage() {
             task_priorities: config.task_priorities,
             task_field_options: optionRowsToSave(optionRows),
           },
+          calendar: { recurrence_frequencies: frequencies },
           meeting: { meeting_types: meetingTypes, meeting_statuses: meetingStatuses },
           csm: { options: moduleOptions.csm },
           decisions: { options: moduleOptions.decisions },
@@ -478,7 +491,7 @@ export default function SystemConfigPage() {
             <div>
               <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">System Configuration</h1>
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                Choose which task types, CSM, Decisions, Campaigns and sidebar options {activeProject?.name ?? 'this project'} uses, and rename,
+                Choose which task types, calendar repeat frequencies, CSM, Decisions, Campaigns and sidebar options {activeProject?.name ?? 'this project'} uses, and rename,
                 recolor or reorder them.
               </p>
             </div>
@@ -747,6 +760,49 @@ export default function SystemConfigPage() {
                 ))}
               </div>
 
+              </section>
+              )}
+
+              {(activePage === 'all' || activePage === 'calendar') && (
+              <section className="space-y-3">
+                <h2 className={sectionTitle}>Calendar</h2>
+                <div id="calendar-repeat-frequencies" className="scroll-mt-32 space-y-1">
+                  <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">Repeat Frequencies</h3>
+                  <table className={tableClass}>
+                    <thead>
+                      <tr>
+                        <th className={headerCell}>Enabled</th>
+                        <th className={headerCell}>Frequency</th>
+                        <th className={headerCell}>Label</th>
+                        <th className={headerCell}>Order</th>
+                      </tr>
+                    </thead>
+                    <tbody className={bodyClass}>
+                      {frequencies.map((item) => (
+                        <tr key={item.key}>
+                          <td className={bodyCell}>
+                            <Checkbox
+                              checked={item.enabled}
+                              onCheckedChange={(checked) => updateFrequency(item.key, { enabled: checked === true })}
+                              aria-label={`Enable ${item.default_label}`}
+                            />
+                          </td>
+                          <td className={bodyCell}>{item.default_label}</td>
+                          <td className={bodyCell}>
+                            <LabelInput
+                              value={item.label}
+                              placeholder={item.default_label}
+                              onChange={(label) => updateFrequency(item.key, { label })}
+                            />
+                          </td>
+                          <td className={bodyCell}>
+                            <OrderInput value={item.order} onChange={(order) => updateFrequency(item.key, { order })} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </section>
               )}
 

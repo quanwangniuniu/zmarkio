@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import toast from "react-hot-toast";
+import { useDispatch, useSelector } from "react-redux";
 import {
   CalendarAPI,
   extractNavigationMetadata,
@@ -36,7 +37,16 @@ import {
   repeatStateFromEvent,
   repeatStatesEqual,
   type RepeatFormState,
-} from "@/components/calendar/recurrenceUtils";
+  type RepeatPreset,
+} from "@/utils/calendar/recurrenceUtils";
+import type { AppDispatch, RootState } from "@/store";
+import { loadSystemConfig, selectSystemConfig } from "@/store/modules/orgCustomization";
+
+// The Repeat dropdown supports these presets; each maps to a backend frequency key.
+const REPEAT_PRESETS: { value: Exclude<RepeatPreset, "none">; key: string; label: string }[] = [
+  { value: "daily", key: "DAILY", label: "Daily" },
+  { value: "weekly", key: "WEEKLY", label: "Weekly" },
+];
 
 type EventPanelDialogProps = {
   open: boolean;
@@ -117,6 +127,30 @@ export function EventPanelDialog({
     resolveDefaultCalendarId(event?.calendar_id),
   );
   const [confirmCancelMeeting, setConfirmCancelMeeting] = React.useState(false);
+
+  // Team calendars follow their project's repeat frequency config; personal
+  // calendars have no project and keep every frequency.
+  const dispatch = useDispatch<AppDispatch>();
+  const projectId = mergedCalendars.find((cal) => cal.id === calendarId)?.project_id ?? null;
+  const frequencies = useSelector((state: RootState) =>
+    projectId ? selectSystemConfig(state, projectId)?.calendar.recurrence_frequencies : undefined,
+  );
+  React.useEffect(() => {
+    if (projectId && !frequencies) dispatch(loadSystemConfig(projectId));
+  }, [dispatch, projectId, frequencies]);
+  // The event's saved preset stays listed even when disabled, so editing it still works.
+  const savedPreset = initialRepeatRef.current.preset;
+  const repeatOptions = REPEAT_PRESETS.map((preset) => {
+    const config = frequencies?.find((item) => item.key === preset.key);
+    return {
+      value: preset.value,
+      label: config?.label || preset.label,
+      enabled: config?.enabled ?? true,
+      order: config?.order ?? 0,
+    };
+  })
+    .filter((option) => option.enabled || option.value === savedPreset)
+    .sort((a, b) => a.order - b.order);
   const formSeedRef = React.useRef<string | null>(null);
   const formSeedKey = [
     mode,
@@ -638,8 +672,11 @@ export function EventPanelDialog({
                       data-testid="calendar-repeat-preset"
                     >
                       <option value="none">Does not repeat</option>
-                      <option value="daily">Daily</option>
-                      <option value="weekly">Weekly</option>
+                      {repeatOptions.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
 

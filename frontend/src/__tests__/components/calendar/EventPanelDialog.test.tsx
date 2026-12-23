@@ -1,6 +1,17 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { fireEvent, render as rtlRender, screen, waitFor, within } from "@testing-library/react";
+import { Provider } from "react-redux";
 import { EventPanelDialog } from "@/components/calendar/EventPanelDialog";
 import { CalendarAPI } from "@/lib/api/calendarApi";
+import { fetchSystemConfig } from "@/lib/api/orgCustomizationApi";
+import { makeStore } from "@/store";
+
+jest.mock("@/lib/api/orgCustomizationApi", () => ({
+  fetchSystemConfig: jest.fn(),
+  saveSystemConfig: jest.fn(),
+}));
+
+const render = (ui: ReactElement) => rtlRender(<Provider store={makeStore()}>{ui}</Provider>);
 
 jest.mock("@/lib/api/calendarApi", () => ({
   CalendarAPI: {
@@ -235,5 +246,52 @@ describe("EventPanelDialog recurrence UI", () => {
         expect.objectContaining({ id: "booked-1" }),
       );
     });
+  });
+});
+
+describe("EventPanelDialog repeat frequency config", () => {
+  const teamCalendar = { ...calendars[0], id: "cal-team", name: "Team", is_primary: false, project_id: 7 };
+  const frequency = (key: string, default_label: string, overrides = {}) => ({
+    key, default_label, label: null, enabled: true, order: 0, ...overrides,
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (fetchSystemConfig as jest.Mock).mockResolvedValue({
+      calendar: {
+        recurrence_frequencies: [
+          frequency("DAILY", "Daily", { label: "Every day" }),
+          frequency("WEEKLY", "Weekly", { enabled: false, order: 1 }),
+        ],
+      },
+    });
+  });
+
+  const repeatOptions = () =>
+    within(screen.getByTestId("calendar-repeat-preset"))
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+
+  it("hides disabled frequencies and shows renamed ones on a team calendar", async () => {
+    render(
+      <EventPanelDialog
+        {...baseProps}
+        calendars={[teamCalendar]}
+        primaryCalendar={teamCalendar}
+        preferredCalendarId="cal-team"
+      />,
+    );
+    fireEvent.click(screen.getByTestId("calendar-more-options"));
+
+    await waitFor(() => expect(repeatOptions()).toEqual(["Does not repeat", "Every day"]));
+    expect(fetchSystemConfig).toHaveBeenCalledWith(7);
+  });
+
+  it("keeps every frequency on a personal calendar", () => {
+    render(<EventPanelDialog {...baseProps} />);
+    fireEvent.click(screen.getByTestId("calendar-more-options"));
+
+    expect(repeatOptions()).toEqual(["Does not repeat", "Daily", "Weekly"]);
+    expect(fetchSystemConfig).not.toHaveBeenCalled();
   });
 });

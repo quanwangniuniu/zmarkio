@@ -1,5 +1,6 @@
 from rest_framework import serializers
 
+from calendars.models import RecurrenceRule
 from meetings.models import Meeting, MeetingTypeDefinition
 from task.models import Task
 
@@ -97,6 +98,17 @@ class MeetingConfigSerializer(serializers.Serializer):
     meeting_statuses = MeetingStatusConfigItemSerializer(many=True, required=False)
 
 
+class RecurrenceFrequencyConfigItemSerializer(serializers.Serializer):
+    key = serializers.ChoiceField(choices=RecurrenceRule.FREQUENCY_CHOICES)
+    label = label_field()
+    enabled = serializers.BooleanField(required=False, default=True)
+    order = order_field()
+
+
+class CalendarConfigSerializer(serializers.Serializer):
+    recurrence_frequencies = RecurrenceFrequencyConfigItemSerializer(many=True, required=False)
+
+
 class OptionConfigItemSerializer(serializers.Serializer):
     field = serializers.CharField(max_length=50)
     value = serializers.CharField(max_length=100)
@@ -112,6 +124,7 @@ class OptionConfigSerializer(serializers.Serializer):
 
 class SystemConfigSerializer(serializers.Serializer):
     task = TaskConfigSerializer(required=False)
+    calendar = CalendarConfigSerializer(required=False)
     meeting = MeetingConfigSerializer(required=False)
     messages = MessagesConfigSerializer(required=False)
 
