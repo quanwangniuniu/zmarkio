@@ -1,3 +1,4 @@
+from django.core.cache import cache
 from django.test import TestCase
 from django.urls import reverse
 from rest_framework import status
@@ -98,6 +99,15 @@ class ConfigAuditCachePermissionTest(TestCase):
 
         task_type = next(t for t in self.client.get(self.url).data['task']['task_types'] if t['key'] == 'budget')
         self.assertEqual(task_type['label'], 'Spend')
+
+    def test_cache_entry_in_the_old_key_format_is_not_read(self):
+        # Written before meeting config existed, so it has no `meeting` section.
+        cache.set(f'orgcfg:{self.org.id}:{self.project.id}', {'task': {}, 'can_edit': True})
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('meeting_statuses', response.data['meeting'])
 
     def test_cached_read_skips_config_queries(self):
         self.client.get(self.url)

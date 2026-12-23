@@ -3,17 +3,15 @@ import { fetchSystemConfig, saveSystemConfig as putSystemConfig } from '@/lib/ap
 import { getApiErrorDetail } from '@/lib/api/errorMessage';
 import type { SystemConfig, SystemConfigUpdate } from '@/types/orgCustomization';
 
-type ProjectId = number | string;
-
 export interface OrgCustomizationState {
-  systemConfigs: Record<string, SystemConfig>;
+  systemConfigs: Record<number, SystemConfig>;
   loading: boolean;
   saving: boolean;
 }
 
 const initialState: OrgCustomizationState = { systemConfigs: {}, loading: false, saving: false };
 
-export const loadSystemConfig = createAsyncThunk<SystemConfig, ProjectId, { rejectValue: string }>(
+export const loadSystemConfig = createAsyncThunk<SystemConfig, number, { rejectValue: string }>(
   'orgCustomization/loadSystemConfig',
   async (projectId, { rejectWithValue }) => {
     try {
@@ -26,7 +24,7 @@ export const loadSystemConfig = createAsyncThunk<SystemConfig, ProjectId, { reje
 
 export const saveSystemConfig = createAsyncThunk<
   SystemConfig,
-  { projectId: ProjectId; config: SystemConfigUpdate },
+  { projectId: number; config: SystemConfigUpdate },
   { rejectValue: string }
 >('orgCustomization/saveSystemConfig', async ({ projectId, config }, { rejectWithValue }) => {
   try {
@@ -47,7 +45,7 @@ const orgCustomizationSlice = createSlice({
       })
       .addCase(loadSystemConfig.fulfilled, (state, action) => {
         state.loading = false;
-        state.systemConfigs[String(action.meta.arg)] = action.payload;
+        state.systemConfigs[action.meta.arg] = action.payload;
       })
       .addCase(loadSystemConfig.rejected, (state) => {
         state.loading = false;
@@ -57,7 +55,7 @@ const orgCustomizationSlice = createSlice({
       })
       .addCase(saveSystemConfig.fulfilled, (state, action) => {
         state.saving = false;
-        state.systemConfigs[String(action.meta.arg.projectId)] = action.payload;
+        state.systemConfigs[action.meta.arg.projectId] = action.payload;
       })
       .addCase(saveSystemConfig.rejected, (state) => {
         state.saving = false;
