@@ -21,3 +21,15 @@ it('hides both create buttons for users who cannot create', () => {
   expect(screen.queryByText('From playbook')).toBeNull();
   expect(screen.queryByText('Create Decision')).toBeNull();
 });
+
+it('shows a Playbooks button for everyone that calls its handler', () => {
+  const onOpenPlaybooks = jest.fn();
+  render(<DecisionsCardHeader {...baseProps} canCreate={false} onOpenPlaybooks={onOpenPlaybooks} />);
+  fireEvent.click(screen.getByText('Playbooks'));
+  expect(onOpenPlaybooks).toHaveBeenCalledTimes(1);
+});
+
+it('hides the Playbooks button when no handler is given', () => {
+  render(<DecisionsCardHeader {...baseProps} />);
+  expect(screen.queryByText('Playbooks')).toBeNull();
+});

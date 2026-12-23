@@ -25,6 +25,8 @@ interface Props {
   canCreate: boolean;
   canDelete: boolean;
   onNavigateToDecision: (id: number | string, projectId?: number | string | null) => void;
+  /** Opens the playbook management page. */
+  onOpenPlaybooks?: () => void;
 }
 
 export default function DecisionsPageCard({
@@ -33,6 +35,7 @@ export default function DecisionsPageCard({
   canCreate,
   canDelete,
   onNavigateToDecision,
+  onOpenPlaybooks,
 }: Props) {
   const searchParams = useSearchParams();
   const mapFullscreen = readDecisionMapUrlState(searchParams).fullscreen;
@@ -226,6 +229,7 @@ export default function DecisionsPageCard({
           creating={creating}
           onCreate={handleCreateFullPage}
           onCreateFromPlaybook={() => setPlaybookPickerOpen(true)}
+          onOpenPlaybooks={onOpenPlaybooks}
         />
 
         {loading && !hasItems && !mapFullscreen ? (
