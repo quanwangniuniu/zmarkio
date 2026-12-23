@@ -3,14 +3,27 @@ from operator import attrgetter
 
 from django.core.cache import cache
 from django.db import transaction
+from django.utils.text import slugify
 from rest_framework import serializers
 
 from campaign.models import Campaign, PerformanceCheckIn, PerformanceSnapshot
 from csm.models import Ticket
 from decision.models import Decision, Review, Signal
+from meetings.models import Meeting, MeetingTypeDefinition
 from task.models import Task
 
-from .models import OptionConfig, TaskFieldOptionConfig, TaskPriorityConfig, TaskStatusConfig, TaskTypeConfig, ChatNavConfig, ChatSearchFilterConfig, ChatPanelConfig
+from .models import (
+    ChatNavConfig,
+    ChatPanelConfig,
+    ChatSearchFilterConfig,
+    MeetingStatusConfig,
+    MeetingTypeConfig,
+    OptionConfig,
+    TaskFieldOptionConfig,
+    TaskPriorityConfig,
+    TaskStatusConfig,
+    TaskTypeConfig,
+)
 
 OPTION_ATTRIBUTES = ('label', 'color', 'enabled', 'order')
 LIST_ATTRIBUTES = ('label', 'enabled', 'order')
@@ -79,6 +92,22 @@ TASK_SURFACES = {
     ),
 }
 
+MEETING_SURFACES = {
+    'filter': (
+        ('date_from', 'Scheduled from'),
+        ('date_to', 'Scheduled to'),
+        ('is_archived', 'Archived'),
+        ('has_generated_decisions', 'Has generated decisions'),
+        ('has_generated_tasks', 'Has generated tasks'),
+    ),
+    'panel': (
+        ('knowledge_nav', 'Generated from this meeting'),
+    ),
+    'section': (
+        ('action_items', 'Action items'),
+    ),
+}
+
 MESSAGES_SURFACES = {
     'nav_rail': (
         ('home', 'Home'),
@@ -130,6 +159,9 @@ MODULE_OPTION_FIELDS = {
         **{field: OptionField(None, field, None, LIST_ATTRIBUTES, items) for field, items in TASK_SURFACES.items()},
         'filter_status': OptionField(None, 'filter_status', None, ('enabled', 'order'), tuple(Task.Status.choices)),
     },
+    'meetings': {
+        field: OptionField(None, field, None, LIST_ATTRIBUTES, items) for field, items in MEETING_SURFACES.items()
+    },
 }
 
 STATUS_CATEGORIES = {
@@ -160,7 +192,8 @@ def _project_rows(model, project):
 
 
 def _config_cache_key(project):
-    return f'orgcfg:{project.organization_id}:{project.id}'
+    # Bump the version when the cached shape changes, so old entries are not read after a deploy.
+    return f'orgcfg:v2:{project.organization_id}:{project.id}'
 
 
 def clear_config_cache(project):
@@ -339,6 +372,73 @@ def save_task_config(project, data):
     )
 
 
+def is_meeting_type_enabled(project, key):
+    return not _project_rows(MeetingTypeConfig, project).filter(key=key, enabled=False).exists()
+
+
+def get_meeting_config(project):
+    rows = _rows_by_key(MeetingTypeConfig, project)
+    meeting_types = []
+    for index, (key, default_label) in enumerate(MeetingTypeDefinition.SYSTEM_TYPES):
+        row = rows.get(key)
+        meeting_types.append({
+            'key': key,
+            'default_label': default_label,
+            'label': row.label if row else None,
+            'enabled': row.enabled if row else True,
+            'order': row.order if row else index,
+        })
+    meeting_types.sort(key=lambda item: item['order'])
+
+    status_rows = _rows_by_key(MeetingStatusConfig, project)
+    meeting_statuses = []
+    for key, default_label in Meeting.STATUS_CHOICES:
+        row = status_rows.get(key)
+        meeting_statuses.append({
+            'key': key,
+            'default_label': default_label,
+            'label': row.label if row else None,
+        })
+    return {'meeting_types': meeting_types, 'meeting_statuses': meeting_statuses}
+
+
+def resolve_meeting_type_key(project, label):
+    """Built-in meeting type key for a label, matching its default name or the project's renamed one."""
+    text = (label or '').strip().lower()
+    if not text:
+        return None
+    for item in get_meeting_config(project)['meeting_types']:
+        names = {item['key'], item['default_label'].lower()}
+        if item['label']:
+            names.add(item['label'].strip().lower())
+        if text in names or slugify(text) == item['key']:
+            return item['key']
+    return None
+
+
+def get_enabled_meeting_types(project):
+    system_keys = dict(MeetingTypeDefinition.SYSTEM_TYPES)
+    enabled = [
+        {'slug': item['key'], 'label': item['label'] or item['default_label']}
+        for item in get_meeting_config(project)['meeting_types']
+        if item['enabled']
+    ]
+    custom = (
+        MeetingTypeDefinition.objects.filter(project=project)
+        .exclude(slug__in=system_keys)
+        .order_by('label')
+        .values('slug', 'label')
+    )
+    return enabled + list(custom)
+
+
+@transaction.atomic
+def save_meeting_config(project, data):
+    clear_config_cache(project)
+    _save_rows(MeetingTypeConfig, project, data.get('meeting_types', []), ['key'])
+    _save_rows(MeetingStatusConfig, project, data.get('meeting_statuses', []), ['key'])
+
+
 @transaction.atomic
 def save_messages_config(project, data):
     clear_config_cache(project)
@@ -351,6 +451,7 @@ def get_system_config(project, cached=False):
     if not cached:
         return {
             'task': get_task_config(project),
+            'meeting': get_meeting_config(project),
             'messages': get_messages_config(project),
             **{module: get_option_config(project, module) for module in MODULE_OPTION_FIELDS},
         }
@@ -463,6 +564,8 @@ def save_option_config(project, module, items):
 def save_system_config(project, data):
     if 'task' in data:
         save_task_config(project, data['task'])
+    if 'meeting' in data:
+        save_meeting_config(project, data['meeting'])
     if 'messages' in data:
         save_messages_config(project, data['messages'])
     for module in MODULE_OPTION_FIELDS:

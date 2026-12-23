@@ -27,6 +27,7 @@ from meetings.services import (
     ensure_meeting_type_definition,
     MEETING_LIST_ORDERING_MAP,
 )
+from org_customization.services import is_meeting_type_enabled, resolve_meeting_type_key
 from zoom_integration.post_meeting_payload import build_zoom_post_meeting_payload
 
 
@@ -168,7 +169,24 @@ class MeetingSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {"meeting_type": ["This field is required."]}
                 )
+        self._validate_meeting_type(attrs)
         return attrs
+
+    def _validate_meeting_type(self, attrs: dict) -> None:
+        label = attrs.get("meeting_type")
+        if not label:
+            return
+        project = self.instance.project if self.instance is not None else self.context["view"].get_project()
+        # Only the built-in types are configurable; custom templates and other labels pass.
+        key = resolve_meeting_type_key(project, label)
+        if key is None:
+            return
+        if self.instance is not None and self.instance.type_definition.slug == key:
+            return
+        if not is_meeting_type_enabled(project, key):
+            raise serializers.ValidationError(
+                {"meeting_type": "This meeting type is disabled for this project."}
+            )
 
     def create(self, validated_data):
         validated_data.pop("participant_user_ids", None)

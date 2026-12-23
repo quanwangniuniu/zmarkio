@@ -6,7 +6,7 @@ import type { NestedAgendaTemplateSection } from '@/lib/meetings/meetingTemplate
  * and returns layout_config with nested item ids aligned to backend agenda ids.
  */
 export async function replaceAgendaAndLayoutFromNested(
-  projectId: number | string,
+  projectId: number,
   meetingId: number | string,
   blocks: unknown[],
   nestedSections: NestedAgendaTemplateSection[],
