@@ -1,6 +1,6 @@
 'use client';
 
-import { FilePenLine, Loader2 } from 'lucide-react';
+import { ClipboardList, FilePenLine, Loader2 } from 'lucide-react';
 
 interface Props {
   decisionCount: number;
@@ -8,6 +8,8 @@ interface Props {
   canCreate: boolean;
   creating: boolean;
   onCreate: () => void;
+  /** Opens the playbook picker; the button is hidden when omitted. */
+  onCreateFromPlaybook?: () => void;
 }
 
 export default function DecisionsCardHeader({
@@ -16,6 +18,7 @@ export default function DecisionsCardHeader({
   canCreate,
   creating,
   onCreate,
+  onCreateFromPlaybook,
 }: Props) {
   return (
     <div className="flex flex-col items-stretch gap-3 border-b border-gray-100 px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-4">
@@ -32,6 +35,17 @@ export default function DecisionsCardHeader({
           <span className="inline-flex items-center rounded-full bg-gray-100 px-2.5 py-0.5 text-[11px] font-medium text-gray-700">
             {role}
           </span>
+        )}
+        {canCreate && onCreateFromPlaybook && (
+          <button
+            type="button"
+            onClick={onCreateFromPlaybook}
+            disabled={creating}
+            className="inline-flex h-9 flex-1 items-center justify-center gap-2 rounded-lg bg-white px-3.5 text-sm font-medium text-gray-700 ring-1 ring-gray-200 transition hover:ring-gray-300 disabled:cursor-not-allowed disabled:opacity-60 sm:flex-none"
+          >
+            <ClipboardList className="h-4 w-4" />
+            From playbook
+          </button>
         )}
         {canCreate && (
           <button
