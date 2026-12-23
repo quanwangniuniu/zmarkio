@@ -13,6 +13,8 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   riskLevel?: string | null;
+  /** True when the decision's playbook always requires approval, whatever the risk level. */
+  forceApproval?: boolean;
   onConfirm: () => Promise<FieldError[] | null>;
   onReviewInPage?: (firstErrorField: string | null) => void;
 }
@@ -21,6 +23,7 @@ export default function DecisionCommitDialog({
   open,
   onOpenChange,
   riskLevel,
+  forceApproval = false,
   onConfirm,
   onReviewInPage,
 }: Props) {
@@ -31,7 +34,7 @@ export default function DecisionCommitDialog({
     if (!open) setErrors([]);
   }, [open]);
 
-  const requiresApproval = riskLevel === 'HIGH';
+  const requiresApproval = forceApproval || riskLevel === 'HIGH';
 
   const handleConfirm = async () => {
     setBusy(true);
@@ -59,7 +62,9 @@ export default function DecisionCommitDialog({
       title={requiresApproval ? 'Submit for approval' : 'Commit decision'}
       subtitle={
         requiresApproval
-          ? 'High-risk decisions go to an approver before they are committed. All signals, options, and reasoning must be complete.'
+          ? forceApproval && riskLevel !== 'HIGH'
+            ? 'This playbook always requires approval, so the decision goes to an approver before it is committed. All signals, options, and reasoning must be complete.'
+            : 'High-risk decisions go to an approver before they are committed. All signals, options, and reasoning must be complete.'
           : 'Committed decisions are locked. Ensure signals, options, reasoning, risk, and confidence are set.'
       }
     >
