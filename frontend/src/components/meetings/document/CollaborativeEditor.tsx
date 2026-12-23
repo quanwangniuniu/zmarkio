@@ -50,7 +50,7 @@ export interface EditorHostState {
 }
 
 interface Props {
-  projectId: number | string;
+  projectId: number;
   meetingId: number;
   token: string | null;
   readOnly: boolean;

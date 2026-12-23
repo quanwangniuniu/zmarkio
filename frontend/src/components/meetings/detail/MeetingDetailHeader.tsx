@@ -10,7 +10,8 @@ import MeetingFSMActionBar from './MeetingFSMActionBar';
 import AuditLogDrawer from '@/components/audit/AuditLogDrawer';
 
 interface Props {
-  projectId: number | string;
+  projectId: number;
+  statusLabels: Record<string, string>;
   meeting: Meeting;
   availableTransitions: string[];
   participantsCount: number;
@@ -41,6 +42,7 @@ function formatScheduled(date: string | null, time: string | null): string {
 
 export default function MeetingDetailHeader({
   projectId,
+  statusLabels,
   meeting,
   availableTransitions,
   participantsCount,
@@ -110,7 +112,7 @@ export default function MeetingDetailHeader({
           <h1 className="min-w-0 text-xl font-semibold leading-tight text-gray-900 sm:text-2xl">
             {meeting.title || 'Untitled meeting'}
           </h1>
-          <MeetingStatusPill status={meeting.status} />
+          <MeetingStatusPill status={meeting.status} label={statusLabels[meeting.status]} />
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
           {meeting.meeting_type && (
@@ -139,6 +141,7 @@ export default function MeetingDetailHeader({
           meetingId={meeting.id}
           currentStatus={meeting.status}
           availableTransitions={availableTransitions}
+          statusLabels={statusLabels}
           preCheck={preCheck}
           onTransitioned={onTransitioned}
         />

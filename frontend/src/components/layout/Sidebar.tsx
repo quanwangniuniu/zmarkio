@@ -240,7 +240,7 @@ const Sidebar: FC<SidebarProps> = ({
   // Get global unread count from chat store for Messages badge (across ALL projects)
   const globalUnreadCount = useChatStore(state => state.globalUnreadCount);
   const systemConfig = useSelector((state: RootState) =>
-    selectSystemConfig(state, activeProject?.id)
+    activeProject?.id ? selectSystemConfig(state, activeProject.id) : undefined
   );
 
   const messagesNavEnabled = systemConfig?.navigation.options.find(
