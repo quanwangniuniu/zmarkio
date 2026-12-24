@@ -1,14 +1,19 @@
 import { randomUUID } from 'crypto';
 
+import { GET as getVariation } from '@/app/api/ad_copy_variation/variations/[id]/route';
 import { POST as generate } from '@/app/api/ad_copy_variation/variations/generate/route';
 import { POST as moreLikeThis } from '@/app/api/ad_copy_variation/variations/[id]/more_like_this/route';
 import { POST as regenerate } from '@/app/api/ad_copy_variation/variations/[id]/regenerate/route';
 import { prisma } from '@/lib/prisma';
-import { findBatchVariations, findVariationById, insertVariation } from '@/lib/variationStore';
+import { tenantTable } from '@/lib/tenant';
+import { findBatchVariations, findVariationById, insertVariation, VARIATION_TABLE } from '@/lib/variationStore';
 import { callOllamaJson } from '@/src/ai/providers/ollama';
 
 import {
+  addMember,
   createTestVariation,
+  createTikTokDraft,
+  createUser,
   setupStudioFixture,
   teardownStudioFixture,
   type StudioFixture,
@@ -34,6 +39,7 @@ const ollamaMock = callOllamaJson as jest.MockedFunction<typeof callOllamaJson>;
 
 let fixture: StudioFixture;
 let token: string;
+let teammateId: number | undefined;
 
 beforeAll(async () => {
   fixture = await setupStudioFixture();
@@ -42,6 +48,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await teardownStudioFixture(fixture);
+  if (teammateId !== undefined) {
+    await prisma.$executeRaw`DELETE FROM public.core_customuser WHERE id = ${BigInt(teammateId)}`;
+  }
   await prisma.$disconnect();
 });
 
@@ -59,16 +68,16 @@ function copy(label: string) {
   };
 }
 
-function callRegenerate(slug: string, body: Record<string, unknown> = {}) {
+function callRegenerate(slug: string, body: Record<string, unknown> = {}, callerToken = token) {
   return regenerate(
-    studioRequest(`/api/ad_copy_variation/variations/${slug}/regenerate/`, { token, body }),
+    studioRequest(`/api/ad_copy_variation/variations/${slug}/regenerate/`, { token: callerToken, body }),
     { params: { id: slug } }
   );
 }
 
-function callMoreLikeThis(slug: string, body: Record<string, unknown>) {
+function callMoreLikeThis(slug: string, body: Record<string, unknown>, callerToken = token) {
   return moreLikeThis(
-    studioRequest(`/api/ad_copy_variation/variations/${slug}/more_like_this/`, { token, body }),
+    studioRequest(`/api/ad_copy_variation/variations/${slug}/more_like_this/`, { token: callerToken, body }),
     { params: { id: slug } }
   );
 }
@@ -191,6 +200,118 @@ describe('regenerate', () => {
     const response = await callRegenerate(fixture.draftB.slug);
     expect(response.status).toBe(403);
     expect(ollamaMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('regenerating from a TikTok draft', () => {
+  const privateText = 'Original caption from the personal draft';
+  const sharedCopy = { ad_text: 'Caption shared with the project', call_to_action: 'SHOP_NOW' };
+  const unavailable = { detail: 'This source draft is unavailable. Open one of your TikTok drafts and select Generate variations.' };
+  let draftId = '';
+  let slug: string;
+  let batchId: string;
+
+  beforeEach(async () => {
+    draftId = await createTikTokDraft(fixture.memberUserId, privateText, 'Shop now');
+    ollamaMock.mockResolvedValue(sharedCopy);
+    const response = await generate(studioRequest('/api/ad_copy_variation/variations/generate/', {
+      token, body: {
+        project_id: String(fixture.projectA), platform: 'tiktok', source_mode: 'existing', tiktok_draft_id: draftId,
+      },
+    }));
+    expect(response.status).toBe(200);
+    const batch = await readJson(response);
+    batchId = String(batch.batch_id);
+    slug = (batch.results as { slug: string }[])[0].slug;
+    ollamaMock.mockClear();
+  });
+
+  afterEach(async () => {
+    if (draftId) await prisma.tikTokAdDraft.deleteMany({ where: { id: draftId } });
+  });
+
+  async function expectDeniedInBothModes(callerToken: string) {
+    const before = await batchRows(batchId);
+    for (const mode of ['replace', 'sibling']) {
+      const response = await callRegenerate(slug, { mode }, callerToken);
+      expect(response.status).toBe(404);
+      await expect(readJson(response)).resolves.toEqual(unavailable);
+    }
+    expect(ollamaMock).not.toHaveBeenCalled();
+    expect(await batchRows(batchId)).toEqual(before);
+  }
+
+  it('uses the latest source for replace, sibling and regeneration of that sibling', async () => {
+    const source = { sourceRef: `tiktok_draft:${draftId}`, creativeId: null, baseCopy: { source_kind: 'tiktok_draft' } };
+    const revisedCta = 'Book a tea tasting';
+    await prisma.tikTokAdDraft.update({
+      where: { id: draftId }, data: { adText: 'New source caption', callToAction: revisedCta },
+    });
+    const rewritten = { ...sharedCopy, ad_text: 'Rewritten project caption' };
+    ollamaMock.mockResolvedValue(rewritten);
+
+    for (const mode of ['replace', 'sibling']) {
+      const response = await callRegenerate(slug, { mode });
+      expect(response.status).toBe(200);
+      expect(ollamaMock.mock.lastCall?.[1]).toContain('New source caption');
+      expect(ollamaMock.mock.lastCall?.[1]).toContain(revisedCta);
+    }
+    expect(ollamaMock).toHaveBeenCalledTimes(2);
+    const rows = await batchRows(batchId);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ ...source, slug, fields: rewritten });
+    expect(rows[1]).toMatchObject({ ...source, fields: rewritten });
+    expect(rows[1].slug).not.toBe(slug);
+
+    await prisma.tikTokAdDraft.update({ where: { id: draftId }, data: { adText: 'Latest caption for the sibling' } });
+    const response = await callRegenerate(rows[1].slug);
+    expect(response.status).toBe(200);
+    expect(ollamaMock.mock.lastCall?.[1]).toContain('Latest caption for the sibling');
+    expect(await batchRows(batchId)).toHaveLength(2);
+  });
+
+  it('lets a teammate read and vary shared copy while protecting the personal source', async () => {
+    teammateId = await createUser(fixture.organizationId, true);
+    await addMember(fixture.schema, fixture.projectA, teammateId);
+    const teammateToken = await accessToken(teammateId);
+    const detail = await getVariation(
+      studioRequest(`/api/ad_copy_variation/variations/${slug}/`, { token: teammateToken }), { params: { id: slug } }
+    );
+    expect(detail.status).toBe(200);
+    await expect(readJson(detail)).resolves.toMatchObject({ fields: sharedCopy });
+    await expectDeniedInBothModes(teammateToken);
+
+    const response = await callMoreLikeThis(slug, { count: 1 }, teammateToken);
+    expect(response.status).toBe(200);
+    const prompt = ollamaMock.mock.calls[0][1];
+    expect(prompt).toContain(sharedCopy.ad_text);
+    expect(prompt).not.toContain(privateText);
+    const rows = await batchRows(batchId);
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toMatchObject({
+      sourceMode: 'custom', sourceRef: '', baseCopy: sharedCopy, createdById: BigInt(teammateId),
+    });
+  });
+
+  it('preserves the batch in both modes if the author deleted the original draft', async () => {
+    await prisma.tikTokAdDraft.delete({ where: { id: draftId } });
+    await expectDeniedInBothModes(token);
+  });
+
+  it('keeps a pre-existing manual reference inert and honors its Meta creative if present', async () => {
+    const table = tenantTable(fixture.schema, VARIATION_TABLE);
+    // The old manual-create API allowed this exact source_ref with no source marker.
+    await prisma.$executeRaw`UPDATE ${table} SET base_copy = NULL WHERE slug = ${slug}`;
+    const before = await batchRows(batchId);
+    expect((await callRegenerate(slug)).status).toBe(400);
+    expect(ollamaMock).not.toHaveBeenCalled();
+    expect(await batchRows(batchId)).toEqual(before);
+
+    await prisma.$executeRaw`UPDATE ${table} SET creative_id = ${fixture.creativeA} WHERE slug = ${slug}`;
+    expect((await callRegenerate(slug)).status).toBe(200);
+    const prompt = ollamaMock.mock.calls[0][1];
+    expect(prompt).toContain('Fixture creative title');
+    expect(prompt).not.toContain(privateText);
   });
 });
 

@@ -17,14 +17,14 @@ export type DocumentSnapshotEvent = {
 export type DocumentUpdatedEvent = {
   type: 'document_updated';
   content: string;
-  updated_by?: number | string | null;
+  updated_by?: number | null;
   updated_at: string;
   client_id?: string;
 };
 
 export type CursorUpdatedEvent = {
   type: 'cursor_updated';
-  user_id: number | string;
+  user_id: number;
   username?: string;
   x?: number;
   y?: number;

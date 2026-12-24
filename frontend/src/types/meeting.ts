@@ -92,6 +92,11 @@ export interface ZoomPostMeeting {
   user_feedback_code: ZoomPostMeetingUserFeedbackCode | null;
 }
 
+export interface MeetingTypeOption {
+  slug: string;
+  label: string;
+}
+
 export interface Meeting {
   id: number;
   slug?: string | null;

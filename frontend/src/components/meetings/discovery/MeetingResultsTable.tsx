@@ -89,7 +89,7 @@ export interface MeetingResultsTableProps {
    */
   variant?: 'default' | 'lane';
   /** When set, list cards show contextual knowledge links (Meeting → tasks/decisions). */
-  projectId?: number | string;
+  projectId?: number;
 }
 
 function MeetingResultCard({
@@ -103,7 +103,7 @@ function MeetingResultCard({
   selected: boolean;
   onSelect: () => void;
   memberLabel: (userId: number) => string;
-  projectId?: number | string;
+  projectId?: number;
 }) {
   const buildUrl = useBuildUrl();
   const participants = Array.isArray(m.participants) ? m.participants : [];
