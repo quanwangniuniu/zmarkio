@@ -1,6 +1,9 @@
 'use client';
 
 import { ChevronRight, Loader2, Maximize2 } from 'lucide-react';
+import { skipToken } from '@reduxjs/toolkit/query/react';
+import { dueForReviewApi } from '@/store/dueForReviewApi';
+import DecisionMapCard from './DecisionMapCard';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
@@ -67,6 +70,10 @@ export default function DecisionsGraphSection({
 }: Props) {
   const { timelineMode, fullscreen, fullscreenSelectedId, updateMapUrl } = useDecisionMapUrlState();
 
+  const due = dueForReviewApi.useDueForReviewInfiniteQuery(
+    fullscreen && projectId ? String(projectId) : skipToken,
+  );
+  const duePages = due.currentData?.pages;
   const [collapsed, setCollapsed] = useState(false);
   const [creating, setCreating] = useState(false);
   const [followUpError, setFollowUpError] = useState<{ parentId: number; message: string } | null>(null);
@@ -363,7 +370,7 @@ export default function DecisionsGraphSection({
     mode: 'viewer' as const,
     focusDateKey,
     focusNodeId,
-    timelineGranularity: timelineMode === 'auto' || timelineMode === 'tree' ? null : timelineMode,
+    timelineGranularity: timelineMode === 'auto' || timelineMode === 'tree' || timelineMode === 'due' ? null : timelineMode,
     viewMode: 'topics' as DecisionTreeViewMode,
     onEditDecision,
     onCreateDecision: canCreate ? handleTreeCreateDecision : undefined,
@@ -586,12 +593,49 @@ export default function DecisionsGraphSection({
             onJumpToTopic={jumpToTopic}
             selectedTopic={selectedTopic}
             viewport={fullscreenViewport}
+            dueCount={duePages?.[0]?.totalCount}
             timelineMode={timelineMode}
             onTimelineModeChange={handleTimelineModeChange}
           />
         </div>
         <div className="relative min-h-0 flex-1">
-          {!mapDataReady ? (
+          {timelineMode === 'due' ? (
+            <div className="absolute inset-0 overflow-y-auto bg-slate-50 p-5">
+              <div className="mx-auto flex w-fit flex-col items-center gap-4 text-sm text-slate-600">
+                {duePages?.map(page => page.items.map(({ decision, daysOverdue }) => (
+                  <button
+                    key={decision.id}
+                    type="button"
+                    onClick={() => handleSelectNode(decision.id)}
+                    aria-pressed={resolvedSelectedNodeId === decision.id}
+                  >
+                    <DecisionMapCard
+                      label={decision.title?.trim() || 'Untitled decision'}
+                      status={decision.status}
+                      selected={resolvedSelectedNodeId === decision.id}
+                      daysOverdue={daysOverdue}
+                    />
+                  </button>
+                )))}
+                {due.isFetching ? (
+                  <p role="status">Loading decisions…</p>
+                ) : due.isError || !projectId ? (
+                  <div role="alert">
+                    Could not load decisions due for review.
+                    {projectId && <button type="button" className="ml-2 underline" onClick={() =>
+                      due.direction === 'forward' ? due.fetchNextPage() : due.refetch()
+                    }>Retry</button>}
+                  </div>
+                ) : due.hasNextPage ? (
+                  <button type="button" className="rounded-md border bg-white px-4 py-2" onClick={() => due.fetchNextPage()}>
+                    Load more
+                  </button>
+                ) : duePages?.[0]?.totalCount === 0 ? (
+                  <p>No decisions due for review.</p>
+                ) : null}
+              </div>
+            </div>
+          ) : !mapDataReady ? (
             <div className="flex h-full min-h-[240px] items-center justify-center text-sm text-gray-500">
               <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
               Loading decision map…

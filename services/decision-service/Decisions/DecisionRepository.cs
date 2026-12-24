@@ -1,3 +1,4 @@
+using DecisionService.Decisions.DueForReview;
 using System.Collections.Concurrent;
 using DecisionService.Decisions.Relationships;
 
@@ -15,6 +16,7 @@ public interface IDecisionRepository
 {
 
     Task<DecisionListResponse> ListAsync(int? projectId, DecisionListQuery query, CancellationToken ct);
+    Task<DecisionDueForReviewResponse> ListDueForReviewAsync(int projectId, DateTimeOffset asOf, int pageSize, string? pageToken, CancellationToken ct);
     Task<DecisionDetailDto?> GetAsync(string lookup, CancellationToken ct);
     Task<DecisionDetailDto> CreateAsync(int? projectId, int? actorId, CreateDecisionDraftRequest request, CancellationToken ct);
     Task<DecisionDetailDto?> UpdateDraftAsync(string lookup, int? actorId, UpdateDecisionDraftRequest request, CancellationToken ct);
@@ -90,6 +92,26 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
         var page = items.Take(pageSize).Select(ToSummary).ToList();
         return Task.FromResult(new DecisionListResponse(page, items.Count > pageSize
             ? new DecisionListPosition(page[^1].CreatedAt, page[^1].Id).Encode() : null));
+    }
+
+    public Task<DecisionDueForReviewResponse> ListDueForReviewAsync(int projectId, DateTimeOffset asOf, int pageSize, string? pageToken, CancellationToken ct)
+    {
+        var (cursor, offset, size) = DecisionDueForReviewValidator.ValidatePage(pageSize, pageToken);
+        var eligible = _decisions.Values
+            .Where(decision => decision.ProjectId == projectId &&
+                DecisionDueForReviewValidator.IsDue(decision.Status, decision.PlannedDecisionDate, asOf))
+            .ToList();
+        var items = eligible
+            .Where(decision => cursor is null || decision.PlannedDecisionDate > cursor.CreatedAt ||
+                (decision.PlannedDecisionDate == cursor.CreatedAt && decision.Id > cursor.Id))
+            .OrderBy(decision => decision.PlannedDecisionDate)
+            .ThenBy(decision => decision.Id)
+            .Skip(offset).Take(size + 1)
+            .Select(decision => new DecisionDueForReviewItemDto(
+                ToSummary(decision), decision.PlannedDecisionDate!.Value,
+                DecisionDueForReviewItemDto.CalculateDaysOverdue(asOf, decision.PlannedDecisionDate.Value)))
+            .ToList();
+        return Task.FromResult(DecisionDueForReviewResponse.FromPage(items, eligible.Count, size));
     }
 
     public Task<DecisionDetailDto?> GetAsync(string lookup, CancellationToken ct)

@@ -2,13 +2,9 @@
 
 import { CalendarDays, ChevronDown, Layers3, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  formatDecisionDayKey,
-  type TimelineGranularity,
-} from '@/components/decisions/decisionTreeLayout';
+import { formatDecisionDayKey } from '@/components/decisions/decisionTreeLayout';
 import type { DecisionGraphNode, DecisionGraphTopic } from '@/types/decision';
-
-type DecisionMapMode = 'auto' | 'tree' | TimelineGranularity;
+import type { DecisionMapMode } from './decisionMapUrlState';
 
 const MAP_MODE_LABELS: Record<DecisionMapMode, string> = {
   auto: 'Topics',
@@ -16,6 +12,7 @@ const MAP_MODE_LABELS: Record<DecisionMapMode, string> = {
   day: 'Day',
   week: 'Week',
   month: 'Month',
+  due: 'Due for Review',
 };
 
 export interface DecisionTreeViewportControls {
@@ -34,6 +31,7 @@ interface Props {
   onJumpToTopic?: (topic: string) => void;
   selectedTopic?: string | null;
   viewport?: DecisionTreeViewportControls;
+  dueCount?: number;
   timelineMode?: DecisionMapMode;
   onTimelineModeChange?: (mode: DecisionMapMode) => void;
   className?: string;
@@ -49,6 +47,7 @@ export default function DecisionTreeNavigator({
   onJumpToTopic,
   selectedTopic = null,
   viewport,
+  dueCount,
   timelineMode = 'auto',
   onTimelineModeChange,
   className = '',
@@ -131,7 +130,7 @@ export default function DecisionTreeNavigator({
       aria-label="Find decisions on the map"
     >
       <div className="flex flex-col gap-2 xl:flex-row xl:items-center xl:justify-between">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+        <div className={timelineMode === 'due' ? 'hidden' : 'flex min-w-0 flex-1 flex-wrap items-center gap-2'}>
           <div className="flex shrink-0 items-center gap-2">
             <div className="relative">
               <CalendarDays
@@ -265,10 +264,10 @@ export default function DecisionTreeNavigator({
           <div className="flex shrink-0 flex-wrap items-center gap-2 xl:justify-end xl:border-l xl:border-slate-100 xl:pl-3">
             {onTimelineModeChange ? (
               <div
-                className="flex h-9 items-center rounded-md border border-slate-200 bg-slate-50 p-0.5"
+                className="flex min-h-9 flex-wrap items-center rounded-md border border-slate-200 bg-slate-50 p-0.5"
                 aria-label="Timeline grouping"
               >
-                {(['auto', 'tree', 'day', 'week', 'month'] as const).map((mode) => (
+                {(['auto', 'tree', 'day', 'week', 'month', 'due'] as const).map((mode) => (
                   <button
                     key={mode}
                     type="button"
@@ -281,11 +280,14 @@ export default function DecisionTreeNavigator({
                     aria-pressed={timelineMode === mode}
                   >
                     {MAP_MODE_LABELS[mode]}
+                    {mode === 'due' && dueCount != null && (
+                      <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 tabular-nums text-amber-900">{dueCount}</span>
+                    )}
                   </button>
                 ))}
               </div>
             ) : null}
-            {viewport.showToday !== false && viewport.onJumpToToday ? (
+            {timelineMode !== 'due' && viewport.showToday !== false && viewport.onJumpToToday ? (
               <button
                 type="button"
                 onClick={viewport.onJumpToToday}
@@ -294,7 +296,7 @@ export default function DecisionTreeNavigator({
                 Today
               </button>
             ) : null}
-            {timelineMode !== 'tree' ? (
+            {timelineMode !== 'due' && timelineMode !== 'tree' ? (
               <div className="flex h-9 items-center gap-0.5 rounded-md border border-slate-200 bg-slate-50 px-1">
                 <button
                   type="button"

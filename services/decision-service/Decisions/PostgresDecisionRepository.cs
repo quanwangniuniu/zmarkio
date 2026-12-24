@@ -1,3 +1,4 @@
+using DecisionService.Decisions.DueForReview;
 using System.Text.Json;
 using Dapper;
 using DecisionService.Decisions.Relationships;
@@ -68,7 +69,7 @@ public sealed class PostgresDecisionRepository(
         }
         var sql = $"""
             SELECT
-                d.id::bigint AS Id,
+                d.id AS Id,
                 d.slug AS Slug,
                 d.project_seq AS ProjectSeq,
                 d.status AS Status,
@@ -78,9 +79,9 @@ public sealed class PostgresDecisionRepository(
                 d.risk_level AS RiskLevel,
                 d.confidence AS Confidence,
                 d.created_at AS CreatedAt,
-                d.author_id::bigint AS AuthorId,
+                d.author_id AS AuthorId,
                 d.committed_at AS CommittedAt,
-                d.project_id::bigint AS ProjectId,
+                d.project_id AS ProjectId,
                 p.name AS ProjectName,
                 d.topic AS Topic,
                 d.created_by_agent AS CreatedByAgent,
@@ -115,7 +116,18 @@ public sealed class PostgresDecisionRepository(
                 cancellationToken: ct
             ));
 
-        var items = rows.Select(row => new DecisionSummaryDto(
+        var items = rows.Select(ToSummary).ToList();
+
+        var hasMore = items.Count > pageSize;
+        var page = items.Take(pageSize).ToList();
+        return new DecisionListResponse(page, hasMore
+            ? new DecisionListPosition(page[^1].CreatedAt, page[^1].Id).Encode() : null);
+    }
+
+    public Task<DecisionDueForReviewResponse> ListDueForReviewAsync(int projectId, DateTimeOffset asOf, int pageSize, string? pageToken, CancellationToken ct) =>
+        PostgresDecisionDueForReviewRepository.ListAsync(connections, projectId, asOf, pageSize, pageToken, ct);
+
+    internal static DecisionSummaryDto ToSummary(DecisionListRow row) => new(
             checked((int)row.Id),
             row.Slug ?? Slug(checked((int)row.Id)),
             row.ProjectSeq,
@@ -141,34 +153,29 @@ public sealed class PostgresDecisionRepository(
             row.HasReviews,
             row.CreatedByAgent,
             row.AgentSessionId
-        )).ToList();
+        );
 
-        var hasMore = items.Count > pageSize;
-        var page = items.Take(pageSize).ToList();
-        return new DecisionListResponse(page, hasMore
-            ? new DecisionListPosition(page[^1].CreatedAt, page[^1].Id).Encode() : null);
+    internal sealed record DecisionListRow
+    {
+        public long Id { get; init; }
+        public string? Slug { get; init; }
+        public int ProjectSeq { get; init; }
+        public string Status { get; init; } = null!;
+        public string? Title { get; init; }
+        public string? ContextSummary { get; init; }
+        public string? SelectedOptionText { get; init; }
+        public string? RiskLevel { get; init; }
+        public int? Confidence { get; init; }
+        public DateTime CreatedAt { get; init; }
+        public long? AuthorId { get; init; }
+        public DateTime? CommittedAt { get; init; }
+        public long? ProjectId { get; init; }
+        public string? ProjectName { get; init; }
+        public string? Topic { get; init; }
+        public bool CreatedByAgent { get; init; }
+        public Guid? AgentSessionId { get; init; }
+        public bool HasReviews { get; init; }
     }
-
-    private sealed record DecisionListRow(
-        long Id,
-        string? Slug,
-        int ProjectSeq,
-        string Status,
-        string? Title,
-        string? ContextSummary,
-        string? SelectedOptionText,
-        string? RiskLevel,
-        int? Confidence,
-        DateTime CreatedAt,
-        long? AuthorId,
-        DateTime? CommittedAt,
-        long? ProjectId,
-        string? ProjectName,
-        string? Topic,
-        bool CreatedByAgent,
-        Guid? AgentSessionId,
-        bool HasReviews
-    );
 
     public async Task<DecisionDetailDto?> GetAsync(string lookup, CancellationToken ct)
     {

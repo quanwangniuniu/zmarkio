@@ -23,6 +23,62 @@ public sealed class DecisionApiTests
     };
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Due_for_review_serializes_page_dates_days_and_count(bool headerContext)
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        if (headerContext) client.DefaultRequestHeaders.Add("x-project-id", "12");
+        var repository = factory.Services.GetRequiredService<IDecisionRepository>();
+        var planned = DateTimeOffset.UtcNow.AddHours(-121);
+        var decision = await DecisionDueForReviewTests.CreateAsync(repository, 12, planned);
+        var query = headerContext ? "" : "?project_id=12";
+        using var response = await client.GetAsync("/api/decisions/due_for_review" + query);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(1, json.RootElement.GetProperty("totalCount").GetInt32());
+        Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("nextPageToken").ValueKind);
+        var item = Assert.Single(json.RootElement.GetProperty("items").EnumerateArray());
+        Assert.Equal(new[] { "daysOverdue", "decision", "plannedDecisionDate" },
+            item.EnumerateObject().Select(x => x.Name).OrderBy(x => x));
+        Assert.Equal(decision.Id, item.GetProperty("decision").GetProperty("id").GetInt32());
+        Assert.Equal(planned, item.GetProperty("plannedDecisionDate").GetDateTimeOffset());
+        Assert.Equal(5, item.GetProperty("daysOverdue").GetInt32());
+    }
+
+    [Fact]
+    public async Task Due_for_review_requires_authentication()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: false);
+        using var client = factory.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await client.GetAsync("/api/decisions/due_for_review?project_id=12")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Due_for_review_denied_access_returns_forbidden()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true, allowed: false);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await client.GetAsync("/api/decisions/due_for_review?project_id=12")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Due_for_review_requires_project_and_valid_cursor()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/decisions/due_for_review")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await client.GetAsync("/api/decisions/due_for_review?project_id=12&pageToken=broken")).StatusCode);
+    }
+
+    [Theory]
     [InlineData("pageToken=broken")]
     [InlineData("risk_level=INVALID")]
     [InlineData("risk_level=99")]
@@ -293,7 +349,7 @@ public sealed class DecisionApiTests
         DraftMergePatchTests.AssertApplied(before, reloaded, "{}");
     }
 
-    private sealed class DecisionApiFactory(bool authenticated) : WebApplicationFactory<Program>
+    private sealed class DecisionApiFactory(bool authenticated, bool allowed = true) : WebApplicationFactory<Program>
     {
         protected override IHost CreateHost(IHostBuilder builder)
         {
@@ -318,12 +374,12 @@ public sealed class DecisionApiTests
                 services.RemoveAll<IDecisionRepository>();
                 services.RemoveAll<IDecisionAccessService>();
                 services.AddSingleton<IDecisionRepository, InMemoryDecisionRepository>();
-                services.AddSingleton<IDecisionAccessService>(new TestDecisionAccessService(authenticated));
+                services.AddSingleton<IDecisionAccessService>(new TestDecisionAccessService(authenticated, allowed));
             });
         }
     }
 
-    private sealed class TestDecisionAccessService(bool authenticated) : IDecisionAccessService
+    private sealed class TestDecisionAccessService(bool authenticated, bool allowed) : IDecisionAccessService
     {
         public Task<DecisionAccessContext?> AuthorizeAsync(
             HttpRequest request,
@@ -338,7 +394,7 @@ public sealed class DecisionApiTests
             }
 
             return Task.FromResult<DecisionAccessContext?>(new DecisionAccessContext(
-                true,
+                allowed,
                 42,
                 "tester@example.com",
                 false,

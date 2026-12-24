@@ -139,6 +139,7 @@ export interface DecisionCommittedResponse {
   reasoning?: string | null;
   createdAt?: string;
   createdBy?: number | null;
+  plannedDecisionDate?: string | null;
   committedAt?: string | null;
   approvedAt?: string | null;
   approvedBy?: number | null;
@@ -174,6 +175,12 @@ export interface DecisionListItem {
   createdByAgent?: boolean;
   /** The UUID of the Agent session that created this decision, if any. */
   agentSessionId?: string | null;
+}
+
+export interface DecisionDueForReviewResponse {
+  items: { decision: DecisionListItem; plannedDecisionDate: string; daysOverdue: number }[];
+  totalCount: number;
+  nextPageToken: string | null;
 }
 
 export interface DecisionListResponse {

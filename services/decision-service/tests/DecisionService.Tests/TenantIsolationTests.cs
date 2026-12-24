@@ -70,6 +70,33 @@ public sealed class TenantIsolationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Due_for_review_preserves_tenant_project_and_view_permissions()
+    {
+        await Execute("""
+            INSERT INTO org_acme.core_project (id, name, organization_id) VALUES (20, 'Restricted', 1);
+            INSERT INTO org_acme.decisions (id, slug, title, status, project_id, project_seq, planned_decision_date)
+            VALUES (101, 'own-due', 'Own due', 'COMMITTED', 10, 1, '2020-01-01T00:00:00Z'),
+                   (102, 'restricted-due', 'Restricted due', 'COMMITTED', 20, 1, '2020-01-01T00:00:00Z');
+            UPDATE org_globex.decisions SET status = 'COMMITTED', planned_decision_date = '2020-01-01T00:00:00Z';
+            UPDATE org_acme.core_projectmember SET role = 'viewer';
+            """);
+        await using var factory = new PostgresApiFactory(postgres.GetConnectionString());
+        using var client = factory.CreateClient();
+        var path = "/api/decisions/due_for_review";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(path + "?project_id=10")).StatusCode);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", JwtTestTokenFactory.CreateValidToken(AcmeUser));
+        using var allowed = await client.GetAsync(path + "?project_id=10");
+        Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+        using var json = System.Text.Json.JsonDocument.Parse(await allowed.Content.ReadAsStringAsync());
+        Assert.Equal(1, json.RootElement.GetProperty("totalCount").GetInt32());
+        Assert.Equal(101, Assert.Single(json.RootElement.GetProperty("items").EnumerateArray()).GetProperty("decision").GetProperty("id").GetInt32());
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(path + "?project_id=20")).StatusCode);
+        var existingList = await client.GetAsync("/api/decisions");
+        Assert.Equal(HttpStatusCode.Forbidden, existingList.StatusCode);
+        Assert.Equal(existingList.StatusCode, (await client.GetAsync(path)).StatusCode);
+    }
+
+    [Fact]
     public async Task Created_decision_lands_in_callers_org_schema()
     {
         var created = await Repository(AcmeUser).CreateAsync(SharedProject, AcmeUser, Draft("Acme plan"), CancellationToken.None);
