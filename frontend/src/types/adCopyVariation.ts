@@ -62,6 +62,7 @@ export interface GenerateVariationRequest {
   source_mode: AdCopyVariationSourceMode;
   count?: number;
   creative_id?: number;
+  tiktok_draft_id?: string | null;
   base_copy?: AdCopyVariationCopy;
   url?: string;
   instruction?: string;

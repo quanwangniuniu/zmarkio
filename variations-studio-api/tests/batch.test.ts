@@ -1,9 +1,11 @@
 import { randomUUID } from 'crypto';
 import { setImmediate } from 'node:timers/promises';
+import { GET as getVariation } from '@/app/api/ad_copy_variation/variations/[id]/route';
 import { POST as generate } from '@/app/api/ad_copy_variation/variations/generate/route';
 import { callOllamaJson, getOllamaErrorMessage, } from '@/src/ai/providers/ollama';
 import type { CopyJson } from '@/src/ai/types';
 import { prisma } from '@/lib/prisma';
+import { tenantTable } from '@/lib/tenant';
 import {
   countVariations,
   findVariationsByIdsAnyProject,
@@ -12,6 +14,8 @@ import {
 } from '@/lib/variationStore';
 
 import {
+  addMember,
+  createTikTokDraft,
   setupStudioFixture,
   teardownStudioFixture,
   type StudioFixture,
@@ -142,6 +146,135 @@ describe('generate platform selection', () => {
       { platform: 'tiktok', fields: { ad_text: adText, call_to_action: 'DOWNLOAD_NOW' } },
       { platform: 'tiktok', fields: { ad_text: 'Join our tea tasting', call_to_action: 'LEARN_MORE' } },
     ]);
+  });
+});
+
+describe('TikTok drafts and Meta creatives as existing sources', () => {
+  const draftIds: string[] = [];
+  const sourceText = 'Taste our new tea after work.';
+  const sourceCta = 'Reserve a tasting';
+  const generated = { ad_text: 'Your next tea break is sorted', call_to_action: 'SHOP_NOW' };
+
+  async function createDraft(author: number, text: string, cta: string | null) {
+    const id = await createTikTokDraft(author, text, cta);
+    draftIds.push(id);
+    return id;
+  }
+
+  afterAll(async () => {
+    await prisma.tikTokAdDraft.deleteMany({ where: { id: { in: draftIds } } });
+  });
+
+  function generateExisting(source: Record<string, unknown>, project = fixture.projectA) {
+    return generate(studioRequest('/api/ad_copy_variation/variations/generate/', {
+      token,
+      body: { project_id: String(project), platform: 'tiktok', source_mode: 'existing', ...source },
+    }));
+  }
+
+  it('reads the caller\'s draft and saves a reference in each authorized project', async () => {
+    const id = await createDraft(fixture.memberUserId, sourceText, sourceCta);
+    const source = { tiktok_draft_id: id.toUpperCase(), creative_id: '' };
+    const denied = await generateExisting({ tiktok_draft_id: randomUUID() }, fixture.projectB);
+    expect(denied.status).toBe(403);
+    expect(ollamaMock).not.toHaveBeenCalled();
+
+    await addMember(fixture.schema, fixture.projectB, fixture.memberUserId);
+    try {
+      ollamaMock.mockResolvedValue(generated);
+      for (const project of [fixture.projectA, fixture.projectB]) {
+        const response = await generateExisting(source, project);
+        expect(response.status).toBe(200);
+        const batch = await readJson(response);
+        expect(batch).toMatchObject({ count_succeeded: 1, count_failed: 0 });
+        const [row] = await findBatchVariations(fixture.schema, project, String(batch.batch_id));
+        expect(row.baseCopy).toEqual({ source_kind: 'tiktok_draft' });
+
+        const detail = await getVariation(
+          studioRequest(`/api/ad_copy_variation/variations/${row.slug}/`, { token }),
+          { params: { id: row.slug } }
+        );
+        expect(detail.status).toBe(200);
+        const draft = await readJson(detail);
+        expect(draft).toMatchObject({
+          id: Number(row.id), project: Number(project), platform: 'tiktok', source_mode: 'existing',
+          source_ref: `tiktok_draft:${id}`, creative: null,
+        });
+        expect(draft.fields).toEqual(generated);
+        expect(draft).not.toHaveProperty('base_copy');
+      }
+      expect(ollamaMock).toHaveBeenCalledTimes(2);
+      for (const [, prompt] of ollamaMock.mock.calls) {
+        expect(prompt).toContain(sourceText);
+        expect(prompt).toContain(sourceCta);
+      }
+    } finally {
+      await prisma.$executeRaw`
+        DELETE FROM ${tenantTable(fixture.schema, 'core_projectmember')}
+        WHERE project_id = ${fixture.projectB} AND user_id = ${BigInt(fixture.memberUserId)}`;
+    }
+  });
+
+  it('uses TikTok source fields when generating for Meta', async () => {
+    const id = await createDraft(fixture.memberUserId, sourceText, sourceCta);
+    ollamaMock.mockResolvedValue(copy('Rewritten'));
+    const response = await generateExisting({ tiktok_draft_id: id, platform: 'meta' });
+    expect(response.status).toBe(200);
+    expect(ollamaMock.mock.calls[0][1]).toContain(sourceText);
+    expect(ollamaMock.mock.calls[0][1]).toContain(sourceCta);
+  });
+
+  it.each([null, ''])('uses a draft with CTA %j as a caption source', async cta => {
+    const id = await createDraft(fixture.memberUserId, sourceText, cta);
+    ollamaMock.mockResolvedValue(generated);
+    expect((await generateExisting({ tiktok_draft_id: id, creative_id: null })).status).toBe(200);
+    expect(ollamaMock.mock.calls[0][1]).toContain(sourceText);
+  });
+
+  it('gives the same unavailable-source response for another author and a deleted draft', async () => {
+    const other = await createDraft(fixture.inactiveUserId, sourceText, sourceCta);
+    const deleted = await createDraft(fixture.memberUserId, sourceText, sourceCta);
+    await prisma.tikTokAdDraft.delete({ where: { id: deleted } });
+    for (const id of [other, deleted]) {
+      const response = await generateExisting({ tiktok_draft_id: id });
+      expect(response.status).toBe(404);
+      expect(Object.values(await readJson(response))).toContain(
+        'This source draft is unavailable. Open one of your TikTok drafts and select Generate variations.'
+      );
+    }
+    expect(ollamaMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects blank source text, an invalid UUID and two sources before generation', async () => {
+    const blank = await createDraft(fixture.memberUserId, ' \t\n ', null);
+    const valid = await createDraft(fixture.memberUserId, sourceText, sourceCta);
+    for (const source of [
+      { tiktok_draft_id: blank },
+      { tiktok_draft_id: 'invalid' },
+      { tiktok_draft_id: valid, creative_id: Number(fixture.creativeA) },
+    ]) {
+      expect((await generateExisting(source)).status).toBe(400);
+    }
+    expect(ollamaMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps the missing-source error when both IDs are blank', async () => {
+    const response = await generateExisting({ creative_id: '  ', tiktok_draft_id: null });
+    expect(response.status).toBe(400);
+    await expect(readJson(response)).resolves.toEqual({ error: 'creative_id required for source_mode=existing' });
+    expect(ollamaMock).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, null, '  '])('uses Meta as the source with TikTok draft ID %j', async draftId => {
+    ollamaMock.mockResolvedValue(generated);
+    const response = await generateExisting({ creative_id: Number(fixture.creativeA), tiktok_draft_id: draftId });
+    expect(response.status).toBe(200);
+    const batch = await readJson(response);
+    expect(ollamaMock.mock.calls[0][1]).toContain('Fixture creative title');
+    const rows = await findBatchVariations(fixture.schema, fixture.projectA, String(batch.batch_id));
+    expect(rows).toMatchObject([{
+      platform: 'tiktok', fields: generated, creativeId: fixture.creativeA, sourceRef: '', baseCopy: null,
+    }]);
   });
 });
 

@@ -39,6 +39,15 @@ model MetaAdCreative {
   @@map("meta_ad_creatives")
 }
 
+model TikTokAdDraft {
+  id           String  @id @db.Uuid
+  createdById  BigInt  @map("created_by_id")
+  adText       String? @map("ad_text")
+  callToAction String? @map("call_to_action") @db.VarChar(100)
+
+  @@map("tiktok_ad_draft")
+}
+
 // Shared public-schema tables. Look these up BEFORE SET LOCAL search_path.
 model Organization {
   id       BigInt  @id
