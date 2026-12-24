@@ -55,6 +55,7 @@ async function isOrganizationAdmin(schema: string, userId: number, organizationI
       WHERE user_id = ${BigInt(userId)}
         AND organization_id = ${organizationId}
         AND is_active = true
+        AND is_deleted = false
         AND role = 'admin'
     ) AS present`;
   if (membership[0]?.present) return true;
@@ -72,6 +73,11 @@ async function isOrganizationAdmin(schema: string, userId: number, organizationI
       WHERE user_role.user_id = ${BigInt(userId)}
         AND role.organization_id = ${organizationId}
         AND role.level = 2
+        AND role.is_deleted = false
+        AND user_role.is_deleted = false
+        AND user_role.team_id IS NULL
+        AND user_role.valid_from <= now()
+        AND (user_role.valid_to IS NULL OR user_role.valid_to > now())
     ) AS present`;
   return role[0]?.present ?? false;
 }
@@ -115,11 +121,13 @@ export async function GET(request: Request) {
       : Prisma.sql`occurred_at <= ${to}`);
   }
 
-  const page = Math.max(1, Number(url.searchParams.get('page') || 1) || 1);
-  const pageSize = Math.min(
-    MAX_PAGE_SIZE,
-    Math.max(1, Number(url.searchParams.get('page_size') || DEFAULT_PAGE_SIZE) || DEFAULT_PAGE_SIZE)
-  );
+  const parsedPage = Number(url.searchParams.get('page'));
+  const page = Number.isSafeInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+  const rawPageSize = url.searchParams.get('page_size');
+  const parsedPageSize = Number(rawPageSize?.trim() || DEFAULT_PAGE_SIZE);
+  const pageSize = Number.isSafeInteger(parsedPageSize)
+    ? Math.min(MAX_PAGE_SIZE, Math.max(1, parsedPageSize))
+    : DEFAULT_PAGE_SIZE;
   const where = conditions.length ? Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}` : Prisma.empty;
   const table = tenantTable(auth.schema, AUDIT_TABLE);
   const offset = (page - 1) * pageSize;

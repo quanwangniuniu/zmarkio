@@ -231,6 +231,18 @@ it('restricts audit access to admins and filters by project and date', async () 
       ) VALUES (now(), now(), false, 'member', true, ${fixture.projectB}, ${BigInt(fixture.memberUserId)})`;
     expect((await readAudit(studioRequest('/api/ad_copy_variation/audit/', { token }))).status).toBe(200);
 
+    for (const [query, page, page_size] of [
+      ['page=1.5&page_size=7', 1, 7],
+      ['page=Infinity&page_size=1.5', 1, 20],
+      ['page=2&page_size=Infinity', 2, 20],
+      ['page=9007199254740992&page_size=9007199254740992', 1, 20],
+      ['page=-1&page_size=200', 1, 100],
+      ['page_size=0', 1, 1],
+    ] as const) {
+      const response = await readAudit(studioRequest(`/api/ad_copy_variation/audit/?${query}`, { token }));
+      expect(await readJson(response)).toMatchObject({ page, page_size });
+    }
+
     const idA = String((await readJson(await createVariation(studioRequest(
       '/api/ad_copy_variation/variations/', { token, body: manualBody(fixture.projectA, 'Audit A') }
     )))).id);
@@ -298,4 +310,50 @@ it('orders same-timestamp audit events by numeric id', async () => {
     await prisma.$executeRaw`DELETE FROM public.core_organizationmembership
       WHERE organization_id = ${fixture.organizationId} AND user_id = ${BigInt(fixture.memberUserId)}`;
   }
+});
+
+describe('organization role audit access', () => {
+  const name = randomUUID();
+  const roles = () => tenantTable(fixture.schema, 'core_role');
+  const teams = () => tenantTable(fixture.schema, 'core_team');
+  const grants = () => tenantTable(fixture.schema, 'access_control_userrole');
+  let roleId: bigint;
+  let teamId: bigint;
+
+  beforeAll(async () => {
+    const [role] = await prisma.$queryRaw<{ id: bigint }[]>`
+      INSERT INTO ${roles()} (created_at, updated_at, is_deleted, organization_id, name, level)
+      VALUES (now(), now(), false, ${fixture.organizationId}, ${name}, 2) RETURNING id`;
+    roleId = role.id;
+    const [team] = await prisma.$queryRaw<{ id: bigint }[]>`
+      INSERT INTO ${teams()} (created_at, updated_at, is_deleted, organization_id, name, is_parent)
+      VALUES (now(), now(), false, ${fixture.organizationId}, ${name}, false) RETURNING id`;
+    teamId = team.id;
+  });
+
+  afterAll(async () => {
+    await prisma.$executeRaw`DELETE FROM ${teams()} WHERE id = ${teamId}`;
+    await prisma.$executeRaw`DELETE FROM ${roles()} WHERE id = ${roleId}`;
+  });
+
+  it.each([
+    ['active', 200], ['expired', 403], ['future', 403], ['deleted grant', 403],
+    ['team', 403], ['deleted role', 403],
+  ] as const)('checks %s level-2 access', async (state, status) => {
+    try {
+      if (state === 'deleted role') {
+        await prisma.$executeRaw`UPDATE ${roles()} SET is_deleted = true WHERE id = ${roleId}`;
+      }
+      await prisma.$executeRaw`
+        INSERT INTO ${grants()} (created_at, updated_at, is_deleted, user_id, role_id, team_id, valid_from, valid_to)
+        VALUES (now(), now(), ${state === 'deleted grant'}, ${BigInt(fixture.memberUserId)}, ${roleId},
+          ${state === 'team' ? teamId : null},
+          now() + CASE WHEN ${state === 'future'} THEN interval '1 day' ELSE interval '-2 days' END,
+          CASE WHEN ${state === 'expired'} THEN now() - interval '1 day' END)`;
+      expect((await readAudit(studioRequest('/api/ad_copy_variation/audit/', { token }))).status).toBe(status);
+    } finally {
+      await prisma.$executeRaw`DELETE FROM ${grants()} WHERE role_id = ${roleId}`;
+      await prisma.$executeRaw`UPDATE ${roles()} SET is_deleted = false WHERE id = ${roleId}`;
+    }
+  });
 });
