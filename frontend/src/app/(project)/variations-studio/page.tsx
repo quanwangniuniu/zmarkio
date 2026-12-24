@@ -23,6 +23,7 @@ import {
   updateVariation,
 } from "@/lib/api/adCopyVariationApi";
 import { facebookApi, type MetaCreativeDetail } from "@/lib/api/facebookApi";
+import { getCreationDetail } from "@/lib/api/tiktokApi";
 import { downloadBlob } from "@/lib/downloadBlob";
 import { useProjectStore } from "@/lib/projectStore";
 import { useBuildUrl } from "@/lib/buildUrl";
@@ -93,6 +94,14 @@ const COPY_LIMIT_UNITS = new Map([
   ["max_chars", "characters"],
 ]);
 
+const TIKTOK_DRAFT_PREFIX = "tiktok_draft:";
+const DRAFT_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const DRAFT_UNAVAILABLE =
+  "This source draft is unavailable. Open one of your TikTok drafts and select Generate variations.";
+const DRAFT_NEEDS_TEXT = "Add ad text to the TikTok draft before generating variations.";
+
+type TikTokPreview = { adText: string; cta: string } | { error: string };
+
 interface CardState {
   key: string;
   id: number;
@@ -159,33 +168,38 @@ function cardFromVariation(row: AdCopyVariation): CardState {
 
 export default function VariationsStudioPage() {
   const projectId = useProjectStore((state) => state.activeProject?.id ?? null);
-  const initialCreativeId = useSearchParams().get("creative") || null;
+  const searchParams = useSearchParams();
+  const creativeId = searchParams.get("creative") || null;
+  const tikTokDraftId = creativeId ? null : searchParams.get("tiktok_draft")?.toLowerCase() || null;
   return (
     <ProtectedRoute>
       <DashboardLayout>
         <VariationsStudioContent
-          key={projectId}
+          key={`${projectId}:${tikTokDraftId ?? ""}`}
           projectId={projectId}
-          initialCreativeId={initialCreativeId}
+          initialCreativeId={creativeId}
+          tikTokDraftId={tikTokDraftId}
         />
       </DashboardLayout>
     </ProtectedRoute>
   );
 }
 
-function VariationsStudioContent({ projectId, initialCreativeId }: {
+function VariationsStudioContent({ projectId, initialCreativeId, tikTokDraftId }: {
   projectId: Id | null;
   initialCreativeId: string | null;
+  tikTokDraftId: string | null;
 }) {
   const buildUrl = useBuildUrl();
   const hasProjectStoreHydrated = useProjectStore((state) => state.hasHydrated);
   const initialMode: AdCopyVariationSourceMode =
-    initialCreativeId ? "existing" : "custom";
+    initialCreativeId || tikTokDraftId ? "existing" : "custom";
 
   const [studioTab, setStudioTab] = useState<"generate" | "drafts">("generate");
   const [mode, setMode] = useState<AdCopyVariationSourceMode>(initialMode);
   const [creativeMeta, setCreativeMeta] = useState<MetaCreativeDetail | null>(null);
   const [creativeMetaLoading, setCreativeMetaLoading] = useState<boolean>(false);
+  const [tikTokPreview, setTikTokPreview] = useState<TikTokPreview | null>(null);
   const [platforms, setPlatforms] = useState<StudioPlatformSpec[] | null>(null);
   const [platformId, setPlatformId] = useState("");
   const [draftsEntryPlatform, setDraftsEntryPlatform] = useState("");
@@ -234,7 +248,7 @@ function VariationsStudioContent({ projectId, initialCreativeId }: {
       .then((specs) => {
         if (!active) return;
         setPlatforms(specs);
-        setPlatformId(specs[0]?.id ?? "");
+        setPlatformId(tikTokDraftId ? "tiktok" : specs[0]?.id ?? "");
       })
       .catch((err) => {
         if (!active) return;
@@ -244,7 +258,38 @@ function VariationsStudioContent({ projectId, initialCreativeId }: {
     return () => {
       active = false;
     };
-  }, []);
+  }, [tikTokDraftId]);
+
+  useEffect(() => {
+    if (!tikTokDraftId) return;
+    if (!DRAFT_UUID.test(tikTokDraftId)) {
+      setTikTokPreview({ error: DRAFT_UNAVAILABLE });
+      return;
+    }
+    let active = true;
+    getCreationDetail({ ad_draft_ids: [tikTokDraftId] })
+      .then(({ ad_drafts }) => {
+        if (!active) return;
+        const draft = ad_drafts?.find((row) => row.id === tikTokDraftId);
+        if (!draft) {
+          setTikTokPreview({ error: DRAFT_UNAVAILABLE });
+        } else if (!draft.ad_text?.trim()) {
+          setTikTokPreview({ error: DRAFT_NEEDS_TEXT });
+        } else {
+          const cta = draft.call_to_action;
+          setTikTokPreview({ adText: draft.ad_text, cta: cta == null ? "Off" : cta || "Dynamic" });
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        setTikTokPreview({ error: err?.response?.status === 400
+          ? DRAFT_UNAVAILABLE
+          : extractErrorMessage(err, "Failed to load the TikTok draft.") });
+      });
+    return () => {
+      active = false;
+    };
+  }, [tikTokDraftId]);
 
   useEffect(() => {
     if (!initialCreativeId) return;
@@ -274,7 +319,7 @@ function VariationsStudioContent({ projectId, initialCreativeId }: {
   const externalUrlValid = externalUrlSchema.isValidSync(externalUrl);
 
   const sourceInputValid =
-    (mode === "existing" && !!creativeMeta) ||
+    (mode === "existing" && (!!creativeMeta || (!!tikTokPreview && "adText" in tikTokPreview))) ||
     mode === "custom" ||
     (mode === "external_url" && externalUrlValid);
 
@@ -335,6 +380,7 @@ function VariationsStudioContent({ projectId, initialCreativeId }: {
       count,
       instruction,
       creative_id: mode === "existing" ? creativeMeta?.id : undefined,
+      ...(mode === "existing" && tikTokDraftId ? { tiktok_draft_id: tikTokDraftId } : {}),
       base_copy: mode === "custom" ? customBase : undefined,
       url,
     }, append);
@@ -534,7 +580,23 @@ function VariationsStudioContent({ projectId, initialCreativeId }: {
             </TabsList>
 
             <TabsContent value="existing" className="pt-4 mt-0">
-              {creativeMetaLoading ? (
+              {tikTokDraftId ? (
+                !tikTokPreview ? (
+                  <p role="status" className="text-[12px] text-gray-500">Loading TikTok draft…</p>
+                ) : "error" in tikTokPreview ? (
+                  <p role="alert" className="text-[13px] text-amber-800">{tikTokPreview.error}</p>
+                ) : (
+                  <div>
+                    <div className={SECTION_LABEL}>Source preview</div>
+                    <dl className="grid grid-cols-[88px_1fr] gap-2 text-[14px] leading-5">
+                      <dt className="text-gray-500">Ad text</dt>
+                      <dd className="whitespace-pre-wrap text-gray-900">{tikTokPreview.adText}</dd>
+                      <dt className="text-gray-500">CTA</dt>
+                      <dd className="text-gray-900">{tikTokPreview.cta}</dd>
+                    </dl>
+                  </div>
+                )
+              ) : creativeMetaLoading ? (
                 <div className="text-[12px] text-gray-500">Loading creative…</div>
               ) : creativeMeta ? (
                 <div>
@@ -564,9 +626,8 @@ function VariationsStudioContent({ projectId, initialCreativeId }: {
                 </div>
               ) : (
                 <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-800">
-                  Select a creative on the Meta Ads → Creatives tab and click
-                  &ldquo;Generate variations&rdquo; to deep-link here. Or pick
-                  Custom content / External URL above.
+                  Open a Meta creative or one of your TikTok drafts and select
+                  &ldquo;Generate variations&rdquo;. Or pick Custom content / External URL above.
                 </p>
               )}
             </TabsContent>
@@ -1625,6 +1686,8 @@ function AiDraftsTab({
             const isEditing = rowEdit?.id === row.id;
             const savingThisRow = savingEditId === row.id;
             const creativeId = row.creative;
+            const isTikTokDraft = row.source_mode === "existing" && creativeId === null &&
+              row.source_ref?.startsWith(TIKTOK_DRAFT_PREFIX) && DRAFT_UUID.test(row.source_ref.slice(TIKTOK_DRAFT_PREFIX.length));
             const spec = platforms.find((platform) => platform.id === row.platform);
             return (
               <article key={row.id} className="p-5">
@@ -1706,7 +1769,7 @@ function AiDraftsTab({
                       </Link>
                     ) : (
                       <span className="rounded-lg bg-gray-100 px-3 py-1.5 text-[12px] text-gray-500">
-                        Project-scoped
+                        {isTikTokDraft ? "TikTok draft" : "Project-scoped"}
                       </span>
                     )}
                   </div>
@@ -1723,7 +1786,7 @@ function AiDraftsTab({
                         <span className="whitespace-pre-wrap break-words">{row.fields[field.key] || "—"}</span>
                       </div>
                     ))}
-                    {row.source_ref && (
+                    {row.source_ref && !isTikTokDraft && (
                       <div className="md:col-span-2">
                         <span className="font-medium text-gray-700">Source:</span>{" "}
                         <span className="break-all">{row.source_ref}</span>

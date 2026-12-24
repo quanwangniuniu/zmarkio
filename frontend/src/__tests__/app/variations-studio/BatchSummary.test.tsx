@@ -72,7 +72,7 @@ const headlineFailure = {
 };
 
 type BatchResult = Omit<typeof failedBatch, 'results'> & {
-  results: (typeof metaDraft | typeof textDraft)[];
+  results: (Omit<typeof metaDraft, 'fields'> & { fields: Record<string, string> })[];
   field_failures?: unknown[];
   error?: string;
 };
@@ -92,7 +92,7 @@ function acceptBatch(body: unknown, batch: BatchResult) {
   return { status: 202, data: { batch_id } };
 }
 
-function acceptDraft(body: unknown, draft: typeof metaDraft | typeof textDraft) {
+function acceptDraft(body: unknown, draft: BatchResult['results'][number]) {
   return acceptBatch(body, {
     count_requested: 1, count_succeeded: 1, count_failed: 0, results: [draft], failed_indices: [],
   });
@@ -1028,4 +1028,173 @@ it('follows the latest batch across platforms and resets the batch and page on a
   expect(get.mock.calls.filter(([url]) => url === draftsUrl).map(([, config]) => config?.params)).toEqual([
     firstPage, { ...firstPage, page: 2 }, batchPage, { ...batchPage, page: 2 }, firstPage,
   ]);
+});
+
+describe('Existing source deep links', () => {
+  const draftId = '4f163a82-51e2-4fa5-9f9a-864cb093617b';
+  const otherId = '28345678-8f12-4a7f-9173-abcde1234567';
+  const detailUrl = '/api/tiktok/creation/detail/';
+  const unavailable = 'This source draft is unavailable. Open one of your TikTok drafts and select Generate variations.';
+  const tiktok: StudioPlatformSpec = {
+    id: 'tiktok', display_name: 'TikTok', supports_copy_writes: true,
+    fields: [{ key: 'ad_text', label: 'Ad text', required: true, type: 'string', limits: {} }],
+    cta: { kind: 'none' },
+  };
+  const source = { id: draftId, ad_text: 'Original caption', call_to_action: 'Book now' };
+  const generated = { ...metaDraft, platform: 'tiktok', creative: null, source_mode: 'existing', fields: { ad_text: 'Saved variation' } };
+  const detail = (...rows: object[]) => ({ data: { data: { ad_drafts: rows, ad_groups: [] } } });
+
+  beforeEach(() => {
+    mockSearch = `tiktok_draft=${draftId}`;
+    jest.mocked(api.get).mockResolvedValue({ data: { platforms: [platforms[0], tiktok] } });
+  });
+
+  it('submits the previewed draft for both generation actions and reports a source error', async () => {
+    const post = jest.spyOn(api, 'post').mockImplementation(async (url, body) => {
+      if (url === detailUrl) return detail(source);
+      if (url === '/api/ad_copy_variation/initialize/') return { data: {} };
+      if (url === `${draftsUrl}generate/`) return acceptDraft(body, generated);
+      throw new Error(`Unexpected POST ${url}`);
+    });
+    render(<VariationsStudioPage />);
+    const panel = within(screen.getByRole('tabpanel', { name: 'Existing creative' }));
+    expect(await panel.findByText('Original caption')).toBeVisible();
+    expect(panel.getByText('Book now')).toBeVisible();
+    expect(post).toHaveBeenCalledWith(detailUrl, { ad_draft_ids: [draftId], aids: [], ad_group_ids: [] });
+    expect(screen.getByRole('combobox', { name: 'Platform' })).toHaveValue('tiktok');
+    fireEvent.change(screen.getByLabelText('Custom count'), { target: { value: '1' } });
+    const first = screen.getByRole('button', { name: 'Generate 1 variation' });
+    fireEvent.click(first);
+    const more = await screen.findByRole('button', { name: 'Generate 1 more' });
+    post.mockResolvedValueOnce({ data: {} })
+      .mockRejectedValueOnce({ isAxiosError: true, response: { status: 404, data: { detail: unavailable } } });
+    fireEvent.click(more);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(unavailable));
+    expect(screen.getByText('Saved variation')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Retry submission' })).not.toBeInTheDocument();
+    const bodies = post.mock.calls.filter(([url]) => url === `${draftsUrl}generate/`).map(([, body]) => body);
+    expect(bodies).toHaveLength(2);
+    for (const body of bodies) {
+      expect(body).toMatchObject({ project_id: 1, source_mode: 'existing', platform: 'tiktok', count: 1, tiktok_draft_id: draftId });
+      expect(body).not.toHaveProperty('ad_text');
+      expect(body).not.toHaveProperty('base_copy', expect.anything());
+      expect(body).not.toHaveProperty('creative_id', expect.anything());
+    }
+
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Custom content' }), { button: 0 });
+    expect(first).toBeEnabled();
+    fireEvent.click(first);
+    await waitFor(() => expect(post).toHaveBeenLastCalledWith(`${draftsUrl}generate/`, expect.objectContaining({ source_mode: 'custom' }), expect.anything()));
+    expect(post.mock.calls[post.mock.calls.length - 1][1]).not.toHaveProperty('tiktok_draft_id');
+  });
+
+  it.each([
+    ['Django inaccessible response', { response: { status: 400, data: { error: 'No valid ad_draft_ids/aids/ad_group_ids found or accessible' } } }, unavailable],
+    ['expired session', { response: { status: 401, data: { detail: 'Authentication required' } } }, 'Authentication required'],
+    ['network failure', new Error('Network Error'), 'Network Error'],
+  ] as const)('disables Existing generation with the appropriate message on %s', async (_case, error, message) => {
+    const post = jest.spyOn(api, 'post').mockRejectedValue(error);
+    render(<VariationsStudioPage />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    const button = screen.getByRole('button', { name: 'Generate 10 variations' });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables generation when the draft has no caption', async () => {
+    jest.spyOn(api, 'post').mockResolvedValue(detail({ ...source, ad_text: '  ' }));
+    render(<VariationsStudioPage />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Add ad text to the TikTok draft before generating variations.');
+    expect(screen.getByRole('button', { name: 'Generate 10 variations' })).toBeDisabled();
+  });
+
+  it('clears the preview and ignores late draft and batch responses after navigation', async () => {
+    const slowId = 'ab123456-1234-1234-1234-123456789abc';
+    let resolveSlow!: () => void;
+    const slow = new Promise<void>(resolve => { resolveSlow = resolve; });
+    let poll: AbortSignal | undefined;
+    jest.spyOn(api, 'post').mockImplementation(async (url, body) => {
+      if (url === '/api/ad_copy_variation/initialize/') return { data: {} };
+      if (url === `${draftsUrl}generate/`) {
+        const { batch_id, platform } = body as GenerateVariationRequest;
+        jest.mocked(api.get).mockImplementationOnce(async (_, config) => {
+          poll = config?.signal as AbortSignal;
+          await slow;
+          return { data: { ...failedBatch, batch_id, platform, status: 'failed', count_completed: 2, error: 'Late batch' } };
+        });
+        return { status: 202, data: { batch_id } };
+      }
+      const [id] = (body as { ad_draft_ids: string[] }).ad_draft_ids;
+      if (id === slowId) await slow;
+      return detail({ ...source, id, ad_text: id, call_to_action: id === draftId ? null : '' });
+    });
+    const { rerender } = render(<VariationsStudioPage />);
+    expect(await screen.findByText('Off')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Custom count'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate 2 variations' }));
+    await waitFor(() => expect(poll?.aborted).toBe(false));
+    mockSearch = `tiktok_draft=${slowId}`;
+    rerender(<VariationsStudioPage />);
+    expect(poll?.aborted).toBe(true);
+    expect(screen.queryByText(draftId)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Generate 10 variations' })).toBeDisabled();
+    mockSearch = `tiktok_draft=${otherId}`;
+    rerender(<VariationsStudioPage />);
+    expect(await screen.findByText('Dynamic')).toBeVisible();
+    await act(async () => { resolveSlow(); });
+    expect(screen.getByText(otherId)).toBeVisible();
+    expect(screen.queryByText(slowId)).not.toBeInTheDocument();
+    expect(screen.queryByText('Late batch')).not.toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('retains the Meta creative link when TikTok is selected as output', async () => {
+    mockSearch = 'creative=42';
+    jest.mocked(api.get).mockImplementation(async url => {
+      if (url === platformsUrl) return { data: { platforms: [platforms[0], tiktok] } };
+      if (url === '/api/meta_ads/creatives/42/') return { data: { id: 42, title: 'Meta source headline' } };
+      throw new Error(`Unexpected GET ${url}`);
+    });
+    const post = jest.spyOn(api, 'post').mockImplementation(async (url, body) => {
+      if (url === '/api/ad_copy_variation/initialize/') return { data: {} };
+      if (url === `${draftsUrl}generate/`) return acceptDraft(body, generated);
+      throw new Error(`Unexpected POST ${url}`);
+    });
+    render(<VariationsStudioPage />);
+    expect(await screen.findByText('Meta source headline')).toBeVisible();
+    const platform = screen.getByRole('combobox', { name: 'Platform' });
+    expect(platform).toHaveValue('meta');
+    fireEvent.change(platform, { target: { value: 'tiktok' } });
+    fireEvent.change(screen.getByLabelText('Custom count'), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate 1 variation' }));
+    await screen.findByText('Saved variation');
+    expect(post).toHaveBeenLastCalledWith(`${draftsUrl}generate/`, expect.objectContaining({ creative_id: 42, platform: 'tiktok', source_mode: 'existing' }), expect.anything());
+    expect(post.mock.calls[post.mock.calls.length - 1][1]).not.toHaveProperty('tiktok_draft_id');
+  });
+
+  it('labels only Existing rows with no Meta creative and a complete TikTok reference', async () => {
+    mockSearch = '';
+    jest.spyOn(api, 'post').mockResolvedValue({ data: {} });
+    const source_ref = `tiktok_draft:${draftId}`;
+    const row = { ...generated, source_ref, created_at: '2026-01-01T00:00:00Z' };
+    const rows = [
+      row, { ...row, id: 8, creative: 42 }, { ...row, id: 9, source_mode: 'custom' },
+      { ...row, id: 10, source_ref: source_ref + '-extra' },
+    ];
+    jest.mocked(api.get).mockResolvedValueOnce({ data: { platforms: [tiktok] } })
+      .mockResolvedValueOnce({ data: { results: rows, count: rows.length } });
+    render(<VariationsStudioPage />);
+    await screen.findByRole('textbox', { name: 'Ad text' });
+    fireEvent.click(screen.getByRole('button', { name: 'AI Drafts' }));
+    const [native, meta, custom, malformed] = await screen.findAllByRole('article');
+    expect(within(native).getByText('TikTok draft')).toBeVisible();
+    expect(within(native).queryByRole('link')).not.toBeInTheDocument();
+    expect(native).not.toHaveTextContent(source_ref);
+    expect(within(meta).getByRole('link', { name: 'Creative detail' })).toBeVisible();
+    for (const other of [meta, custom, malformed]) {
+      expect(other).not.toHaveTextContent('TikTok draft');
+      expect(other).toHaveTextContent(source_ref);
+    }
+  });
 });

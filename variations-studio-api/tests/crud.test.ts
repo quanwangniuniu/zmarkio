@@ -98,6 +98,23 @@ describe('POST /variations/', () => {
     expect(await storedFields(BigInt(body.id as number))).toEqual(fields);
   });
 
+  it('preserves ordinary source references and reserves TikTok draft references for generation', async () => {
+    const body = payload({
+      source_mode: 'existing', source_ref: 'Editorial reference', base_copy: { source_kind: 'tiktok_draft' },
+    });
+    const created = await create(body);
+    expect(created.status).toBe(201);
+    const draft = await readJson(created);
+    expect(draft.source_ref).toBe('Editorial reference');
+    const row = await findVariationById(fixture.schema, BigInt(draft.id as number));
+    expect(row?.baseCopy).toBeNull();
+
+    for (const suffix of [randomUUID(), 'legacy note']) {
+      const reserved = await create({ ...body, source_ref: `tiktok_draft:${suffix}` });
+      expect(reserved.status).toBe(400);
+    }
+  });
+
   it('rejects a missing project', async () => {
     const response = await create(payload({ project: undefined }));
 
