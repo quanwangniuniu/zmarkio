@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma';
+import { savedTikTokDraftId } from '@/lib/tiktokDrafts';
 import { resolveRequestPlatform } from '@/lib/platforms';
 import { defaultCopyGenerator, type CopyGenerator } from '@/src/ai';
 import { ApiError } from '@/src/platform/http';
@@ -131,6 +132,7 @@ export async function regenerateVariation(args: FromVariationArgs): Promise<Gene
     handler,
     sourceBody: {
       creative_id: row.creativeId?.toString(),
+      tiktok_draft_id: savedTikTokDraftId(row),
       url: row.sourceRef,
       base_copy: row.baseCopy ?? row.fields,
     },
