@@ -383,3 +383,19 @@ public sealed record DecisionReviewInput(
     string ReflectionText,
     string DecisionQuality
 );
+
+public sealed record DecisionPrecedentDto(
+    int Id,
+    string Slug,
+    string? Title,
+    int? ProjectId,
+    string? SelectedOptionText,
+    string? ReviewQuality,
+    bool IsReferenceCase,
+    int Score,
+    IReadOnlyList<string> matchedReasons
+);
+
+public sealed record DecisionPrecedentsResponse(
+    IReadOnlyList<DecisionPrecedentDto> Items
+);
