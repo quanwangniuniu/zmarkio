@@ -227,7 +227,8 @@ public sealed class PostgresDecisionRepository(
                 committed_by_id,
                 approved_by_id,
                 topic,
-                slug
+                slug,
+                playbook_id
             )
             VALUES (
                 @now,
@@ -254,7 +255,8 @@ public sealed class PostgresDecisionRepository(
                 NULL,
                 NULL,
                 @topic,
-                @slug
+                @slug,
+                @playbook_id
             )
             RETURNING id
             """;
@@ -271,7 +273,8 @@ public sealed class PostgresDecisionRepository(
         AddNullableInteger(command, "actor_id", actorId);
         command.Parameters.AddWithValue("topic", topic);
         command.Parameters.AddWithValue("slug", $"decision-{Guid.NewGuid():N}");
-
+        AddNullableInteger(command, "playbook_id", request.PlaybookId);
+        
         var id = Convert.ToInt32(await command.ExecuteScalarAsync(ct));
         await ReplaceOptionsAsync(connection, transaction, id, now, request.Options, ct);
         await ReplaceSignalsAsync(connection, transaction, id, actorId, now, request.Signals, ct);
@@ -422,7 +425,8 @@ public sealed class PostgresDecisionRepository(
         string lookup,
         int? actorId,
         DecisionTransitionAction action,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool requireApproval = false)
     {
         await using var session = await connections.OpenAsync(ct);
         var connection = session.Connection;
@@ -469,7 +473,7 @@ public sealed class PostgresDecisionRepository(
         switch (action)
         {
             case DecisionTransitionAction.Commit:
-                targetStatus = existing.RiskLevel == DecisionRiskLevel.HIGH
+                targetStatus = existing.RiskLevel == DecisionRiskLevel.HIGH || requireApproval
                 ? DecisionStatus.AWAITING_APPROVAL
                 : DecisionStatus.COMMITTED;
                 break;
@@ -535,7 +539,7 @@ public sealed class PostgresDecisionRepository(
                     )
             """;
         command.Parameters.AddWithValue("action", action.ToString());
-        command.Parameters.AddWithValue("requires_approval", existing.RiskLevel == DecisionRiskLevel.HIGH);
+        command.Parameters.AddWithValue("requires_approval", existing.RiskLevel == DecisionRiskLevel.HIGH || requireApproval);
         command.Parameters.AddWithValue("id", existing.Id);
         command.Parameters.AddWithValue("status", targetStatus.ToString());
         command.Parameters.AddWithValue("from_status", existing.Status.ToString());
@@ -1086,7 +1090,8 @@ public sealed class PostgresDecisionRepository(
                 d.is_reference_case,
                 d.created_by_agent,
                 d.agent_session_id,
-                d.planned_decision_date
+                d.planned_decision_date,
+                d.playbook_id
             FROM decisions d
             LEFT JOIN core_project p ON p.id = d.project_id
             WHERE d.is_deleted = false
@@ -1129,7 +1134,8 @@ public sealed class PostgresDecisionRepository(
             GetDateTimeOffset(reader, "planned_decision_date"),
             Array.Empty<DecisionSignalDto>(),
             Array.Empty<DecisionOptionDto>(),
-            null
+            null,
+            GetNullableInt32(reader, "playbook_id")
         );
         await reader.CloseAsync();
 

@@ -8,6 +8,7 @@ import DecisionsCardHeader from './DecisionsCardHeader';
 import DecisionsGraphSection from './DecisionsGraphSection';
 import DecisionsEmptyState from './DecisionsEmptyState';
 import DecisionDeleteDialog from './DecisionDeleteDialog';
+import DecisionPlaybookPickerDialog from './DecisionPlaybookPickerDialog';
 import { readDecisionMapUrlState } from '@/components/decisions/decisionMapUrlState';
 import { DecisionAPI } from '@/lib/api/decisionApi';
 import type {
@@ -15,6 +16,7 @@ import type {
   DecisionGraphNode,
   DecisionGraphResponse,
   DecisionListItem,
+  DecisionPlaybook,
 } from '@/types/decision';
 
 interface Props {
@@ -23,6 +25,8 @@ interface Props {
   canCreate: boolean;
   canDelete: boolean;
   onNavigateToDecision: (id: number | string, projectId?: number | string | null) => void;
+  /** Opens the playbook management page. */
+  onOpenPlaybooks?: () => void;
 }
 
 export default function DecisionsPageCard({
@@ -31,6 +35,7 @@ export default function DecisionsPageCard({
   canCreate,
   canDelete,
   onNavigateToDecision,
+  onOpenPlaybooks,
 }: Props) {
   const searchParams = useSearchParams();
   const mapFullscreen = readDecisionMapUrlState(searchParams).fullscreen;
@@ -41,6 +46,7 @@ export default function DecisionsPageCard({
   const [pendingDelete, setPendingDelete] = useState<DecisionListItem | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [createRequestKey, setCreateRequestKey] = useState(0);
+  const [playbookPickerOpen, setPlaybookPickerOpen] = useState(false);
   useEffect(() => {
     if (!projectId) {
       setItems([]);
@@ -92,6 +98,29 @@ export default function DecisionsPageCard({
         (err as any)?.response?.data?.error?.message ||
         (err as Error)?.message ||
         'Failed to create decision';
+      toast.error(detail);
+      setCreating(false);
+    }
+  };
+
+  const handleCreateFromPlaybook = async (playbook: DecisionPlaybook) => {
+    if (!projectId || creating) return;
+    setCreating(true);
+    try {
+      const draft = await DecisionAPI.createDraft(projectId, { playbookId: playbook.id });
+      if (draft.id == null) {
+        throw new Error('Draft created without id');
+      }
+      setPlaybookPickerOpen(false);
+      onNavigateToDecision(draft.slug ?? draft.id, projectId);
+    } catch (err) {
+      // The service answers 400 {"playbook_id": ["..."]} for archived or unknown playbooks.
+      const detail =
+        (err as any)?.response?.data?.playbook_id?.[0] ||
+        (err as any)?.response?.data?.detail ||
+        (err as any)?.response?.data?.error?.message ||
+        (err as Error)?.message ||
+        'Failed to create decision from playbook';
       toast.error(detail);
       setCreating(false);
     }
@@ -199,6 +228,8 @@ export default function DecisionsPageCard({
           canCreate={canCreate}
           creating={creating}
           onCreate={handleCreateFullPage}
+          onCreateFromPlaybook={() => setPlaybookPickerOpen(true)}
+          onOpenPlaybooks={onOpenPlaybooks}
         />
 
         {loading && !hasItems && !mapFullscreen ? (
@@ -222,6 +253,14 @@ export default function DecisionsPageCard({
           />
         ) : null}
       </section>
+
+      <DecisionPlaybookPickerDialog
+        open={playbookPickerOpen}
+        onOpenChange={setPlaybookPickerOpen}
+        projectId={projectId}
+        busy={creating}
+        onSelect={handleCreateFromPlaybook}
+      />
 
       <DecisionDeleteDialog
         open={!!pendingDelete}

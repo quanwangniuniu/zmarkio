@@ -67,7 +67,8 @@ public sealed record DecisionDetailDto(
     DateTimeOffset? PlannedDecisionDate,
     IReadOnlyList<DecisionSignalDto> Signals,
     IReadOnlyList<DecisionOptionDto> Options,
-    DecisionOriginMeetingDto? OriginMeeting = null
+    DecisionOriginMeetingDto? OriginMeeting = null,
+    int? PlaybookId = null
 );
 
 public sealed record DecisionOriginMeetingDto(
@@ -145,7 +146,8 @@ public sealed record CreateDecisionDraftRequest(
     IReadOnlyList<DecisionSignalInput>? Signals,
     IReadOnlyList<DecisionOptionInput>? Options,
     IReadOnlyList<int>? ParentDecisionIds,
-    [property: JsonPropertyName("origin_meeting_id")] int? OriginMeetingId = null
+    [property: JsonPropertyName("origin_meeting_id")] int? OriginMeetingId = null,
+    int? PlaybookId = null
 );
 
 public sealed record UpdateDecisionDraftRequest

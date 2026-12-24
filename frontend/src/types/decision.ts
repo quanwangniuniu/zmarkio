@@ -118,6 +118,8 @@ export interface DecisionDraftResponse {
   lastEditedAt?: string;
   lastEditedBy?: number | null;
   isReferenceCase?: boolean;
+  /** Playbook this decision was created from, if any. */
+  playbookId?: number | null;
   /** Whether this decision was created by the Agent. */
   createdByAgent?: boolean;
   /** The UUID of the Agent session that created this decision, if any. */
@@ -143,6 +145,8 @@ export interface DecisionCommittedResponse {
   approvedAt?: string | null;
   approvedBy?: number | null;
   isReferenceCase?: boolean;
+  /** Playbook this decision was created from, if any. */
+  playbookId?: number | null;
   options?: DecisionOptionDraft[];
   signals?: DecisionSignalDraft[];
   /** Whether this decision was created by the Agent. */
@@ -259,4 +263,57 @@ export interface DecisionValidationErrorResponse {
       fieldErrors?: DecisionValidationErrorDetail[];
     };
   };
+}
+
+// ---------- Decision playbooks (MED-556) ----------
+
+export interface DecisionPlaybookOption {
+  id: number;
+  text: string;
+  order: number;
+}
+
+export interface DecisionPlaybookRequiredSignal {
+  id: number;
+  metric: string;
+  period: string;
+}
+
+export interface DecisionPlaybook {
+  id: number;
+  projectId?: number | null;
+  name: string;
+  topic: string;
+  defaultRiskLevel?: DecisionRiskLevel | null;
+  reasoningPrompt?: string | null;
+  alwaysRequiresApproval: boolean;
+  createdBy?: number | null;
+  createdAt: string;
+  updatedAt: string;
+  /** Set when the playbook is archived; archived playbooks cannot start new drafts. */
+  archivedAt?: string | null;
+  options: DecisionPlaybookOption[];
+  requiredSignals: DecisionPlaybookRequiredSignal[];
+}
+
+export interface DecisionPlaybookListResponse {
+  items: DecisionPlaybook[];
+}
+
+/** Body for create and update (update replaces the whole playbook). */
+export interface SavePlaybookPayload {
+  name: string;
+  topic?: string | null;
+  defaultRiskLevel?: DecisionRiskLevel | null;
+  reasoningPrompt?: string | null;
+  alwaysRequiresApproval: boolean;
+  options: { text: string; order: number }[];
+  requiredSignals: { metric: string; period: string }[];
+}
+
+export interface DecisionPlaybookUsage {
+  playbookId: number;
+  name: string;
+  decisionCount: number;
+  reviewedCount: number;
 }
