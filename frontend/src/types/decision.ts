@@ -246,6 +246,18 @@ export interface DecisionReviewPayload {
   decisionQuality: DecisionQuality;
 }
 
+export interface DecisionPrecedent {
+  id: number;
+  slug: string;
+  title?: string | null;
+  projectId?: number | null;
+  selectedOptionText?: string | null;
+  reviewQuality?: DecisionQuality | null;
+  isReferenceCase: boolean;
+  score: number;
+  matchedReasons: string[];
+}
+
 export interface DecisionValidationErrorDetail {
   field: string;
   message: string;

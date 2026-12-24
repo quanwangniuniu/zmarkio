@@ -14,6 +14,7 @@ import DecisionDetailHeader from '@/components/decisions/detail/DecisionDetailHe
 import DecisionFSMActionBar from '@/components/decisions/detail/DecisionFSMActionBar';
 import DecisionPropertiesAside from '@/components/decisions/detail/DecisionPropertiesAside';
 import DecisionCommitChecklistAside from '@/components/decisions/detail/DecisionCommitChecklistAside';
+import DecisionPrecedentsAside from '@/components/decisions/detail/DecisionPrecedentsAside';
 import DecisionContextSection from '@/components/decisions/detail/DecisionContextSection';
 import DecisionReasoningSection from '@/components/decisions/detail/DecisionReasoningSection';
 import DecisionOptionsSection from '@/components/decisions/detail/DecisionOptionsSection';
@@ -452,6 +453,13 @@ function DecisionDetailContent() {
                   }}
                 />
               )}
+              {isEditingStatus && (
+                <DecisionPrecedentsAside
+                  decisionId={decisionId}
+                  projectId={projectId}
+                  refreshKey={JSON.stringify([riskLevel, signals])}
+                />
+              )}
               <div id="decision-section-properties" />
               <DecisionPropertiesAside
                 status={status}
@@ -471,6 +479,12 @@ function DecisionDetailContent() {
                 onRiskChange={handleRiskChange}
                 onConfidenceChange={handleConfidenceChange}
                 onPlannedDateChange={handlePlannedDateChange}
+                isReferenceCase={committed?.isReferenceCase}
+                onReferenceCaseChange={
+                  canEdit && status !== 'ARCHIVED'
+                    ? (next) => detail.saveDecision({ isReferenceCase: next }).catch(() => null)
+                    : undefined
+                }
               />
               <DecisionOriginMeetingBlock origin={originMeeting as any} projectId={projectId} />
               <DecisionConnectionsAside
