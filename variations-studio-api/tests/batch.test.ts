@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { setImmediate } from 'node:timers/promises';
 import { POST as generate } from '@/app/api/ad_copy_variation/variations/generate/route';
+import { POST as createVariation } from '@/app/api/ad_copy_variation/variations/route';
 import { callOllamaJson, getOllamaErrorMessage, } from '@/src/ai/providers/ollama';
 import type { CopyJson } from '@/src/ai/types';
 import { prisma } from '@/lib/prisma';
@@ -16,6 +17,7 @@ import {
   teardownStudioFixture,
   type StudioFixture,
 } from './support/fixtures';
+import { batchStatus, finishedBatch, readLatestBatch } from './support/generation';
 import { readJson, studioRequest } from './support/requests';
 import { accessToken } from './support/tokens';
 
@@ -83,7 +85,7 @@ function mockBatchReplies(firstPass: CopyJson[], retry: (feedback: string) => Co
   });
 }
 
-function generateBatch(count: number, options: { platform?: unknown; base_copy?: CopyJson } = {}) {
+function generateBatch(count: number, options: { platform?: unknown; base_copy?: CopyJson; batch_id?: string } = {}) {
   return generate(
     studioRequest('/api/ad_copy_variation/variations/generate/', {
       token,
@@ -102,8 +104,8 @@ describe('generate platform selection', () => {
   it.each([null, ''])('uses Meta for platform %j', async (platform) => {
     ollamaMock.mockResolvedValue(copy('Generated'));
     const response = await generateBatch(1, { platform });
-    expect(response.status).toBe(200);
-    await expect(readJson(response)).resolves.toMatchObject({ results: [{ platform: 'meta' }] });
+    const body = await finishedBatch(response, token, fixture.projectA);
+    expect(body).toMatchObject({ status: 'completed', results: [{ platform: 'meta' }] });
   });
 
   it.each(['unregistered', 42])('rejects platform %j before calling the model', async (platform) => {
@@ -129,15 +131,15 @@ describe('generate platform selection', () => {
     ], () => ({ ad_text: adText, call_to_action: 'download now' }));
 
     const response = await generateBatch(2, { platform: 'tiktok', base_copy: baseCopy });
-    expect(response.status).toBe(200);
-    const body = await readJson(response);
-    expect(body).toMatchObject({ count_succeeded: 2, count_failed: 0 });
+    const body = await finishedBatch(response, token, fixture.projectA);
+    expect(body).toMatchObject({ status: 'completed', count_succeeded: 2, count_failed: 0 });
     expect(ollamaMock).toHaveBeenCalledTimes(3);
     const prompts = ollamaMock.mock.calls.map(([, prompt]) => prompt);
     expect(prompts[0]).toContain(baseCopy.ad_text);
     expect(prompts).toContainEqual(expect.stringContaining('ad_text: 102 characters (maximum 100)'));
 
     const rows = await findBatchVariations(fixture.schema, fixture.projectA, String(body.batch_id));
+    expect(body.results).toMatchObject(rows.map(row => ({ prompt_version: row.promptVersion })));
     expect(rows).toMatchObject([
       { platform: 'tiktok', fields: { ad_text: adText, call_to_action: 'DOWNLOAD_NOW' } },
       { platform: 'tiktok', fields: { ad_text: 'Join our tea tasting', call_to_action: 'LEARN_MORE' } },
@@ -145,8 +147,99 @@ describe('generate platform selection', () => {
   });
 });
 
+describe('generation progress', () => {
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it('returns before the first copy resolves and reports later items at their original indices', async () => {
+    jest.replaceProperty(process, 'env', { ...process.env, OLLAMA_CONCURRENCY: '3' });
+    let release!: (copy: CopyJson) => void;
+    const slow = new Promise<CopyJson>(resolve => { release = resolve; });
+    const fast = { ...copy('Fast'), cta: 'shop now' };
+    ollamaMock.mockReturnValueOnce(slow)
+      .mockRejectedValueOnce(new Error('Model busy'))
+      .mockResolvedValueOnce(fast);
+
+    const id = randomUUID();
+    const response = await generateBatch(3, { batch_id: id });
+    try {
+      expect(response.status).toBe(202);
+      // Retry before reading the original response, with a different count and source copy.
+      const retry = await generateBatch(1, { batch_id: ` ${id.toUpperCase()} `, base_copy: copy('Changed') });
+      expect(retry.status).toBe(202);
+      expect(await readJson(retry)).toEqual({ batch_id: id });
+      expect(ollamaMock).toHaveBeenCalledTimes(3);
+      const progress = await batchStatus(id, token, fixture.projectA);
+      expect(await readJson(progress)).toEqual({
+        batch_id: id, platform: 'meta', status: 'running', count_requested: 3, count_completed: 2,
+        items: [
+          null,
+          { status: 'failed', error: 'Model busy' },
+          { status: 'preview', fields: { ...fast, cta: 'SHOP_NOW' } },
+        ],
+        results: [],
+      });
+      expect(await findBatchVariations(fixture.schema, fixture.projectA, id)).toHaveLength(0);
+      expect(await readLatestBatch(token, fixture.projectA)).toEqual({ batch_id: id, count: 0, results: [] });
+    } finally {
+      release(copy('Slow'));
+    }
+
+    const done = await finishedBatch(response, token, fixture.projectA);
+    expect(done).not.toHaveProperty('items');
+    expect(done).toMatchObject({
+      status: 'completed', count_completed: 3, count_succeeded: 2, failed_indices: [1],
+      results: [
+        { batch_position: 0, headline: 'Slow headline' },
+        { batch_position: 1, headline: 'Fast headline', cta: 'SHOP_NOW' },
+      ],
+    });
+    const replay = await generateBatch(3, { batch_id: id });
+    expect(await finishedBatch(replay, token, fixture.projectA)).toEqual(done);
+    expect(ollamaMock).toHaveBeenCalledTimes(3);
+    expect(await findBatchVariations(fixture.schema, fixture.projectA, id)).toHaveLength(2);
+  });
+
+  it('keeps the newer batch visible when an earlier batch finishes or is retried', async () => {
+    let release!: (copy: CopyJson) => void;
+    const slow = new Promise<CopyJson>(resolve => { release = resolve; });
+    ollamaMock.mockReturnValueOnce(slow).mockResolvedValueOnce(copy('Second'));
+
+    const firstId = randomUUID();
+    const first = await generateBatch(1, { batch_id: firstId });
+    let expectedLatest: Record<string, unknown>;
+    try {
+      expect(await readLatestBatch(token, fixture.projectA)).toEqual({ batch_id: firstId, count: 0, results: [] });
+      const second = await finishedBatch(await generateBatch(1), token, fixture.projectA);
+      expect(second.results).toMatchObject([{ id: expect.any(Number), headline: 'Second headline' }]);
+      expectedLatest = { batch_id: second.batch_id, count: 1, results: second.results };
+      expect(await readLatestBatch(token, fixture.projectA)).toEqual(expectedLatest);
+    } finally {
+      release(copy('First'));
+      const done = await finishedBatch(first, token, fixture.projectA);
+      expect(done).toMatchObject({ status: 'completed', results: [{ headline: 'First headline' }] });
+    }
+    expect(await readLatestBatch(token, fixture.projectA)).toEqual(expectedLatest);
+
+    const retry = await generateBatch(1, { batch_id: firstId });
+    expect(retry.status).toBe(202);
+    expect(await readJson(retry)).toEqual({ batch_id: firstId });
+    expect(await readLatestBatch(token, fixture.projectA)).toEqual(expectedLatest);
+    expect(ollamaMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('ends the batch on invalid concurrency before starting a model call', async () => {
+    jest.replaceProperty(process, 'env', { ...process.env, OLLAMA_CONCURRENCY: '0' });
+    const done = await finishedBatch(await generateBatch(2), token, fixture.projectA);
+    expect(done).toMatchObject({
+      status: 'failed', error: 'OLLAMA_CONCURRENCY must be a positive integer.',
+      failed_indices: [0, 1], results: [],
+    });
+    expect(ollamaMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('batch generate failure handling', () => {
-  it('reports a partial failure as 200 and persists only what succeeded', async () => {
+  it('completes a partially failed batch and persists only what succeeded', async () => {
     // This case checks provider failure counts regardless of which item succeeds.
     let call = 0;
     ollamaMock.mockImplementation(async () => {
@@ -156,10 +249,9 @@ describe('batch generate failure handling', () => {
     });
 
     const response = await generateBatch(4);
-
-    expect(response.status).toBe(200);
-    const body = await readJson(response);
+    const body = await finishedBatch(response, token, fixture.projectA);
     expect(body).toMatchObject({
+      status: 'completed',
       count_requested: 4,
       count_succeeded: 1,
       count_failed: 3,
@@ -188,9 +280,9 @@ describe('batch generate failure handling', () => {
       : corrected);
 
     const response = await generateBatch(3);
-    expect(response.status).toBe(200);
-    const body = await readJson(response);
+    const body = await finishedBatch(response, token, fixture.projectA);
     expect(body).toMatchObject({
+      status: 'completed',
       count_succeeded: 2, count_failed: 1, failed_indices: [1],
       field_failures: [
         { index: 1, violations: [{ field: 'description', rule: 'max_chars', actual: 126, limit: 125 }] },
@@ -215,12 +307,12 @@ describe('batch generate failure handling', () => {
     expect(rows).toMatchObject([{ ...direct, batchPosition: 0 }, { ...corrected, batchPosition: 1 }]);
   });
 
-  it('returns 502 with both hook violations when only length checks fail', async () => {
+  it('reports both hook violations when only length checks fail', async () => {
     ollamaMock.mockResolvedValue({ ...copy('Long'), hook: Array(11).fill('word').join(' ') });
     const response = await generateBatch(1);
-    expect(response.status).toBe(502);
-    const body = await readJson(response);
+    const body = await finishedBatch(response, token, fixture.projectA);
     expect(body).toMatchObject({
+      status: 'failed',
       count_succeeded: 0, count_failed: 1, results: [], failed_indices: [0],
       field_failures: [{ index: 0, violations: [
         { field: 'hook', rule: 'max_words', actual: 11, limit: 10 },
@@ -233,7 +325,7 @@ describe('batch generate failure handling', () => {
       .resolves.toHaveLength(0);
   });
 
-  it('returns 502 with sorted failures and saves no drafts after mixed retry failures', async () => {
+  it('reports sorted failures and saves no drafts after mixed retry failures', async () => {
     const longHeadline = { ...copy('First'), headline: 'a'.repeat(41) };
     const longDescription = { ...copy('Third'), description: 'b'.repeat(127) };
     mockBatchReplies([
@@ -251,9 +343,9 @@ describe('batch generate failure handling', () => {
     });
 
     const response = await generateBatch(3);
-    expect(response.status).toBe(502);
-    const body = await readJson(response);
+    const body = await finishedBatch(response, token, fixture.projectA);
     expect(body).toMatchObject({
+      status: 'failed',
       count_succeeded: 0, count_failed: 3, results: [], failed_indices: [0, 1, 2],
       field_failures: [
         { index: 0, violations: [{ field: 'headline', rule: 'max_chars', actual: 41, limit: 40 }] },
@@ -266,26 +358,51 @@ describe('batch generate failure handling', () => {
       .resolves.toHaveLength(0);
   });
 
-  it('returns 502 and persists nothing when the whole batch fails', async () => {
+  it('persists nothing when the whole batch fails', async () => {
     ollamaMock.mockRejectedValue(new Error('model exploded'));
     const before = await countVariations(fixture.schema, {
       projectId: fixture.projectA,
     });
 
-    const response = await generateBatch(3);
-
-    expect(response.status).toBe(502);
-    await expect(readJson(response)).resolves.toMatchObject({
+    const id = randomUUID();
+    const response = await generateBatch(3, { batch_id: id });
+    const body = await finishedBatch(response, token, fixture.projectA);
+    expect(body).toMatchObject({
+      batch_id: id,
+      status: 'failed',
       count_requested: 3,
       count_succeeded: 0,
       count_failed: 3,
       results: [],
     });
+    expect(await readLatestBatch(token, fixture.projectA)).toEqual({ batch_id: id, count: 0, results: [] });
+    const replay = await generateBatch(3, { batch_id: id });
+    expect(await finishedBatch(replay, token, fixture.projectA)).toEqual(body);
+    expect(ollamaMock).toHaveBeenCalledTimes(3);
 
     const after = await countVariations(fixture.schema, {
       projectId: fixture.projectA,
     });
     expect(after).toBe(before);
+  });
+
+  it('shows a manual draft added to a failed batch without regenerating or changing the failure counts', async () => {
+    ollamaMock.mockRejectedValue(new Error('model exploded'));
+    const id = randomUUID();
+    const first = await generateBatch(1, { batch_id: id });
+    const failed = await finishedBatch(first, token, fixture.projectA);
+    expect(failed).toMatchObject({ status: 'failed', count_succeeded: 0, count_failed: 1, results: [] });
+
+    const created = await createVariation(studioRequest('/api/ad_copy_variation/variations/', {
+      token,
+      body: { project: String(fixture.projectA), source_mode: 'custom', batch_id: id, fields: copy('Manual') },
+    }));
+    expect(created.status).toBe(201);
+    const draft = await readJson(created);
+    const replay = await generateBatch(1, { batch_id: id });
+    expect(await finishedBatch(replay, token, fixture.projectA)).toEqual({ ...failed, results: [draft] });
+    expect(await readLatestBatch(token, fixture.projectA)).toEqual({ batch_id: id, count: 1, results: [draft] });
+    expect(ollamaMock).toHaveBeenCalledTimes(1);
   });
 
   it('surfaces the Ollama provider error', async () => {
@@ -297,11 +414,10 @@ describe('batch generate failure handling', () => {
     );
 
     const response = await generateBatch(2);
-
-    expect(response.status).toBe(502);
-    const body = await readJson(response);
+    const body = await finishedBatch(response, token, fixture.projectA);
 
     expect(body).toMatchObject({
+      status: 'failed',
       count_requested: 2,
       count_succeeded: 0,
       count_failed: 2,
@@ -317,9 +433,8 @@ describe('batch generate failure handling', () => {
       .mockResolvedValueOnce(copy('Mango'));
 
     const response = await generateBatch(3);
-
-    expect(response.status).toBe(200);
-    const body = await readJson(response);
+    const body = await finishedBatch(response, token, fixture.projectA);
+    expect(body.status).toBe('completed');
     const results = body.results as { id: number; batch_position: number }[];
     expect(results.map((row) => row.batch_position)).toEqual([0, 1, 2]);
     const rows = await findVariationsByIdsAnyProject(
@@ -337,21 +452,26 @@ describe('batch slug allocation', () => {
   it('persists two concurrent identical 50-item batches with unique slugs', async () => {
     ollamaMock.mockResolvedValue(copy('Same'));
 
+    const firstId = randomUUID();
+    const secondId = randomUUID();
     const [firstResponse, secondResponse] = await Promise.all([
-      generateBatch(50),
-      generateBatch(50),
+      generateBatch(50, { batch_id: firstId }),
+      generateBatch(50, { batch_id: secondId }),
     ]);
-
-    expect(firstResponse.status).toBe(200);
-    expect(secondResponse.status).toBe(200);
 
     const [firstBody, secondBody] = await Promise.all([
-      readJson(firstResponse),
-      readJson(secondResponse),
+      finishedBatch(firstResponse, token, fixture.projectA),
+      finishedBatch(secondResponse, token, fixture.projectA),
     ]);
 
-    expect(firstBody.count_succeeded).toBe(50);
-    expect(secondBody.count_succeeded).toBe(50);
+    expect(firstBody).toMatchObject({ status: 'completed', count_succeeded: 50 });
+    expect(secondBody).toMatchObject({ status: 'completed', count_succeeded: 50 });
+    expect(firstBody.batch_id).toBe(firstId);
+    expect(secondBody.batch_id).toBe(secondId);
+    const replay = await generateBatch(50, { batch_id: firstId });
+    expect(await finishedBatch(replay, token, fixture.projectA)).toEqual(firstBody);
+    expect(ollamaMock).toHaveBeenCalledTimes(100);
+    expect(await findBatchVariations(fixture.schema, fixture.projectA, firstId)).toHaveLength(50);
 
     const results = [
       ...(firstBody.results as { slug: string }[]),

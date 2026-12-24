@@ -1,15 +1,18 @@
+import { randomUUID } from 'node:crypto';
+
 import { POST as generate } from '@/app/api/ad_copy_variation/variations/generate/route';
 import { callOllamaJson } from '@/src/ai/providers/ollama';
 import { ApiError } from '@/src/platform/http';
 import { prisma } from '@/lib/prisma';
 import { BrowserlessError, fetchUrlText } from '@/lib/urlFetch';
-import { findVariationById } from '@/lib/variationStore';
+import { findBatchVariations, findVariationById } from '@/lib/variationStore';
 
 import {
   setupStudioFixture,
   teardownStudioFixture,
   type StudioFixture,
 } from './support/fixtures';
+import { batchStatus, finishedBatch } from './support/generation';
 import { readJson, studioRequest } from './support/requests';
 import { accessToken } from './support/tokens';
 
@@ -27,8 +30,7 @@ jest.mock('@/src/ai/providers/ollama', () => {
   };
 });
 
-// parseExternalUrl is the validation under test here, so only the network hop
-// is replaced.
+// Keep the real URL input and host checks at admission.
 jest.mock('@/lib/urlFetch', () => {
   const actual = jest.requireActual('@/lib/urlFetch');
   return { ...actual, fetchUrlText: jest.fn() };
@@ -51,6 +53,8 @@ afterAll(async () => {
   await teardownStudioFixture(fixture);
   await prisma.$disconnect();
 });
+
+afterEach(() => { jest.restoreAllMocks(); });
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -82,9 +86,8 @@ describe('generate with source_mode=external_url', () => {
   it('persists a draft carrying the url as source_ref', async () => {
     const response = await generateExternal();
 
-    expect(response.status).toBe(200);
-    const body = await readJson(response);
-    expect(body).toMatchObject({ count_requested: 1, count_succeeded: 1 });
+    const body = await finishedBatch(response, token, fixture.projectA);
+    expect(body).toMatchObject({ status: 'completed', count_requested: 1, count_succeeded: 1 });
     expect(fetchMock).toHaveBeenCalledWith('https://example.com/landing');
 
     const results = body.results as { id: number }[];
@@ -93,66 +96,131 @@ describe('generate with source_mode=external_url', () => {
     expect(row?.sourceRef).toBe('https://example.com/landing');
   });
 
-  it('rejects a missing url before calling out', async () => {
-    const response = await generateExternal({ url: undefined });
+  it('accepts a batch and its retry while a single fetch is still pending', async () => {
+    let release!: (text: string) => void;
+    fetchMock.mockReturnValueOnce(new Promise<string>(resolve => { release = resolve; }));
+    const request = { batch_id: randomUUID() };
+    const response = await generateExternal(request);
+    try {
+      expect(response.status).toBe(202);
+      const retry = await generateExternal(request);
+      expect(retry.status).toBe(202);
+      expect(await readJson(retry)).toEqual(request);
+      const progress = await batchStatus(request.batch_id, token, fixture.projectA);
+      expect(await readJson(progress)).toMatchObject({
+        ...request, status: 'running', count_completed: 0, results: [],
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(ollamaMock).not.toHaveBeenCalled();
+    } finally {
+      release('Landing page copy');
+    }
 
-    expect(response.status).toBe(400);
-    await expect(readJson(response)).resolves.toEqual({
-      error: 'url required for source_mode=external_url',
-    });
-    expect(fetchMock).not.toHaveBeenCalled();
+    const batch = await finishedBatch(response, token, fixture.projectA);
+    expect(batch).toMatchObject({ ...request, status: 'completed', count_succeeded: 1 });
+    expect(ollamaMock).toHaveBeenCalledTimes(1);
+    expect(await findBatchVariations(fixture.schema, fixture.projectA, request.batch_id)).toHaveLength(1);
   });
 
-  it('rejects a non-http scheme', async () => {
-    const response = await generateExternal({ url: 'ftp://example.com/file' });
+  it('reuses the accepted batch without fetching again and rechecks the URL for a new ID', async () => {
+    const request = { batch_id: randomUUID() };
+    const batch = await finishedBatch(await generateExternal(request), token, fixture.projectA);
+    expect(batch).toMatchObject({ ...request, status: 'completed' });
 
-    expect(response.status).toBe(400);
-    await expect(readJson(response)).resolves.toEqual({
-      error: 'url must be http or https',
+    fetchMock.mockRejectedValue(new ApiError(400, 'URL host resolves to a non-public address'));
+    const retry = await generateExternal(request);
+    expect(retry.status).toBe(202);
+    expect(await readJson(retry)).toEqual(request);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const fresh = { batch_id: randomUUID() };
+    const failed = await finishedBatch(await generateExternal(fresh), token, fixture.projectA);
+    expect(failed).toMatchObject({
+      ...fresh, status: 'failed', error: 'URL host resolves to a non-public address', results: [],
     });
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(ollamaMock).toHaveBeenCalledTimes(1);
   });
 
-  it('returns a rejected destination as a request error before generating copies', async () => {
-    const message = 'URL host resolves to a non-public address';
-    fetchMock.mockRejectedValueOnce(new ApiError(400, message));
+  it('returns the original failed batch on retry and only fetches again for a new ID', async () => {
+    const request = { batch_id: randomUUID() };
+    fetchMock.mockRejectedValueOnce(new BrowserlessError('Fetch failed'));
+    const failed = await finishedBatch(await generateExternal(request), token, fixture.projectA);
+    expect(failed).toMatchObject({ ...request, status: 'failed', error: 'Fetch failed', results: [] });
+    expect(await finishedBatch(await generateExternal(request), token, fixture.projectA)).toEqual(failed);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(ollamaMock).not.toHaveBeenCalled();
+    expect(await findBatchVariations(fixture.schema, fixture.projectA, request.batch_id)).toHaveLength(0);
 
-    const response = await generateExternal({ count: 2 });
+    const fresh = { batch_id: randomUUID() };
+    const batch = await finishedBatch(await generateExternal(fresh), token, fixture.projectA);
+    expect(batch).toMatchObject({ ...fresh, status: 'completed', count_succeeded: 1 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(ollamaMock).toHaveBeenCalledTimes(1);
+  });
 
+  it.each([
+    { url: undefined, error: 'url required for source_mode=external_url' },
+    { url: 'ftp://example.com/file', error: 'url must be http or https' },
+    { url: 'http://localhost/', error: 'URL host is not allowed' },
+    { url: 'http://127.0.0.1/', error: 'URL host is not allowed' },
+  ])('rejects $url without registering a batch', async ({ url, error }) => {
+    const id = randomUUID();
+    const response = await generateExternal({ url, batch_id: id });
     expect(response.status).toBe(400);
-    await expect(readJson(response)).resolves.toEqual({ error: message });
+    expect(await readJson(response)).toEqual({ error });
+    expect((await batchStatus(id, token, fixture.projectA)).status).toBe(404);
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(ollamaMock).not.toHaveBeenCalled();
   });
 
   it.each([
-    { count: 10, message: 'BROWSERLESS_BASE is required when BROWSERLESS_API_KEY is set' },
-    { count: '10', message: 'Browserless did not report the final URL and IP address' },
-  ])('returns a failed batch for $message', async ({ count, message }) => {
-    fetchMock.mockRejectedValueOnce(new BrowserlessError(message));
-
-    const response = await generateExternal({ count });
-
-    expect(response.status).toBe(502);
-    const body = await readJson(response);
-    expect(body).toMatchObject({
-      batch_id: expect.any(String),
-      count_requested: 10,
-      count_succeeded: 0,
-      count_failed: 10,
-      results: [],
-      failed_indices: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-      error: message,
-    });
+    { url: 'https://', error: 'Invalid page URL' },
+    { url: 'https://reader@example.com/', error: 'URL credentials are not allowed' },
+  ])('reports $error under the original ID without fetching', async ({ url, error }) => {
+    const id = randomUUID();
+    const response = await generateExternal({ url, batch_id: id });
+    const failed = await finishedBatch(response, token, fixture.projectA);
+    expect(failed).toMatchObject({ batch_id: id, status: 'failed', error, failed_indices: [0], results: [] });
+    // Retry with the valid default URL so a missed duplicate would trigger a fetch.
+    const retry = await generateExternal({ batch_id: id });
+    expect(await finishedBatch(retry, token, fixture.projectA)).toEqual(failed);
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(ollamaMock).not.toHaveBeenCalled();
+    expect(await findBatchVariations(fixture.schema, fixture.projectA, id)).toHaveLength(0);
   });
 
-  it('returns 502 when the model fails after a successful fetch', async () => {
+  const missingBase = 'BROWSERLESS_BASE is required when BROWSERLESS_API_KEY is set';
+  const missingAddress = 'Browserless did not report the final URL and IP address';
+  it.each([
+    { count: 10, cause: new ApiError(400, 'URL host resolves to a non-public address'), error: 'URL host resolves to a non-public address' },
+    { count: 10, cause: new ApiError(400, 'URL host is not allowed'), error: 'URL host is not allowed' },
+    { count: 10, cause: new Error('Private upstream detail'), error: 'Browserless fetch failed' },
+    { count: 10, cause: new BrowserlessError(missingBase), error: missingBase },
+    { count: '10', cause: new BrowserlessError(missingAddress), error: missingAddress },
+  ])('reports a background fetch failure as "$error" without an error log', async ({ count, cause, error }) => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    fetchMock.mockRejectedValueOnce(cause);
+    const id = randomUUID();
+    const response = await generateExternal({ count, batch_id: id });
+    const failed = await finishedBatch(response, token, fixture.projectA);
+    expect(failed).toMatchObject({
+      batch_id: id, status: 'failed', error, count_requested: 10, count_succeeded: 0, count_failed: 10,
+      failed_indices: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], results: [],
+    });
+    expect(ollamaMock).not.toHaveBeenCalled();
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it('reports a failed batch when the model fails after a successful fetch', async () => {
     ollamaMock.mockRejectedValue(new Error('model exploded'));
 
     const response = await generateExternal();
 
-    expect(response.status).toBe(502);
-    await expect(readJson(response)).resolves.toMatchObject({
+    const body = await finishedBatch(response, token, fixture.projectA);
+    expect(ollamaMock).toHaveBeenCalledTimes(1);
+    expect(body).toMatchObject({
+      status: 'failed',
       count_requested: 1,
       count_succeeded: 0,
       count_failed: 1,

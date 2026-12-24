@@ -5,6 +5,7 @@ import { requireProjectForUser } from '@/lib/projects';
 import { requireStudioContext } from '@/lib/tenant';
 import { findBatchVariations, findLatestBatchRow } from '@/lib/variationStore';
 import { serializeVariation } from '@/lib/variations';
+import { getLatestGenerationBatch } from '@/src/domains/generate/batchStore';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,7 +28,12 @@ export async function GET(request: Request) {
     );
   }
 
-  const latest = await findLatestBatchRow(auth.schema, project.projectId);
+  const batch = getLatestGenerationBatch(auth.organizationId, project.projectId);
+  if (batch?.state.status === 'running') {
+    return NextResponse.json({ batch_id: batch.batchId, count: 0, results: [] });
+  }
+
+  const latest = batch ?? await findLatestBatchRow(auth.schema, project.projectId);
   if (!latest?.batchId) {
     return NextResponse.json({ batch_id: null, count: 0, results: [] });
   }

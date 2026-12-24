@@ -4,8 +4,10 @@ import { POST as generate } from '@/app/api/ad_copy_variation/variations/generat
 import { POST as moreLikeThis } from '@/app/api/ad_copy_variation/variations/[id]/more_like_this/route';
 import { POST as regenerate } from '@/app/api/ad_copy_variation/variations/[id]/regenerate/route';
 import { prisma } from '@/lib/prisma';
+import { BrowserlessError, fetchUrlText } from '@/lib/urlFetch';
 import { findBatchVariations, findVariationById, insertVariation } from '@/lib/variationStore';
 import { callOllamaJson } from '@/src/ai/providers/ollama';
+import { ApiError } from '@/src/platform/http';
 
 import {
   createTestVariation,
@@ -14,6 +16,7 @@ import {
   type StudioFixture,
   type TestVariation,
 } from './support/fixtures';
+import { finishedBatch } from './support/generation';
 import { readJson, studioRequest } from './support/requests';
 import { accessToken } from './support/tokens';
 
@@ -29,6 +32,11 @@ jest.mock('@/src/ai/providers/ollama', () => {
     })),
   };
 });
+
+jest.mock('@/lib/urlFetch', () => ({
+  ...jest.requireActual('@/lib/urlFetch'),
+  fetchUrlText: jest.fn(),
+}));
 
 const ollamaMock = callOllamaJson as jest.MockedFunction<typeof callOllamaJson>;
 
@@ -163,7 +171,8 @@ describe('regenerate', () => {
       token,
       body: { project_id: String(fixture.projectA), source_mode: 'custom', base_copy: baseCopy },
     }));
-    const [draft] = (await readJson(generated)).results as Array<{ id: number; slug: string }>;
+    const batch = await finishedBatch(generated, token, fixture.projectA);
+    const [draft] = batch.results as Array<{ id: number; slug: string }>;
     expect((await findVariationById(fixture.schema, BigInt(draft.id)))?.baseCopy).toEqual(baseCopy);
 
     ollamaMock.mockClear();
@@ -185,6 +194,39 @@ describe('regenerate', () => {
     const response = await callRegenerate(draft.slug);
     expect(response.status).toBe(200);
     expect(ollamaMock.mock.calls[0][1]).toContain('Fixture creative title');
+  });
+
+  it.each([
+    { status: 200, error: null },
+    { status: 502, error: new BrowserlessError('Page fetch failed: status=404') },
+    { status: 400, error: new ApiError(400, 'URL host resolves to a non-public address') },
+  ])('resolves the saved URL synchronously and returns $status', async ({ status, error }) => {
+    const batchId = randomUUID();
+    const url = 'https://example.com/landing';
+    const draft = await insertVariation(fixture.schema, {
+      sourceMode: 'external_url', sourceRef: url, platform: 'meta', fields: copy('Original'),
+      instruction: '', modelName: 'fixture', promptVersion: 'fixture',
+      batchId, batchPosition: 0, status: 'draft', slug: `studio-test-${randomUUID()}`,
+      createdById: BigInt(fixture.memberUserId), creativeId: null, projectId: fixture.projectA,
+    });
+    const fetchMock = jest.mocked(fetchUrlText).mockReset();
+    if (error) fetchMock.mockRejectedValueOnce(error);
+    else fetchMock.mockResolvedValueOnce('Original landing page');
+
+    const response = await callRegenerate(draft.slug);
+    expect(fetchMock).toHaveBeenCalledWith(url);
+    expect(response.status).toBe(status);
+    const body = await readJson(response);
+    if (error) {
+      expect(body.error).toBe(error.message);
+      if (status === 502) expect(body).toMatchObject({ batch_id: batchId, count_failed: 1, results: [] });
+      expect(ollamaMock).not.toHaveBeenCalled();
+      expect(await batchRows(batchId)).toEqual([draft]);
+    } else {
+      expect(body).toMatchObject({ batch_id: batchId, count_succeeded: 1 });
+      expect(ollamaMock.mock.calls[0][1]).toContain('Original landing page');
+      expect(await batchRows(batchId)).toMatchObject([{ id: draft.id, fields: copy('Generated') }]);
+    }
   });
 
   it('denies a draft in a project the user is not a member of', async () => {

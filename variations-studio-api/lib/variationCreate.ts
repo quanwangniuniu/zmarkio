@@ -24,7 +24,7 @@ function optionalText(body: Record<string, unknown>, field: string): string {
   return value;
 }
 
-function optionalBatchId(raw: unknown): string | null {
+export function optionalBatchId(raw: unknown): string | null {
   if (raw === undefined || raw === null || raw === '') return null;
   if (typeof raw !== 'string' || !UUID_PATTERN.test(raw.trim())) {
     throw new ApiError(400, 'batch_id must be a UUID');

@@ -1,9 +1,12 @@
 import { randomUUID } from 'crypto';
+import { Prisma } from '@prisma/client';
 
 import {
-  BATCH_CONCURRENCY,
+  AI_QUOTA_MESSAGE,
   MAX_BATCH,
+  OllamaError,
   defaultCopyGenerator,
+  getOllamaConcurrency,
   type CopyGenerator,
   type CopyJson,
 } from '@/src/ai';
@@ -11,18 +14,22 @@ import { buildRetryPrompt, buildSystemPrompt } from '@/src/ai/prompts';
 import { ApiError, projectIdParam } from '@/src/platform/http';
 import type { PlatformSpec } from '@/src/platforms';
 import { applyCtaPolicy } from '@/src/platforms/cta';
-import { validateCopy, type CopyViolation } from '@/src/platforms/validateCopy';
+import { UnsupportedCopyRulesError, validateCopy, type CopyViolation } from '@/src/platforms/validateCopy';
 import { resolveRequestPlatform } from '@/lib/platforms';
 import { requireProjectForUser } from '@/lib/projects';
+import { assertSafeUrl, BrowserlessError, parseExternalUrl } from '@/lib/urlFetch';
 import { makeSlug, readSlugSource } from '@/lib/slugs';
 import { completeDraftFields } from '@/lib/variationCopy';
-import { insertVariations, type VariationInsert, type VariationRow } from '@/src/repo';
+import { optionalBatchId } from '@/lib/variationCreate';
+import { findBatchVariations, insertVariations, type VariationInsert, type VariationRow } from '@/src/repo';
 import { serializeVariation } from '@/lib/variations';
 
+import { acceptGenerationBatch, registerGenerationBatch, type BatchItem } from './batchStore';
 import { isEarlyReturn } from './types';
 import { sourceModeRegistry } from './modes';
 
 type FieldFailure = { index: number; violations: CopyViolation[] };
+type RecordItem = (index: number, item: BatchItem) => void;
 
 export type GenerateBatchResponse = {
   batch_id: string | null;
@@ -48,7 +55,8 @@ export async function generateCopies(
   spec: PlatformSpec,
   userPrompt: string,
   count: number,
-  generator: CopyGenerator
+  generator: CopyGenerator,
+  record?: RecordItem
 ): Promise<{
   copies: CopyJson[];
   failedIndices: number[];
@@ -66,9 +74,14 @@ export async function generateCopies(
     try {
       return await generator.generateCopy(systemPrompt, prompt, spec);
     } catch (err) {
-      const message = generator.getErrorMessage(err);
+      let message = generator.getErrorMessage(err);
+      // Shared batch progress must not include the upstream response body.
+      if (record && err instanceof OllamaError && err.code === 'request_failed' && message !== AI_QUOTA_MESSAGE) {
+        message = err.status ? `Ollama request failed with HTTP ${err.status}.` : 'Ollama request failed.';
+      }
       if (!providerError && message) providerError = message;
       failedIndices.push(index);
+      record?.(index, { status: 'failed', error: message ?? undefined });
       return null;
     }
   }
@@ -84,6 +97,7 @@ export async function generateCopies(
       const violations = validateCopy(spec, first);
       if (violations.length === 0) {
         ordered[index] = first;
+        record?.(index, { status: 'preview', fields: draftFields(spec, first) });
         continue;
       }
 
@@ -93,13 +107,15 @@ export async function generateCopies(
       if (finalViolations.length > 0) {
         failedIndices.push(index);
         fieldFailures.push({ index, violations: finalViolations });
+        record?.(index, { status: 'failed', violations: finalViolations });
       } else {
         ordered[index] = retry;
+        record?.(index, { status: 'preview', fields: draftFields(spec, retry) });
       }
     }
   }
 
-  const workers = Math.min(BATCH_CONCURRENCY, count);
+  const workers = Math.min(getOllamaConcurrency(), count);
   await Promise.all(Array.from({ length: workers }, () => worker()));
   failedIndices.sort((a, b) => a - b);
   fieldFailures.sort((a, b) => a.index - b.index);
@@ -116,6 +132,14 @@ type DraftSource = Pick<
   'sourceMode' | 'sourceRef' | 'instruction' | 'creativeId' | 'projectId' | 'createdById' | 'baseCopy'
 >;
 
+function draftFields(spec: PlatformSpec, copy: CopyJson) {
+  const fields = completeDraftFields(spec, copy);
+  if (spec.cta.kind !== 'none') {
+    fields[spec.cta.field] = applyCtaPolicy(spec.cta, fields[spec.cta.field]);
+  }
+  return fields;
+}
+
 function draftRows(
   spec: PlatformSpec,
   copies: CopyJson[],
@@ -124,10 +148,7 @@ function draftRows(
   modelName: string
 ): VariationInsert[] {
   return copies.map((copy, index) => {
-    const fields = completeDraftFields(spec, copy);
-    if (spec.cta.kind !== 'none') {
-      fields[spec.cta.field] = applyCtaPolicy(spec.cta, fields[spec.cta.field]);
-    }
+    const fields = draftFields(spec, copy);
     return {
       ...source,
       platform: spec.id,
@@ -149,13 +170,15 @@ export async function generateDrafts(args: {
   generator: CopyGenerator;
   batchId: string | null;
   source: DraftSource;
+  record?: RecordItem;
   save: (rows: VariationInsert[]) => Promise<VariationRow[]>;
 }): Promise<GenerateBatchResponse> {
   const { copies, failedIndices, fieldFailures, providerError } = await generateCopies(
     args.spec,
     args.userPrompt,
     args.count,
-    args.generator
+    args.generator,
+    args.record
   );
 
   const rows = draftRows(args.spec, copies, args.source, args.batchId, args.generator.modelName);
@@ -184,22 +207,18 @@ export function readCount(raw: unknown): number {
   return count;
 }
 
-export async function runCustomGenerate(args: {
+export type GenerateResponse = { batch_id: string };
+
+type GenerateArgs = {
   schema: string;
   organizationId: bigint;
   userId: number;
   body: Record<string, unknown>;
   /** Optional inject for tests / alternate providers. Defaults to Ollama. */
   generator?: CopyGenerator;
-}): Promise<GenerateBatchResponse> {
-  const generator = args.generator ?? defaultCopyGenerator;
-  const count = readCount(args.body.count);
+};
 
-  const sourceMode = args.body.source_mode;
-  if (typeof sourceMode !== 'string' || !sourceModeRegistry.has(sourceMode)) {
-    throw new ApiError(400, `unknown source_mode: ${sourceMode}`);
-  }
-
+export async function runCustomGenerate(args: GenerateArgs): Promise<GenerateResponse> {
   const project = await requireProjectForUser(
     args.schema,
     args.userId,
@@ -209,17 +228,38 @@ export async function runCustomGenerate(args: {
     throw new ApiError(project.status, project.error, project.field);
   }
 
+  const { projectId } = project;
+  const clientId = optionalBatchId(args.body.batch_id);
+  if (!clientId) return startGeneration(args, projectId, randomUUID());
+  const batchId = clientId.toLowerCase();
+  return acceptGenerationBatch({ organizationId: args.organizationId, projectId, batchId }, async () => {
+    // Even a soft-deleted row proves this ID was already used.
+    const rows = await findBatchVariations(args.schema, projectId, batchId);
+    if (rows.length) return { batch_id: batchId };
+    return startGeneration(args, projectId, batchId);
+  });
+}
+
+async function startGeneration(args: GenerateArgs, projectId: bigint, batchId: string): Promise<GenerateResponse> {
+  const generator = args.generator ?? defaultCopyGenerator;
+  const count = readCount(args.body.count);
+
+  const sourceMode = args.body.source_mode;
+  if (typeof sourceMode !== 'string' || !sourceModeRegistry.has(sourceMode)) {
+    throw new ApiError(400, `unknown source_mode: ${sourceMode}`);
+  }
+
   const instruction =
     typeof args.body.instruction === 'string' ? args.body.instruction : '';
 
   const spec = resolveRequestPlatform(args.body.platform);
   const handler = sourceModeRegistry.get(sourceMode)!;
-  const modeResult = await handler.resolve(
+  const resolveSource = () => handler.resolve(
     {
       schema: args.schema,
       organizationId: args.organizationId,
       userId: args.userId,
-      projectId: project.projectId,
+      projectId,
       count,
       instruction,
       spec,
@@ -227,24 +267,68 @@ export async function runCustomGenerate(args: {
     args.body
   );
 
-  if (isEarlyReturn(modeResult)) return modeResult.response;
+  // Keep local URL rejections on the POST. DNS and page requests wait for acceptance.
+  const prepared = sourceMode === 'external_url' ? null : await resolveSource();
+  let urlFailure: string | undefined;
+  if (!prepared) {
+    try {
+      assertSafeUrl(parseExternalUrl(args.body.url));
+    } catch (error) {
+      if (!(error instanceof BrowserlessError)) throw error;
+      urlFailure = error.message;
+    }
+  }
 
-  return generateDrafts({
-    spec,
-    userPrompt: modeResult.userPrompt,
-    count,
-    generator,
-    batchId: randomUUID(),
-    source: {
-      sourceMode,
-      sourceRef: modeResult.sourceRef,
-      instruction,
-      creativeId: modeResult.creativeId,
-      projectId: project.projectId,
-      createdById: BigInt(args.userId),
-      baseCopy: modeResult.baseCopy ?? null,
-    },
-    // insertVariations opens the transaction itself when no client is passed.
-    save: (rows) => insertVariations(args.schema, rows),
+  const batch = registerGenerationBatch({
+    organizationId: args.organizationId, projectId, batchId, platform: spec.id, count,
   });
+  if (!batch) return { batch_id: batchId };
+
+  const run = async () => {
+    if (urlFailure) return batch.fail(urlFailure);
+    let modeResult = prepared;
+    if (!modeResult) {
+      try {
+        modeResult = await resolveSource();
+      } catch (error) {
+        if (error instanceof ApiError) return batch.fail(error.message);
+        throw error;
+      }
+    }
+    if (isEarlyReturn(modeResult)) return batch.fail(modeResult.response.error ?? 'Browserless fetch failed');
+
+    const result = await generateDrafts({
+      spec,
+      userPrompt: modeResult.userPrompt,
+      count,
+      generator,
+      batchId,
+      record: batch.record,
+      source: {
+        sourceMode,
+        sourceRef: modeResult.sourceRef,
+        instruction,
+        creativeId: modeResult.creativeId,
+        projectId,
+        createdById: BigInt(args.userId),
+        baseCopy: modeResult.baseCopy ?? null,
+      },
+      // insertVariations opens the transaction itself when no client is passed.
+      save: (rows) => insertVariations(args.schema, rows),
+    });
+    batch.finish(result);
+  };
+
+  void run().catch((error: unknown) => {
+    batch.fail(error instanceof OllamaError ? error.message : 'Batch generation failed.');
+    const sqlState = error instanceof Prisma.PrismaClientKnownRequestError ? error.meta?.code : undefined;
+    console.error('Studio batch generation failed', {
+      batchId, platform: spec.id,
+      error: error instanceof Error ? error.name : 'Unknown',
+      message: error instanceof UnsupportedCopyRulesError ? error.message : undefined,
+      code: error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : undefined,
+      sqlState: typeof sqlState === 'string' && /^[0-9A-Z]{5}$/.test(sqlState) ? sqlState : undefined,
+    });
+  });
+  return { batch_id: batchId };
 }

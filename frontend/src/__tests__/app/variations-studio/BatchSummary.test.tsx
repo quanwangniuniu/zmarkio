@@ -1,9 +1,9 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import toast from 'react-hot-toast';
 import VariationsStudioPage from '@/app/(project)/variations-studio/page';
 import api from '@/lib/api';
-import type { StudioPlatformSpec } from '@/types/adCopyVariation';
+import type { GenerateVariationRequest, StudioPlatformSpec } from '@/types/adCopyVariation';
 
 jest.mock('@/components/auth/ProtectedRoute', () => ({
   ProtectedRoute: ({ children }: React.PropsWithChildren) => children,
@@ -13,9 +13,12 @@ jest.mock('@/components/dashboard/DashboardLayout', () => ({
   default: ({ children }: React.PropsWithChildren) => children,
 }));
 jest.mock('@/lib/buildUrl', () => ({ useBuildUrl: () => (path: string) => path }));
+let mockSearch = '';
+jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(mockSearch) }));
+let mockProjectId = 1;
 jest.mock('@/lib/projectStore', () => ({
   useProjectStore: (select: (state: { activeProject: { id: number }; hasHydrated: boolean }) => unknown) =>
-    select({ activeProject: { id: 1 }, hasHydrated: true }),
+    select({ activeProject: { id: mockProjectId }, hasHydrated: true }),
 }));
 jest.mock('react-hot-toast', () => ({
   __esModule: true,
@@ -53,20 +56,53 @@ const textDraft = {
 };
 
 const failedBatch = {
-  batch_id: 'batch-1', count_requested: 2, count_succeeded: 0, count_failed: 2,
+  count_requested: 2, count_succeeded: 0, count_failed: 2,
   results: [], failed_indices: [0, 1],
+};
+const runningBatch = {
+  status: 'running', count_requested: 3, count_completed: 2, results: [],
+  items: [
+    null,
+    { status: 'failed', error: 'No copy returned' },
+    { status: 'preview', fields: { ...metaCopy, headline: 'Third preview' } },
+  ],
 };
 const headlineFailure = {
   index: 1, violations: [{ field: 'headline', rule: 'max_chars', actual: 43, limit: 40 }],
 };
 
-async function generate(status: 200 | 502, data: unknown) {
-  jest.spyOn(api, 'post').mockImplementation(async url => {
+type BatchResult = Omit<typeof failedBatch, 'results'> & {
+  results: (typeof metaDraft | typeof textDraft)[];
+  field_failures?: unknown[];
+  error?: string;
+};
+
+function acceptBatch(body: unknown, batch: BatchResult) {
+  const { batch_id, platform } = body as { batch_id: string; platform: string };
+  expect(batch_id).toMatch(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i);
+  jest.mocked(api.get).mockImplementationOnce(async (url, config) => {
+    expect(url).toBe(`${draftsUrl}batch/${batch_id}/status/`);
+    expect(config?.params).toEqual({ project_id: 1 });
+    return { data: {
+      ...batch, batch_id, platform, count_completed: batch.count_requested,
+      status: batch.count_succeeded ? 'completed' : 'failed',
+      results: batch.results.map(row => ({ ...row, batch_id })),
+    } };
+  });
+  return { status: 202, data: { batch_id } };
+}
+
+function acceptDraft(body: unknown, draft: typeof metaDraft | typeof textDraft) {
+  return acceptBatch(body, {
+    count_requested: 1, count_succeeded: 1, count_failed: 0, results: [draft], failed_indices: [],
+  });
+}
+
+async function generate(batch: BatchResult) {
+  jest.spyOn(api, 'post').mockImplementation(async (url, body) => {
     if (url === '/api/ad_copy_variation/initialize/') return { data: {} };
     if (url !== '/api/ad_copy_variation/variations/generate/') throw new Error(`Unexpected POST ${url}`);
-    const response = { data, status };
-    if (status === 502) return Promise.reject({ isAxiosError: true, response });
-    return response;
+    return acceptBatch(body, batch);
   });
 
   const { container } = render(<VariationsStudioPage />);
@@ -79,8 +115,11 @@ async function generate(status: 200 | 502, data: unknown) {
 }
 
 beforeEach(() => {
+  mockSearch = '';
+  mockProjectId = 1;
   jest.spyOn(api, 'get').mockImplementation(async url => {
     if (url === platformsUrl) return { data: { platforms } };
+    if (url === '/api/meta_ads/creatives/creative-a/') return { data: { id: 42, title: 'Creative A' } };
     throw new Error(`Unexpected GET ${url}`);
   });
 });
@@ -90,8 +129,214 @@ afterEach(() => {
   jest.clearAllMocks();
 });
 
+it('keeps out-of-order previews read-only until saved drafts replace them', async () => {
+  jest.spyOn(api, 'post').mockImplementation(async (url, body) => {
+    if (url === '/api/ad_copy_variation/initialize/') return { data: {} };
+    if (url !== `${draftsUrl}generate/`) throw new Error(`Unexpected POST ${url}`);
+    const { batch_id, platform } = body as GenerateVariationRequest;
+    jest.mocked(api.get).mockResolvedValueOnce({ data: { ...runningBatch, batch_id, platform } });
+    return acceptBatch(body, {
+      count_requested: 3, count_succeeded: 1, count_failed: 2, failed_indices: [0, 1], results: [metaDraft],
+    });
+  });
+  render(<VariationsStudioPage />);
+  await screen.findByRole('textbox', { name: 'Headline' });
+  fireEvent.change(screen.getByLabelText('Custom count'), { target: { value: '3' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 3 variations' }));
+
+  expect(await screen.findByText(/2 of 3 completed/)).toBeVisible();
+  const [failure, preview] = screen.getAllByRole('article');
+  expect(failure).toHaveTextContent(/Variation 2.*No copy returned/);
+  expect(preview).toHaveTextContent(/Variation 3.*Preview.*Third preview/);
+  expect(screen.queryByRole('button', { name: /Edit variation|Review selected/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+
+  expect(await screen.findByText('Saved headline', {}, { timeout: 3000 })).toBeVisible();
+  expect(screen.queryByText('Third preview')).not.toBeInTheDocument();
+  expect(screen.queryByText(/2 of 3 completed/)).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Edit variation 1' })).toBeEnabled();
+  expect(screen.getByRole('checkbox', { name: 'Select variation 1 for review' })).toBeEnabled();
+});
+
+it.each(['timeout', 'invalid receipt', 502, 504])('reuses the ID after %s and gives Generate more a fresh ID', async failure => {
+  const attempts: GenerateVariationRequest[] = [];
+  jest.spyOn(api, 'post').mockImplementation(async (url, body) => {
+    if (url === '/api/ad_copy_variation/initialize/') return { data: {} };
+    if (url !== `${draftsUrl}generate/`) throw new Error(`Unexpected POST ${url}`);
+    attempts.push(body as GenerateVariationRequest);
+    if (attempts.length === 1) {
+      if (failure === 'invalid receipt') return { status: 202, data: {} };
+      if (typeof failure === 'number') throw { isAxiosError: true, response: { status: failure } };
+      return Promise.reject({ isAxiosError: true, code: 'ECONNABORTED' });
+    }
+    return acceptDraft(body, { ...metaDraft, id: attempts.length });
+  });
+  render(<VariationsStudioPage />);
+  const headline = await screen.findByRole('textbox', { name: 'Headline' });
+  fireEvent.change(headline, { target: { value: 'Original' } });
+  fireEvent.change(screen.getByLabelText('Custom count'), { target: { value: '1' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 variation' }));
+  const retry = await screen.findByRole('button', { name: 'Retry submission' });
+  fireEvent.change(headline, { target: { value: 'Changed' } });
+  fireEvent.click(retry);
+  await screen.findByRole('article');
+  expect(attempts[0].base_copy).toEqual({ headline: 'Original' });
+  expect(attempts[1]).toEqual(attempts[0]);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 more' }));
+  await screen.findByRole('button', { name: 'Edit variation 2' });
+  expect(attempts).toHaveLength(3);
+  expect(attempts[2].batch_id).not.toBe(attempts[0].batch_id);
+  expect(attempts[2].base_copy).toEqual({ headline: 'Changed' });
+});
+
+it('keeps the original submission when the platform changes before retry', async () => {
+  const post = jest.spyOn(api, 'post').mockImplementation(async (url, body) => {
+    if (url === '/api/ad_copy_variation/initialize/') return { data: {} };
+    return acceptDraft(body, metaDraft);
+  });
+  render(<VariationsStudioPage />);
+  await screen.findByRole('textbox', { name: 'Headline' });
+  post.mockResolvedValueOnce({ data: {} }).mockRejectedValueOnce({ isAxiosError: true, code: 'ECONNABORTED' });
+  fireEvent.change(screen.getByLabelText('Custom count'), { target: { value: '1' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 variation' }));
+  await screen.findByRole('button', { name: 'Retry submission' });
+  fireEvent.change(screen.getByLabelText('Platform'), { target: { value: 'text_only' } });
+  expect(screen.getByRole('button', { name: 'Generate 1 variation' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry submission' }));
+  await screen.findByText('Saved headline');
+  const attempts = post.mock.calls.filter(([url]) => url === `${draftsUrl}generate/`);
+  expect(attempts).toHaveLength(2);
+  expect(attempts[1][1]).toEqual(attempts[0][1]);
+  expect(attempts[1][1]).toMatchObject({ platform: 'meta' });
+});
+
+it('allows a new submission after a 400 without offering a retry', async () => {
+  jest.spyOn(api, 'post').mockResolvedValueOnce({ data: {} }).mockRejectedValueOnce({
+    isAxiosError: true, response: { status: 400, data: { error: 'Invalid source' } },
+  });
+  render(<VariationsStudioPage />);
+  await screen.findByRole('textbox', { name: 'Headline' });
+  const generate = screen.getByRole('button', { name: 'Generate 10 variations' });
+  fireEvent.click(generate);
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Invalid source'));
+  expect(screen.queryByRole('button', { name: 'Retry submission' })).not.toBeInTheDocument();
+  expect(generate).toBeEnabled();
+});
+
+it.each(['completed', 'failed'])('varies reconnect and polling delays and stops when %s', async status => {
+  const post = jest.spyOn(api, 'post').mockImplementation(async (url, body) => {
+    if (url === '/api/ad_copy_variation/initialize/') return { data: {} };
+    const { batch_id, platform } = body as GenerateVariationRequest;
+    jest.mocked(api.get)
+      .mockRejectedValueOnce({ isAxiosError: true, message: 'Offline' })
+      .mockResolvedValueOnce({ data: {
+        batch_id, platform, status: 'running', count_requested: 1, count_completed: 0, items: [null],
+      } });
+    if (status === 'failed') return acceptBatch(body, {
+      count_requested: 1, count_succeeded: 0, count_failed: 1, failed_indices: [0], results: [], error: 'Fetch failed',
+    });
+    return acceptDraft(body, metaDraft);
+  });
+  render(<VariationsStudioPage />);
+  await screen.findByRole('textbox', { name: 'Headline' });
+  fireEvent.change(screen.getByLabelText('Custom count'), { target: { value: '1' } });
+  const polls = () => jest.mocked(api.get).mock.calls.map(([url]) => url).filter(url => url.endsWith('/status/'));
+  const advance = (ms: number) => act(async () => { jest.advanceTimersByTime(ms); });
+  jest.useFakeTimers();
+  try {
+    const random = jest.spyOn(Math, 'random').mockReturnValue(0);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Generate 1 variation' })); });
+    expect(screen.getByText(/Connection interrupted/)).toBeVisible();
+    random.mockReturnValue(0.9999);
+    await advance(1199);
+    expect(polls()).toHaveLength(1);
+    await advance(1);
+    expect(polls()).toHaveLength(2);
+    await advance(1799);
+    expect(polls()).toHaveLength(2);
+    await advance(1);
+    expect(screen.getByText(status === 'failed' ? 'Fetch failed' : 'Saved headline')).toBeVisible();
+    await advance(2000);
+    const [url] = polls();
+    expect(polls()).toEqual([url, url, url]);
+    expect(post.mock.calls.filter(([url]) => url.endsWith('/generate/'))).toHaveLength(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it.each(['clear', 'source', 'project', 'unmount'])('ignores a late response after %s', async action => {
+  let finish!: () => void;
+  let signal: AbortSignal | undefined;
+  jest.spyOn(api, 'post').mockImplementation(async (url, body) => {
+    if (url === '/api/ad_copy_variation/initialize/') return { data: {} };
+    const { batch_id, platform } = body as GenerateVariationRequest;
+    jest.mocked(api.get).mockImplementationOnce((_, config) => {
+      signal = config?.signal as AbortSignal;
+      return new Promise(resolve => {
+        finish = () => resolve({ data: {
+          ...failedBatch, batch_id, platform, status: 'failed', count_completed: 2, error: 'Late batch',
+        } });
+      });
+    });
+    return { status: 202, data: { batch_id } };
+  });
+  const view = render(<VariationsStudioPage />);
+  await screen.findByRole('textbox', { name: 'Headline' });
+  fireEvent.change(screen.getByLabelText('Custom count'), { target: { value: '2' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 2 variations' }));
+  await waitFor(() => expect(signal?.aborted).toBe(false));
+  if (action === 'clear') fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+  if (action === 'source') fireEvent.mouseDown(screen.getByRole('tab', { name: 'External URL' }));
+  if (action === 'project') {
+    mockProjectId = 2;
+    view.rerender(<VariationsStudioPage />);
+  }
+  if (action === 'unmount') view.unmount();
+  expect(signal?.aborted).toBe(true);
+  await act(async () => finish());
+  expect(toast.error).not.toHaveBeenCalled();
+  expect(screen.queryByText('Late batch')).not.toBeInTheDocument();
+});
+
+it('keeps the loaded creative and its poll when the sidebar removes the query parameter', async () => {
+  mockSearch = 'creative=creative-a';
+  const get = jest.mocked(api.get);
+  jest.spyOn(api, 'post').mockImplementation(async (url, body) => {
+    if (url === '/api/ad_copy_variation/initialize/') return { data: {} };
+    const { batch_id, platform } = body as GenerateVariationRequest;
+    get.mockResolvedValueOnce({ data: { ...runningBatch, batch_id, platform } });
+    return acceptBatch(body, {
+      count_requested: 3, count_succeeded: 1, count_failed: 2, failed_indices: [0, 1],
+      results: [{ ...metaDraft, source_mode: 'existing' }],
+    });
+  });
+  const view = render(<VariationsStudioPage />);
+  await screen.findByText('Creative A');
+  fireEvent.change(screen.getByLabelText('Custom count'), { target: { value: '3' } });
+  jest.useFakeTimers();
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Generate 3 variations' }));
+    await screen.findByText('Third preview');
+    expect(api.post).toHaveBeenCalledWith(`${draftsUrl}generate/`, expect.objectContaining({
+      project_id: 1, source_mode: 'existing', creative_id: 42,
+    }), expect.anything());
+    const signal = get.mock.calls.at(-1)![1]?.signal;
+    mockSearch = '';
+    view.rerender(<VariationsStudioPage />);
+    expect(screen.getByText('Creative A')).toBeVisible();
+    expect(screen.getByText('Third preview')).toBeVisible();
+    expect(signal?.aborted).toBe(false);
+    await screen.findByText('Saved headline', {}, { timeout: 3000 });
+    expect(get.mock.calls.at(-1)![1]?.signal).toBe(signal);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it('shows the original failed item number beside a saved card on partial success', async () => {
-  const container = await generate(200, {
+  const container = await generate({
     ...failedBatch, count_succeeded: 1, count_failed: 1, failed_indices: [1],
     results: [metaDraft],
     field_failures: [headlineFailure],
@@ -102,8 +347,8 @@ it('shows the original failed item number beside a saved card on partial success
   expect(container).toHaveTextContent(/Item 2 in this batch was not saved.*headline: 43 characters \(maximum 40\)/i);
 });
 
-it('shows each failed item and both hook limits on a 502 without cards', async () => {
-  await generate(502, {
+it('shows each failed item and both hook limits on a failed batch without cards', async () => {
+  await generate({
     ...failedBatch,
     field_failures: [{
       index: 0,
@@ -122,8 +367,8 @@ it('shows each failed item and both hook limits on a 502 without cards', async (
   expect(screen.queryByText(/more” to retry/)).not.toBeInTheDocument();
 });
 
-it('shows the provider error alongside a field failure on a mixed 502', async () => {
-  const container = await generate(502, {
+it('shows the provider error alongside a field failure on a failed batch', async () => {
+  const container = await generate({
     ...failedBatch, error: 'Ollama disconnected', field_failures: [headlineFailure],
   });
 
@@ -132,7 +377,7 @@ it('shows the provider error alongside a field failure on a mixed 502', async ()
 });
 
 it('shows the readable details for an item with an unfamiliar rule', async () => {
-  await generate(502, {
+  await generate({
     ...failedBatch,
     field_failures: [{
       ...headlineFailure,
@@ -151,7 +396,7 @@ it('shows the readable details for an item with an unfamiliar rule', async () =>
 
 it('shows only the provider error when Ollama reports a failure', async () => {
   const error = 'Ollama disconnected';
-  const container = await generate(502, { ...failedBatch, error });
+  const container = await generate({ ...failedBatch, error });
 
   expect(screen.getByText(error)).toBeInTheDocument();
   expect(toast.error).toHaveBeenCalledWith(error);
@@ -160,10 +405,37 @@ it('shows only the provider error when Ollama reports a failure', async () => {
 });
 
 it('shows the counts and retry hint when there are no failure details', async () => {
-  const container = await generate(502, failedBatch);
+  const container = await generate(failedBatch);
 
   expect(container).toHaveTextContent('0 of 2 succeeded. 2 failed. Click “Generate 2 more” to retry.');
   expect(container).not.toHaveTextContent(/Item \d+ in this batch/i);
+});
+
+it('shows a URL fetch failure from the accepted batch without offering a retry', async () => {
+  const error = 'Browserless fetch failed';
+  const url = 'https://example.com/ad';
+  const post = jest.spyOn(api, 'post').mockImplementation(async (path, body) => {
+    if (path === '/api/ad_copy_variation/initialize/') return { data: {} };
+    return acceptBatch(body, { ...failedBatch, error });
+  });
+  render(<VariationsStudioPage />);
+  await screen.findByRole('textbox', { name: 'Headline' });
+  fireEvent.mouseDown(screen.getByRole('tab', { name: 'External URL' }));
+  const source = within(screen.getByRole('tabpanel', { name: 'External URL' }));
+  fireEvent.change(source.getByRole('textbox'), { target: { value: url } });
+  fireEvent.change(screen.getByLabelText('Custom count'), { target: { value: '2' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 2 variations' }));
+
+  expect(await screen.findByText(error)).toBeVisible();
+  expect(toast.error).toHaveBeenCalledWith(error);
+  expect(post).toHaveBeenCalledWith(`${draftsUrl}generate/`, expect.objectContaining({
+    source_mode: 'external_url', url, count: 2,
+  }), expect.anything());
+  const { batch_id } = post.mock.calls.at(-1)![1] as GenerateVariationRequest;
+  expect(jest.mocked(api.get).mock.calls.filter(([url]) => url === `${draftsUrl}batch/${batch_id}/status/`)).toHaveLength(1);
+  expect(screen.queryByText(/0 of 2 succeeded|Item \d+ in this batch/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Retry submission' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('article')).not.toBeInTheDocument();
 });
 
 it('disables generation and explains why drafts are unavailable when platform discovery fails', async () => {
@@ -196,7 +468,7 @@ it('shows repeated field limits and disables both generation actions on a select
     ],
   };
   jest.mocked(api.get).mockResolvedValueOnce({ data: { platforms: [platforms[0], assetGroups] } });
-  await generate(200, { ...failedBatch, count_succeeded: 1, count_failed: 1, failed_indices: [1], results: [metaDraft] });
+  await generate({ ...failedBatch, count_succeeded: 1, count_failed: 1, failed_indices: [1], results: [metaDraft] });
   const metaCard = within(await screen.findByRole('article'));
   const platform = screen.getByRole('combobox', { name: 'Platform' });
   const generateNew = screen.getByRole('button', { name: 'Generate 2 variations' });
@@ -277,14 +549,11 @@ it('previews weighted text and lets a saved selection-only draft be reviewed whi
 
 it('uses the selected platform for generation and each saved card’s own fields for display and editing', async () => {
   const drafts = [textDraft, metaDraft];
-  const post = jest.spyOn(api, 'post').mockImplementation(async url => {
+  const post = jest.spyOn(api, 'post').mockImplementation(async (url, body) => {
     if (url === '/api/ad_copy_variation/initialize/') return { data: {} };
     const draft = drafts.shift();
     if (url !== `${draftsUrl}generate/` || !draft) throw new Error(`Unexpected POST ${url}`);
-    return { data: {
-      batch_id: draft.batch_id, count_requested: 1, count_succeeded: 1,
-      count_failed: 0, results: [draft], failed_indices: [],
-    } };
+    return acceptDraft(body, draft);
   });
   const edited = { ...textDraft.fields, main_line: 'Edited on the card' };
   const patch = jest.spyOn(api, 'patch').mockResolvedValue({ data: { ...textDraft, fields: edited } });
@@ -364,12 +633,9 @@ it('generates with the first registered platform and opens reviewed drafts on th
   const reviewed = { ...textDraft, status: 'reviewed' };
   const get = jest.mocked(api.get);
   get.mockResolvedValueOnce({ data: { platforms: [platforms[1], { ...platforms[0], id: 'other', display_name: 'Other' }] } });
-  const post = jest.spyOn(api, 'post').mockImplementation(async url => {
+  const post = jest.spyOn(api, 'post').mockImplementation(async (url, body) => {
     if (url === '/api/ad_copy_variation/initialize/') return { data: {} };
-    if (url === `${draftsUrl}generate/`) return { data: {
-      batch_id: textDraft.batch_id, count_requested: 1, count_succeeded: 1,
-      count_failed: 0, results: [textDraft], failed_indices: [],
-    } };
+    if (url === `${draftsUrl}generate/`) return acceptDraft(body, textDraft);
     if (url === `${draftsUrl}review_batch/`) return { data: { reviewed_count: 1, results: [reviewed] } };
     throw new Error(`Unexpected POST ${url}`);
   });
@@ -396,7 +662,326 @@ it('generates with the first registered platform and opens reviewed drafts on th
   expect(screen.getByRole('combobox', { name: 'Platform' })).toHaveValue('other');
 });
 
+async function editFirstCard() {
+  render(<VariationsStudioPage />);
+  await screen.findByRole('textbox', { name: 'Headline' });
+  const count = screen.getByLabelText('Custom count');
+  fireEvent.change(count, { target: { value: '1' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 variation' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit variation 1' }));
+  const card = within(screen.getByRole('article'));
+  fireEvent.change(card.getByRole('textbox', { name: 'Headline' }), { target: { value: 'Unsaved edit' } });
+  return count;
+}
+
+it.each(['completion', '504'])('keeps the append when Latest arrives after %s', async outcome => {
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+  const get = jest.mocked(api.get);
+  const attempts: GenerateVariationRequest[] = [];
+  let rejectPost!: () => void;
+  jest.spyOn(api, 'post').mockImplementation(async (url, body) => {
+    if (url === '/api/ad_copy_variation/initialize/') return { data: {} };
+    const request = body as GenerateVariationRequest;
+    attempts.push(request);
+    if (attempts.length === 1) return acceptDraft(body, metaDraft);
+    if (outcome === '504') return new Promise((_, reject) => {
+      rejectPost = () => reject({ isAxiosError: true, response: { status: 504 } });
+    });
+    const { batch_id, platform } = request;
+    get.mockResolvedValueOnce({ data: {
+      batch_id, platform, status: 'running', count_requested: 1, count_completed: 0, items: [null],
+    } });
+    return { status: 202, data: { batch_id } };
+  });
+  await editFirstCard();
+  jest.useFakeTimers();
+  try {
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Generate 1 more' })); });
+    const latest = await openDraftList();
+    const { batch_id } = attempts[1];
+    let releaseLatest!: () => void;
+    get.mockImplementationOnce(() => new Promise(resolve => {
+      releaseLatest = () => resolve({ data: { batch_id, results: [], count: 0 } });
+    }));
+    fireEvent.click(latest);
+    acceptDraft(attempts[1], {
+      ...metaDraft, id: 8, slug: 'appended', fields: { ...metaCopy, headline: 'Appended headline' },
+    });
+    if (outcome === '504') await act(async () => rejectPost());
+    else await act(async () => { jest.advanceTimersByTime(2000); });
+    await act(async () => releaseLatest());
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue('Unsaved edit')).toBeVisible();
+    expect(screen.getByText('Appended headline')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Retry submission' })).not.toBeInTheDocument();
+    expect(get.mock.calls.filter(([url]) => url === `${draftsUrl}batch/${batch_id}/status/`))
+      .toHaveLength(outcome === '504' ? 1 : 2);
+    expect(attempts).toHaveLength(2);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('keeps the edited card and the original poll when Latest batch finds the active append', async () => {
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+  const get = jest.mocked(api.get);
+  const post = jest.spyOn(api, 'post').mockImplementation(async (url, body) => {
+    if (url === '/api/ad_copy_variation/initialize/') return { data: {} };
+    if (url !== `${draftsUrl}generate/`) throw new Error(`Unexpected POST ${url}`);
+    const { batch_id, platform, count } = body as GenerateVariationRequest;
+    if (count === 1) return acceptDraft(body, metaDraft);
+    get.mockResolvedValueOnce({ data: { ...runningBatch, batch_id, platform } })
+      .mockResolvedValueOnce({ data: { results: [metaDraft], count: 1 } })
+      .mockResolvedValueOnce({ data: { batch_id, results: [], count: 0 } });
+    return acceptBatch(body, {
+      count_requested: 3, count_succeeded: 1, count_failed: 2, failed_indices: [0, 1],
+      results: [{ ...metaDraft, id: 8, slug: 'appended', fields: { ...metaCopy, headline: 'Appended headline' } }],
+    });
+  });
+  const count = await editFirstCard();
+
+  jest.useFakeTimers();
+  try {
+    fireEvent.change(count, { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate 3 more' }));
+    await screen.findByText('Third preview');
+    const [statusUrl, config] = get.mock.calls.at(-1)!;
+    const polls = () => get.mock.calls.filter(([url]) => url === statusUrl);
+    fireEvent.click(screen.getByRole('button', { name: 'AI Drafts' }));
+    await screen.findByText('Saved headline');
+    fireEvent.click(screen.getByRole('button', { name: 'Latest batch' }));
+    expect(await screen.findByText('Third preview')).toBeVisible();
+    expect(screen.getByDisplayValue('Unsaved edit')).toBeVisible();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(config?.signal?.aborted).toBe(false);
+    expect(polls()).toHaveLength(1);
+
+    await screen.findByText('Appended headline', {}, { timeout: 3000 });
+    expect(screen.getAllByRole('article')).toHaveLength(2);
+    expect(screen.getByDisplayValue('Unsaved edit')).toBeVisible();
+    expect(polls()).toHaveLength(2);
+    expect(polls()[1][1]?.signal).toBe(config?.signal);
+    expect(post.mock.calls.filter(([url]) => url === `${draftsUrl}generate/`)).toHaveLength(2);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it.each([
+  { batch: runningBatch, message: 'Third preview' },
+  { batch: { ...failedBatch, status: 'failed', count_completed: 2, error: 'No drafts generated' }, message: 'No drafts generated' },
+])('resumes a $batch.status latest batch without submitting it again', async ({ batch, message }) => {
+  const batch_id = '06047696-ec39-45e9-80b1-4920ea8b08cc';
+  const get = jest.mocked(api.get);
+  const post = jest.spyOn(api, 'post').mockResolvedValue({ data: {} });
+  render(<VariationsStudioPage />);
+  await screen.findByRole('textbox', { name: 'Headline' });
+  get.mockResolvedValueOnce({ data: { results: [], count: 0 } })
+    .mockResolvedValueOnce({ data: { batch_id, results: [], count: 0 } })
+    .mockResolvedValueOnce({ data: { ...batch, batch_id, platform: 'meta' } });
+  fireEvent.click(screen.getByRole('button', { name: 'AI Drafts' }));
+  const latest = screen.getByRole('button', { name: 'Latest batch' });
+  await waitFor(() => expect(latest).toBeEnabled());
+  post.mockClear();
+  fireEvent.click(latest);
+
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Generate' })).toHaveAttribute('aria-current', 'page');
+  expect(get).toHaveBeenCalledWith(`${draftsUrl}batch/${batch_id}/status/`, expect.objectContaining({ params: { project_id: 1 } }));
+  expect(post).not.toHaveBeenCalled();
+});
+
+it.each([
+  { saved: true, editRow: false },
+  { saved: false, editRow: false },
+  { saved: false, editRow: true },
+])('recovers a lost append receipt through Latest without another POST (saved: $saved, editing row: $editRow)', async ({ saved, editRow }) => {
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+  const get = jest.mocked(api.get);
+  const attempts: GenerateVariationRequest[] = [];
+  jest.spyOn(api, 'post').mockImplementation(async (url, body) => {
+    if (url === '/api/ad_copy_variation/initialize/') return { data: {} };
+    attempts.push(body as GenerateVariationRequest);
+    if (attempts.length === 1) return acceptDraft(body, metaDraft);
+    return Promise.reject({ isAxiosError: true, response: { status: 504 } });
+  });
+  await editFirstCard();
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 more' }));
+  await screen.findByRole('button', { name: 'Retry submission' });
+  const appendedId = attempts[1].batch_id!;
+  const appended = {
+    ...metaDraft, id: 8, batch_id: appendedId, slug: 'appended', fields: { ...metaCopy, headline: 'Appended headline' },
+  };
+  get.mockResolvedValueOnce({ data: { results: [metaDraft], count: 1 } })
+    .mockResolvedValueOnce({ data: { batch_id: appendedId, results: saved ? [appended] : [], count: saved ? 1 : 0 } });
+  if (editRow) get.mockResolvedValueOnce({ data: { batch_id: appendedId, results: [], count: 0 } });
+  acceptDraft(attempts[1], appended);
+  if (saved) get.mockResolvedValueOnce({ data: { results: [appended], count: 1 } });
+  fireEvent.click(screen.getByRole('button', { name: 'AI Drafts' }));
+  await screen.findByText('Saved headline');
+  if (editRow) {
+    fireEvent.click(screen.getByRole('button', { name: 'Edit draft 7' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Headline' }), { target: { value: 'Unsent row' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Latest batch' }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(screen.getByDisplayValue('Unsent row')).toBeVisible();
+    expect(get.mock.calls.some(([url]) => url.includes(appendedId))).toBe(false);
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Latest batch' }));
+  await screen.findByText('Appended headline');
+  expect(confirm).toHaveBeenCalledTimes(editRow ? 2 : 0);
+  if (saved) {
+    expect(screen.getByRole('button', { name: 'AI Drafts' })).toHaveAttribute('aria-current', 'page');
+    fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
+  }
+  expect(screen.getByDisplayValue('Unsaved edit')).toBeVisible();
+  expect(screen.getAllByRole('article')).toHaveLength(2);
+  expect(screen.queryByRole('button', { name: 'Retry submission' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Generate 1 more' })).toBeEnabled();
+  expect(get.mock.calls.filter(([url]) => url === `${draftsUrl}batch/${appendedId}/status/`)).toHaveLength(1);
+  expect(attempts).toHaveLength(2);
+});
+
+const latestEmpty = { batch_id: '848a36fb-554b-40f6-b2a0-d52946f94074', results: [], count: 0 };
+const draftList = { data: { results: [metaDraft], count: 1 } };
+
+async function openDraftList() {
+  jest.mocked(api.get).mockResolvedValueOnce(draftList);
+  fireEvent.click(screen.getByRole('button', { name: 'AI Drafts' }));
+  await screen.findByRole('button', { name: 'Edit draft 7' });
+  return screen.getByRole('button', { name: 'Latest batch' });
+}
+
+it('recovers the first Generate after a lost receipt without another submission', async () => {
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+  const post = jest.spyOn(api, 'post').mockImplementation(async url => {
+    if (url.endsWith('/generate/')) throw { isAxiosError: true, response: { status: 504 } };
+    return { data: {} };
+  });
+  render(<VariationsStudioPage />);
+  await screen.findByRole('textbox', { name: 'Headline' });
+  fireEvent.change(screen.getByLabelText('Custom count'), { target: { value: '1' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 1 variation' }));
+  await screen.findByRole('button', { name: 'Retry submission' });
+  const body = post.mock.calls.find(([url]) => url.endsWith('/generate/'))![1] as GenerateVariationRequest;
+  const latest = await openDraftList();
+  jest.mocked(api.get).mockResolvedValueOnce({ data: { ...latestEmpty, batch_id: body.batch_id } });
+  acceptDraft(body, metaDraft);
+  fireEvent.click(latest);
+  await screen.findByRole('button', { name: 'Edit variation 1' });
+  expect(screen.queryByRole('button', { name: 'Retry submission' })).not.toBeInTheDocument();
+  expect(confirm).not.toHaveBeenCalled();
+  expect(post.mock.calls.filter(([url]) => url.endsWith('/generate/'))).toHaveLength(1);
+});
+
+it.each([false, true])('asks once before clearing an edited card for a different batch (editing row: %s)', async editRow => {
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+  await generate({ count_requested: 2, count_succeeded: 1, count_failed: 1, failed_indices: [1], results: [metaDraft] });
+  fireEvent.click(screen.getByRole('button', { name: 'Edit variation 1' }));
+  fireEvent.change(within(screen.getByRole('article')).getByRole('textbox', { name: 'Headline' }), { target: { value: 'Unsent card' } });
+  const get = jest.mocked(api.get);
+  const latest = await openDraftList();
+  if (editRow) {
+    fireEvent.click(screen.getByRole('button', { name: 'Edit draft 7' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Headline' }), { target: { value: 'Unsent row' } });
+  }
+  get.mockResolvedValueOnce({ data: latestEmpty });
+  fireEvent.click(latest);
+  await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+  expect(get.mock.calls.some(([url]) => url.includes(latestEmpty.batch_id))).toBe(false);
+  if (editRow) expect(screen.getByDisplayValue('Unsent row')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
+  expect(screen.getByDisplayValue('Unsent card')).toBeVisible();
+
+  const retry = await openDraftList();
+  get.mockResolvedValueOnce({ data: latestEmpty });
+  acceptBatch({ ...latestEmpty, platform: 'meta' }, { ...failedBatch, error: 'No drafts generated' });
+  fireEvent.click(retry);
+  await screen.findByText('No drafts generated');
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(screen.queryByDisplayValue('Unsent card')).not.toBeInTheDocument();
+  expect(get.mock.calls.filter(([url]) => url.includes(latestEmpty.batch_id))).toHaveLength(1);
+});
+
+it('protects edits to a row filtered out of AI Drafts until its original text is restored', async () => {
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+  const get = jest.mocked(api.get);
+  jest.spyOn(api, 'post').mockResolvedValue({ data: {} });
+  render(<VariationsStudioPage />);
+  await screen.findByRole('textbox', { name: 'Headline' });
+  const latest = await openDraftList();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit draft 7' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Headline' }), { target: { value: 'Unsent row' } });
+  const status = screen.getByDisplayValue('All statuses');
+  get.mockResolvedValueOnce({ data: { results: [], count: 0 } }).mockResolvedValueOnce({ data: latestEmpty });
+  fireEvent.change(status, { target: { value: 'reviewed' } });
+  await screen.findByText('No AI drafts match these filters.');
+  fireEvent.click(latest);
+  await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+  get.mockResolvedValueOnce(draftList).mockResolvedValueOnce({ data: latestEmpty });
+  fireEvent.change(status, { target: { value: 'all' } });
+  fireEvent.change(await screen.findByDisplayValue('Unsent row'), { target: { value: metaCopy.headline } });
+  acceptDraft({ ...latestEmpty, platform: 'meta' }, metaDraft);
+  fireEvent.click(latest);
+  await screen.findByRole('button', { name: 'Edit variation 1' });
+  expect(confirm).toHaveBeenCalledTimes(1);
+});
+
+it('checks edits made while the Latest batch request is pending', async () => {
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+  jest.spyOn(api, 'post').mockResolvedValue({ data: {} });
+  render(<VariationsStudioPage />);
+  await screen.findByRole('textbox', { name: 'Headline' });
+  const latest = await openDraftList();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit draft 7' }));
+  let finish!: () => void;
+  jest.mocked(api.get).mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ data: latestEmpty });
+  }));
+  fireEvent.click(latest);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Headline' }), { target: { value: 'Last keystroke' } });
+  await act(async () => finish());
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(screen.getByDisplayValue('Last keystroke')).toBeVisible();
+  expect(latest).toBeEnabled();
+});
+
+it('clears the creative filter but keeps status and source when finding the latest saved batch', async () => {
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+  const get = jest.mocked(api.get);
+  jest.spyOn(api, 'post').mockResolvedValue({ data: {} });
+  render(<VariationsStudioPage />);
+  await screen.findByRole('textbox', { name: 'Headline' });
+  get.mockResolvedValueOnce({ data: { results: [], count: 0 } })
+    .mockResolvedValueOnce({ data: { results: [], count: 0 } });
+  fireEvent.click(screen.getByRole('button', { name: 'AI Drafts' }));
+  const latest = screen.getByRole('button', { name: 'Latest batch' });
+  await waitFor(() => expect(latest).toBeEnabled());
+  const creative = screen.getByPlaceholderText('Creative ID');
+  fireEvent.change(creative, { target: { value: '42' } });
+  await waitFor(() => expect(latest).toBeEnabled());
+  expect(get).toHaveBeenLastCalledWith(draftsUrl, { params: expect.objectContaining({ creative: 42 }) });
+  get.mockResolvedValueOnce({ data: { results: [], count: 0 } })
+    .mockResolvedValueOnce({ data: { results: [], count: 0 } });
+  fireEvent.change(screen.getByDisplayValue('All statuses'), { target: { value: 'draft' } });
+  await waitFor(() => expect(latest).toBeEnabled());
+  fireEvent.change(screen.getByDisplayValue('All sources'), { target: { value: 'custom' } });
+  await waitFor(() => expect(latest).toBeEnabled());
+  get.mockResolvedValueOnce({ data: { batch_id: metaDraft.batch_id, results: [metaDraft] } })
+    .mockResolvedValueOnce({ data: { results: [metaDraft], count: 1 } });
+  fireEvent.click(latest);
+  await screen.findByText('Saved headline');
+  expect(creative).toHaveValue('');
+  expect(confirm).not.toHaveBeenCalled();
+  expect(get).toHaveBeenLastCalledWith(draftsUrl, { params: {
+    project_id: 1, platform: 'meta', batch_id: metaDraft.batch_id, page: 1, page_size: 10,
+    status: 'draft', source_mode: 'custom',
+  } });
+});
+
 it('follows the latest batch across platforms and resets the batch and page on a manual platform change', async () => {
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
   const get = jest.mocked(api.get);
   jest.spyOn(api, 'post').mockResolvedValue({ data: {} });
   render(<VariationsStudioPage />);
@@ -428,9 +1013,11 @@ it('follows the latest batch across platforms and resets the batch and page on a
   get.mockResolvedValueOnce({ data: { batch_id: null, results: [] } });
   fireEvent.click(latest);
   await waitFor(() => expect(toast).toHaveBeenCalledWith('No generated batches yet.'));
+  expect(get.mock.calls.some(([url]) => url.endsWith('/status/'))).toBe(false);
   expect(platform).toHaveValue(textDraft.platform);
   expect(screen.getByText(textDraft.batch_id)).toBeVisible();
   expect(screen.getByText(/page 2 of 2/)).toBeVisible();
+  expect(confirm).not.toHaveBeenCalled();
 
   get.mockResolvedValueOnce({ data: { results: [metaDraft], count: 11 } });
   fireEvent.change(platform, { target: { value: metaDraft.platform } });
