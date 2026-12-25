@@ -56,6 +56,7 @@ if (string.Equals(storage, "postgres", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddScoped<DecisionRelationshipService>();
     builder.Services.AddScoped<IDecisionConnectionsOperations>(service =>
         service.GetRequiredService<DecisionRelationshipService>());
+    builder.Services.AddScoped<DapperService>();
     builder.Services.AddSingleton<DecisionHistoryValidator>();
     builder.Services.AddScoped<PostgresDecisionHistoryRepository>();
     builder.Services.AddScoped<DecisionHistoryService>();

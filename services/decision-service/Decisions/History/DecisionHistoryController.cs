@@ -1,5 +1,5 @@
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace DecisionService.Decisions.History;
 
@@ -9,9 +9,9 @@ public class DecisionHistoryController(
     IDecisionAccessService accessService, IDecisionHistoryOperations operations) : ControllerBase
 {
     [HttpGet("{decisionId:int}/history")]
-    public async Task<ActionResult<IReadOnlyList<DecisionHistoryItemDto>>> ListHistory(
+    public async Task<ActionResult<IEnumerable<DecisionHistoryItemDto>>> ListHistory(
         [FromRoute] int decisionId,
-        [FromQuery(Name = "project_id"), BindRequired] int projectId,
+        [FromQuery(Name = "project_id"), Required] int? projectId,
         CancellationToken cancellationToken)
     {
         var access = await accessService.AuthorizeAsync(Request, projectId, DecisionAccessAction.View, cancellationToken);
@@ -20,6 +20,6 @@ public class DecisionHistoryController(
         {
             return Ok(Array.Empty<DecisionHistoryItemDto>());
         }
-        return Ok(await operations.ListHistoryAsync(decisionId, projectId, cancellationToken));
+        return Ok(await operations.ListHistoryAsync(decisionId, projectId!.Value));
     }
 }

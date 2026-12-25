@@ -6,9 +6,9 @@ import DecisionHistorySection from '@/components/decisions/detail/DecisionHistor
 import { DecisionAPI } from '@/lib/api/decisionApi';
 import { DecisionStatusCode, type DecisionHistoryItem } from '@/types/decision';
 
-jest.mock('@/lib/api/decisionApi', () => ({ DecisionAPI: { listHistory: jest.fn() } }));
+jest.mock('@/lib/api/decisionApi', () => ({ DecisionAPI: { listDecisionHistory: jest.fn() } }));
 
-const listHistory = DecisionAPI.listHistory as jest.Mock;
+const listDecisionHistory = DecisionAPI.listDecisionHistory as jest.Mock;
 
 const render = (ui: React.ReactElement) => {
   const store = makeStore();
@@ -30,7 +30,7 @@ beforeEach(() => {
 });
 
 it('shows every transition with its actor', async () => {
-  listHistory.mockResolvedValueOnce([item(3, 'Ada Lovelace'), item(2, 'Ada Lovelace'), item(1, null)]);
+  listDecisionHistory.mockResolvedValueOnce([item(3, 'Ada Lovelace'), item(2, 'Ada Lovelace'), item(1, null)]);
 
   render(<DecisionHistorySection decisionId={4} projectId={10} />);
 
@@ -38,11 +38,11 @@ it('shows every transition with its actor', async () => {
   expect(screen.getByText(/System/)).toBeInTheDocument();
   expect(screen.getAllByRole('listitem')).toHaveLength(3);
   expect(screen.getAllByText('Committed')).toHaveLength(3);
-  expect(listHistory).toHaveBeenCalledWith(4, 10);
+  expect(listDecisionHistory).toHaveBeenCalledWith(4, 10);
 });
 
 it('shows the empty state when there are no transitions', async () => {
-  listHistory.mockResolvedValueOnce([]);
+  listDecisionHistory.mockResolvedValueOnce([]);
 
   render(<DecisionHistorySection decisionId={4} projectId={10} />);
 
@@ -50,21 +50,21 @@ it('shows the empty state when there are no transitions', async () => {
 });
 
 it('reloads when refreshKey changes', async () => {
-  listHistory.mockResolvedValue([item(1, 'Ada Lovelace')]);
+  listDecisionHistory.mockResolvedValue([item(1, 'Ada Lovelace')]);
 
   const { rerender } = render(<DecisionHistorySection decisionId={4} projectId={10} refreshKey="DRAFT" />);
-  await waitFor(() => expect(listHistory).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(listDecisionHistory).toHaveBeenCalledTimes(1));
 
   rerender(<DecisionHistorySection decisionId={4} projectId={10} refreshKey="COMMITTED" />);
-  await waitFor(() => expect(listHistory).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(listDecisionHistory).toHaveBeenCalledTimes(2));
 });
 
 it('does not request history until the project id is known', async () => {
-  listHistory.mockResolvedValue([item(1, 'Ada Lovelace')]);
+  listDecisionHistory.mockResolvedValue([item(1, 'Ada Lovelace')]);
 
   const { rerender } = render(<DecisionHistorySection decisionId={4} projectId={null} />);
-  expect(listHistory).not.toHaveBeenCalled();
+  expect(listDecisionHistory).not.toHaveBeenCalled();
 
   rerender(<DecisionHistorySection decisionId={4} projectId={10} />);
-  await waitFor(() => expect(listHistory).toHaveBeenCalledWith(4, 10));
+  await waitFor(() => expect(listDecisionHistory).toHaveBeenCalledWith(4, 10));
 });

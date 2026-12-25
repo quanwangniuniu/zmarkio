@@ -227,6 +227,16 @@ public class DecisionHistoryTests(DecisionHistoryDatabase database) : IClassFixt
         Assert.Empty(items);
     }
 
+    [Fact]
+    public async Task Missing_project_id_is_rejected()
+    {
+        using var client = database.Client(Owner);
+
+        using var response = await client.GetAsync($"/api/decisions/{DecisionHistoryDatabase.DecisionId}/history");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     private static string HistoryPath(int decisionId, int projectId) =>
         $"/api/decisions/{decisionId}/history?project_id={projectId}";
 

@@ -145,7 +145,7 @@ export const DecisionAPI = {
     );
     return response.data as unknown as { items?: any[] } | any[];
   },
-  listHistory: async (decisionId: number, projectId: number) => {
+  listDecisionHistory: async (decisionId: number, projectId: number) => {
     const response = await api.get<DecisionHistoryItem[]>(
       `/api/decisions/${decisionId}/history/`,
       withProject(projectId)

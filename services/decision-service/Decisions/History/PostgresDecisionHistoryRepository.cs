@@ -1,18 +1,13 @@
-using Dapper;
+using System.Text;
 
 namespace DecisionService.Decisions.History;
 
-public class PostgresDecisionHistoryRepository
+public class PostgresDecisionHistoryRepository(DapperService dapper)
 {
-    internal async Task<IReadOnlyList<DecisionHistoryItemDto>> ListHistoryAsync(
-        TenantSession session, int decisionId, int projectId, CancellationToken ct)
+    internal Task<IEnumerable<DecisionHistoryItemDto>> ListHistoryAsync(int decisionId, int projectId)
     {
-        var parameters = new DynamicParameters();
-        parameters.Add("decision_id", decisionId);
-        parameters.Add("project_id", projectId);
-
         // Users live in public, not in the tenant schema the session's search_path points at.
-        var items = await session.Connection.QueryAsync<DecisionHistoryItemDto>(new CommandDefinition(
+        var sql = new StringBuilder(
             """
             SELECT
                 t.id,
@@ -29,12 +24,12 @@ public class PostgresDecisionHistoryRepository
               AND d.is_deleted = false
               AND t.is_deleted = false
             ORDER BY t.id DESC
-            """,
-            parameters,
-            session.Transaction,
-            cancellationToken: ct
-        ));
+            """);
 
-        return items.AsList();
+        var parameters = dapper.CreateParameters();
+        parameters.Add("decision_id", decisionId);
+        parameters.Add("project_id", projectId);
+
+        return dapper.QueryAsync<DecisionHistoryItemDto>(sql.ToString(), parameters);
     }
 }

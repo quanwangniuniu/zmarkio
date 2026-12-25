@@ -10,7 +10,7 @@ export const decisionHistoryApi = createApi({
     listDecisionHistory: builder.query<DecisionHistoryItem[], DecisionHistoryArgs>({
       queryFn: async ({ decisionId, projectId }) => {
         try {
-          return { data: await DecisionAPI.listHistory(decisionId, projectId) };
+          return { data: await DecisionAPI.listDecisionHistory(decisionId, projectId) };
         } catch (error) {
           return { error: getApiErrorDetail(error, 'Failed to load decision history') };
         }
