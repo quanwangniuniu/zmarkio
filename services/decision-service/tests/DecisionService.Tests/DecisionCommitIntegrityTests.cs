@@ -218,7 +218,7 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
                 null,
                 "Decision context",
                 DecisionRiskLevel.MEDIUM,
-                4,
+                80,
                 "Decision reasoning",
                 null, null, null,
                 new[]
@@ -287,7 +287,7 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
         );
 
         Assert.Equal(
-            4,
+            80,
             snapshot.GetProperty("confidence").GetInt32()
         );
 
@@ -474,7 +474,8 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
             new JwtDecisionAccessService(
                 Connections(TestUser),
                 Validator()
-            )
+            ),
+            new DecisionValidator()
         );
 
         controller.ControllerContext = new ControllerContext
@@ -610,7 +611,8 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
 
         var controller = new DecisionsController(
             repository,
-            Access(TestUser)
+            Access(TestUser),
+            new DecisionValidator()
         );
 
         controller.ControllerContext = new ControllerContext
@@ -702,7 +704,8 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
 
         var controller = new DecisionsController(
             repository,
-            Access(TestUser)
+            Access(TestUser),
+            new DecisionValidator()
         );
 
         controller.ControllerContext = new ControllerContext
@@ -760,7 +763,7 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
 
         await command.ExecuteNonQueryAsync();
 
-        var controller = new DecisionsController(repository, Access(TestUser));
+        var controller = new DecisionsController(repository, Access(TestUser), new DecisionValidator());
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = Request(TestUser).HttpContext
@@ -891,7 +894,7 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
             DecisionStatus.AWAITING_APPROVAL,
             submitted.Status);
         Assert.NotNull(submitted.CommittedAt);
-        var submitterController = new DecisionsController(repository, Access(TestUser))
+        var submitterController = new DecisionsController(repository, Access(TestUser), new DecisionValidator())
         {
             ControllerContext = new ControllerContext
             {
@@ -904,7 +907,7 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
         var forbidden = Assert.IsType<ObjectResult>(selfApproval.Result);
         Assert.Equal(StatusCodes.Status403Forbidden, forbidden.StatusCode);
 
-        var controller = new DecisionsController(Repository(2), Access(2))
+        var controller = new DecisionsController(Repository(2), Access(2), new DecisionValidator())
         {
             ControllerContext = new ControllerContext
             {
@@ -1256,7 +1259,7 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
         }
 
         var controller = new DecisionsController(
-    Repository(transitionUser), Access(transitionUser))
+    Repository(transitionUser), Access(transitionUser), new DecisionValidator())
         {
             ControllerContext = new ControllerContext
             {
@@ -1363,7 +1366,7 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
     private PostgresDecisionRepository Repository(int userId)
     {
         var connections = Connections(userId);
-        return new PostgresDecisionRepository(connections, MigratedDatabase.Relationships(connections), new DecisionDraftValidator());
+        return new PostgresDecisionRepository(connections, MigratedDatabase.Relationships(connections));
     }
     private TenantConnectionFactory Connections(int userId) =>
         new(dataSource, Validator(), new HttpContextAccessor { HttpContext = Request(userId).HttpContext });

@@ -15,7 +15,7 @@ public sealed class InMemoryDecisionApprovalTests
             Title: "High-risk approval audit",
             ContextSummary: "Campaign launch",
             RiskLevel: DecisionRiskLevel.HIGH,
-            ConfidenceScore: 4,
+            ConfidenceScore: 80,
             Reasoning: "Review required",
             Topic: "campaign",
             IsReferenceCase: false,

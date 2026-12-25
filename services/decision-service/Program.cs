@@ -30,6 +30,7 @@ builder.Services.AddOptions<DjangoJwtOptions>()
 
 builder.Services.AddSingleton<DjangoJwtValidator>();
 builder.Services.AddScoped<IDecisionAccessService, JwtDecisionAccessService>();
+builder.Services.AddSingleton<DecisionValidator>();
 
 var storage = builder.Configuration["DECISION_SERVICE_STORAGE"] ?? "in-memory";
 if (string.Equals(storage, "postgres", StringComparison.OrdinalIgnoreCase))
@@ -55,7 +56,6 @@ if (string.Equals(storage, "postgres", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddScoped<DecisionRelationshipService>();
     builder.Services.AddScoped<IDecisionConnectionsOperations>(service =>
         service.GetRequiredService<DecisionRelationshipService>());
-    builder.Services.AddSingleton<DecisionDraftValidator>();
     builder.Services.AddScoped<IDecisionRepository, PostgresDecisionRepository>();
 }
 else

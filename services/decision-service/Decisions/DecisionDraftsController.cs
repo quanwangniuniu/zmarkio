@@ -4,7 +4,7 @@ namespace DecisionService.Decisions;
 
 [ApiController]
 [Route("api/decisions/drafts")]
-public sealed class DecisionDraftsController(IDecisionRepository repository, IDecisionAccessService accessService) : ControllerBase
+public sealed class DecisionDraftsController(IDecisionRepository repository, IDecisionAccessService accessService, DecisionValidator validator) : ControllerBase
 {
     [HttpPost]
     public async Task<ActionResult<DecisionDetailDto>> Create([FromBody] CreateDecisionDraftRequest request, CancellationToken cancellationToken)
@@ -23,6 +23,10 @@ public sealed class DecisionDraftsController(IDecisionRepository repository, IDe
 
         try
         {
+            validator.CheckTitle(request.Title);
+            validator.CheckConfidence(request.ConfidenceScore);
+            validator.CheckTopic(request.Topic);
+            validator.CheckOptions(request.Options);
             var decision = await repository.CreateAsync(projectId, access.UserId, request, cancellationToken);
             return Created($"/api/decisions/drafts/{decision.Id}", decision);
         }
@@ -71,6 +75,10 @@ public sealed class DecisionDraftsController(IDecisionRepository repository, IDe
 
         try
         {
+            validator.CheckTitle(request.Title);
+            validator.CheckConfidence(request.ConfidenceScore);
+            validator.CheckTopic(request.Topic);
+            validator.CheckOptions(request.Options);
             var decision = await repository.UpdateDraftAsync(lookup, access.UserId, request, cancellationToken);
             return decision is null ? BadRequest(new { detail = "Draft decision cannot be updated." }) : Ok(decision);
         }

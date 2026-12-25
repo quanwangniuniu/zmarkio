@@ -27,7 +27,7 @@ public interface IDecisionRepository
     Task<DecisionConnectionsResponse?> GetConnectionsAsync(string lookup, CancellationToken ct);
     Task<DecisionConnectionsResponse?> UpdateConnectionsAsync(string lookup, int? actorId, bool isSuperuser, DecisionConnectionsUpdateRequest request, CancellationToken ct);
     Task<DecisionGraphResponse> GetGraphAsync(int projectId, bool allProjects, int userId, bool isSuperuser, CancellationToken ct);
-    Task<DecisionTopicLabelResponse?> UpsertTopicLabelAsync(int projectId, string topic, string title, bool validateTopic, CancellationToken ct);
+    Task<DecisionTopicLabelResponse?> UpsertTopicLabelAsync(int projectId, string topic, string title, CancellationToken ct);
     Task<TopicLabelDeleteResult> DeleteTopicLabelAsync(int projectId, string topic, CancellationToken ct);
     Task<IReadOnlyList<DecisionReviewDto>?> ListReviewsAsync(string lookup, CancellationToken ct);
     Task<DecisionDetailDto?> CreateReviewAsync(string lookup, int? actorId, DecisionReviewInput input, CancellationToken ct);
@@ -119,9 +119,6 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
 
     public Task<DecisionDetailDto> CreateAsync(int? projectId, int? actorId, CreateDecisionDraftRequest request, CancellationToken ct)
     {
-        var validator = new DecisionDraftValidator();
-        validator.Validate(request);
-        var topic = TopicKey.Parse(request.Topic).Value;
         RejectUnsupportedParents(request.ParentDecisionIds);
         var now = DateTimeOffset.UtcNow;
         var id = Interlocked.Increment(ref _nextDecisionId) - 1;
@@ -137,7 +134,7 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
             Reasoning = request.Reasoning,
             RiskLevel = request.RiskLevel,
             ConfidenceScore = request.ConfidenceScore,
-            Topic = topic,
+            Topic = NormalizeTopic(request.Topic),
             CreatedAt = now,
             CreatedBy = actorId,
             LastEditedAt = now,
@@ -168,9 +165,6 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
 
     public Task<DecisionDetailDto?> UpdateDraftAsync(string lookup, int? actorId, UpdateDecisionDraftRequest request, CancellationToken ct)
     {
-        var validator = new DecisionDraftValidator();
-        validator.Validate(request);
-        var topic = request.Topic is null ? null : TopicKey.Parse(request.Topic).Value;
         if (Find(lookup) is not { } existing)
         {
             return Task.FromResult<DecisionDetailDto?>(null);
@@ -189,7 +183,7 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
             Reasoning = request.HasReasoning ? request.Reasoning : existing.Reasoning,
             RiskLevel = request.HasRiskLevel ? request.RiskLevel : existing.RiskLevel,
             ConfidenceScore = request.HasConfidenceScore ? request.ConfidenceScore : existing.ConfidenceScore,
-            Topic = topic ?? existing.Topic,
+            Topic = request.Topic is null ? existing.Topic : NormalizeTopic(request.Topic),
             IsReferenceCase = request.IsReferenceCase ?? existing.IsReferenceCase,
             PlannedDecisionDate = request.HasPlannedDecisionDate ? request.PlannedDecisionDate : existing.PlannedDecisionDate,
             LastEditedAt = now,
@@ -513,9 +507,9 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
         return Task.FromResult(new DecisionGraphResponse(nodes, Array.Empty<DecisionGraphEdgeDto>(), topics));
     }
 
-    public Task<DecisionTopicLabelResponse?> UpsertTopicLabelAsync(int projectId, string topic, string title, bool validateTopic, CancellationToken ct)
+    public Task<DecisionTopicLabelResponse?> UpsertTopicLabelAsync(int projectId, string topic, string title, CancellationToken ct)
     {
-        var normalizedTopic = validateTopic ? TopicKey.Parse(topic).Value : NormalizeTopic(topic);
+        var normalizedTopic = NormalizeTopic(topic);
         return Task.FromResult<DecisionTopicLabelResponse?>(new DecisionTopicLabelResponse(normalizedTopic, title.Trim(), TopicLabel(normalizedTopic)));
     }
 
