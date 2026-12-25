@@ -9,6 +9,16 @@ export type DecisionStatus =
   | 'REVIEWED'
   | 'ARCHIVED';
 
+// Matches the DecisionStatus enum values in decision-service.
+export enum DecisionStatusCode {
+  PREDRAFT = 1,
+  DRAFT = 2,
+  AWAITING_APPROVAL = 3,
+  COMMITTED = 4,
+  REVIEWED = 5,
+  ARCHIVED = 6,
+}
+
 export type DecisionRiskLevel = 'LOW' | 'MEDIUM' | 'HIGH';
 
 export type SignalMetric =
@@ -239,6 +249,22 @@ export interface DecisionCommitResponse {
 }
 
 export type DecisionQuality = 'GOOD' | 'ACCEPTABLE' | 'POOR';
+
+export interface DecisionHistoryItem {
+  id: number;
+  fromStatus: DecisionStatusCode;
+  toStatus: DecisionStatusCode;
+  actorId: number | null;
+  actorName: string | null;
+  timestamp: string;
+}
+
+export interface DecisionHistoryArgs {
+  decisionId: number;
+  projectId: number;
+  // Part of the cache key, so a status change fetches the history again.
+  refreshKey?: unknown;
+}
 
 export interface DecisionReviewPayload {
   outcomeText: string;

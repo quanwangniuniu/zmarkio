@@ -5,12 +5,12 @@ namespace DecisionService.Decisions;
 
 public enum DecisionStatus
 {
-    PREDRAFT,
-    DRAFT,
-    AWAITING_APPROVAL,
-    COMMITTED,
-    REVIEWED,
-    ARCHIVED
+    PREDRAFT = 1,
+    DRAFT = 2,
+    AWAITING_APPROVAL = 3,
+    COMMITTED = 4,
+    REVIEWED = 5,
+    ARCHIVED = 6
 }
 
 public enum DecisionRiskLevel

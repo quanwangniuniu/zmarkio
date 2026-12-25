@@ -19,6 +19,7 @@ import DecisionReasoningSection from '@/components/decisions/detail/DecisionReas
 import DecisionOptionsSection from '@/components/decisions/detail/DecisionOptionsSection';
 import DecisionSignalsSection from '@/components/decisions/detail/DecisionSignalsSection';
 import DecisionReviewsSection from '@/components/decisions/detail/DecisionReviewsSection';
+import DecisionHistorySection from '@/components/decisions/detail/DecisionHistorySection';
 import DecisionExecutionSummarySection from '@/components/decisions/detail/DecisionExecutionSummarySection';
 import DecisionLinkedTasksSection from '@/components/decisions/detail/DecisionLinkedTasksSection';
 import DecisionOriginMeetingBlock from '@/components/decisions/detail/DecisionOriginMeetingBlock';
@@ -430,6 +431,11 @@ function DecisionDetailContent() {
                   onAddReview={() => setReviewOpen(true)}
                 />
               )}
+              <DecisionHistorySection
+                decisionId={base.id}
+                projectId={projectId}
+                refreshKey={status}
+              />
             </main>
 
             <aside className="min-w-0 space-y-3 sm:space-y-5">
