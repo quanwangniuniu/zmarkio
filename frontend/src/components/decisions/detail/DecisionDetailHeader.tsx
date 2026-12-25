@@ -7,7 +7,6 @@ import { ArrowLeft, Sparkles } from 'lucide-react';
 import DecisionStatusPill from '@/components/decisions/DecisionStatusPill';
 import DecisionRiskPill from '@/components/decisions/DecisionRiskPill';
 import type { DecisionRiskLevel, DecisionStatus } from '@/types/decision';
-import { decisionFieldError } from '@/components/decisions/decisionValidation';
 import type { ReactNode } from 'react';
 
 interface Props {
@@ -36,7 +35,6 @@ export default function DecisionDetailHeader({
   actionBar,
 }: Props) {
   const [local, setLocal] = useState(title ?? '');
-  const [titleError, setTitleError] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -46,17 +44,9 @@ export default function DecisionDetailHeader({
   const buildUrl = useBuildUrl();
   const backHref = buildUrl('/decisions');
 
-  const handleChange = (value: string) => {
-    setLocal(value);
-    if (titleError) setTitleError(decisionFieldError('title', value.trim()));
-  };
-
   const handleBlur = async () => {
     const normalized = local.trim();
-    if (!editable) return;
-    const error = decisionFieldError('title', normalized);
-    setTitleError(error);
-    if (error || normalized === (title ?? '').trim()) return;
+    if (!editable || normalized === (title ?? '').trim()) return;
     setSaving(true);
     try {
       await onTitleSave(normalized);
@@ -90,27 +80,16 @@ export default function DecisionDetailHeader({
 
       <div className="px-3 py-4 sm:px-6 sm:py-5">
         {editable ? (
-          <>
-            <input
-              type="text"
-              value={local}
-              onChange={(e) => handleChange(e.target.value)}
-              onBlur={handleBlur}
-              placeholder="Untitled decision"
-              aria-label="Decision title"
-              aria-invalid={!!titleError}
-              aria-describedby={titleError ? 'decision-title-error' : undefined}
-              className="w-full border-0 border-b-2 border-transparent bg-transparent py-1 text-xl font-semibold text-gray-900 placeholder:text-gray-300 outline-none transition focus:border-[#3CCED7] sm:text-[22px]"
-            />
-            {local.length >= 230 && (
-              <p className="mt-1 text-right text-[11px] text-gray-400">{local.length}/255</p>
-            )}
-            {titleError && (
-              <div id="decision-title-error" className="mt-1 text-[11px] text-rose-600">
-                {titleError}
-              </div>
-            )}
-          </>
+          <input
+            type="text"
+            value={local}
+            maxLength={255}
+            onChange={(e) => setLocal(e.target.value)}
+            onBlur={handleBlur}
+            placeholder="Untitled decision"
+            aria-label="Decision title"
+            className="w-full border-0 border-b-2 border-transparent bg-transparent py-1 text-xl font-semibold text-gray-900 placeholder:text-gray-300 outline-none transition focus:border-[#3CCED7] sm:text-[22px]"
+          />
         ) : (
           <h1 className="break-words text-xl font-semibold text-gray-900 sm:text-[22px]">
             {title?.trim() || <span className="text-gray-300">Untitled decision</span>}

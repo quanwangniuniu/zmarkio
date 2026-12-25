@@ -1,36 +1,38 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import DecisionOptionsSection from '@/components/decisions/detail/DecisionOptionsSection';
 
-const existing = [{ id: 1, text: 'Shift budget', isSelected: true, order: 0 }];
+const saved = [{ text: 'A', isSelected: true, order: 0 }];
 
-function renderSection() {
+it('saves a new option only after it has text', async () => {
   const onSave = jest.fn();
-  render(<DecisionOptionsSection value={existing} editable onSave={onSave} />);
+  render(<DecisionOptionsSection value={saved} editable onSave={onSave} />);
+
   fireEvent.click(screen.getByRole('button', { name: 'Add option' }));
-  return onSave;
-}
+  expect(onSave).not.toHaveBeenCalled();
 
-it('adds an empty option without saving it', () => {
-  const onSave = renderSection();
+  const input = screen.getByPlaceholderText('Option 2');
+  fireEvent.change(input, { target: { value: 'B' } });
+  fireEvent.blur(input);
 
-  expect(screen.getByPlaceholderText('Option 2')).toHaveValue('');
+  await waitFor(() => expect(onSave).toHaveBeenCalledWith([
+    { text: 'A', isSelected: true, order: 0 },
+    { text: 'B', isSelected: false, order: 1 },
+  ]));
+});
+
+it('does not save an option cleared to blank', () => {
+  const onSave = jest.fn();
+  render(<DecisionOptionsSection value={saved} editable onSave={onSave} />);
+
+  const input = screen.getByPlaceholderText('Option 1');
+  fireEvent.change(input, { target: { value: '  ' } });
+  fireEvent.blur(input);
+
   expect(onSave).not.toHaveBeenCalled();
 });
 
-it('does not save a new option that is left empty', () => {
-  const onSave = renderSection();
-
-  fireEvent.blur(screen.getByPlaceholderText('Option 2'));
-
-  expect(onSave).not.toHaveBeenCalled();
-});
-
-it('saves the new option once it has text', () => {
-  const onSave = renderSection();
-
-  fireEvent.change(screen.getByPlaceholderText('Option 2'), { target: { value: 'Keep split' } });
-  fireEvent.blur(screen.getByPlaceholderText('Option 2'));
-
-  expect(onSave).toHaveBeenCalledWith([...existing, { text: 'Keep split', isSelected: false, order: 1 }]);
+it('limits option text to 1000 characters', () => {
+  render(<DecisionOptionsSection value={saved} editable onSave={jest.fn()} />);
+  expect(screen.getByPlaceholderText('Option 1')).toHaveAttribute('maxlength', '1000');
 });

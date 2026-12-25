@@ -28,7 +28,7 @@ export default function DecisionOptionsSection({
 
   const commit = async (next: DecisionOptionDraft[]) => {
     setLocal(next);
-    if (!editable) return;
+    if (!editable || next.some((o) => !(o.text || '').trim())) return;
     setSaving(true);
     try {
       await onSave(next);
@@ -38,7 +38,7 @@ export default function DecisionOptionsSection({
   };
 
   const addOption = () => {
-    setLocal([...local, { text: '', isSelected: false, order: local.length }]);
+    commit([...local, { text: '', isSelected: false, order: local.length }]);
   };
 
   const updateText = (index: number, text: string) => {
@@ -127,6 +127,7 @@ export default function DecisionOptionsSection({
               {editable ? (
                 <textarea
                   value={opt.text ?? ''}
+                  maxLength={1000}
                   onChange={(e) => updateText(i, e.target.value)}
                   onBlur={() => commitText(i)}
                   rows={1}

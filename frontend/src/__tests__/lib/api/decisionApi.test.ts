@@ -29,18 +29,3 @@ it('passes opaque list tokens unchanged and accumulates every page', async () =>
   });
   expect(api.get).toHaveBeenCalledTimes(2);
 });
-
-it.each([
-  ['spaces', 'Budget Shift', 'budget-shift'],
-  ['a slash', 'Q4 / Budget', 'q4-budget'],
-  ['a dot', 'budget.shift', 'budget-shift'],
-  ['symbols', 'R&D (Paid)', 'r-d-paid'],
-  ['surrounding spaces', '  Pricing  ', 'pricing'],
-  ['more than 64 characters', 'x'.repeat(70), 'x'.repeat(64)],
-])('creates a topic named with %s under a valid key', async (_case, title, key) => {
-  (api.post as jest.Mock).mockResolvedValue({ data: { topic: key, title } });
-  await DecisionAPI.createDecisionTopic(10, title);
-  expect(api.post).toHaveBeenLastCalledWith(`/api/decisions/topic-labels/${key}`, { title }, {
-    headers: { 'x-project-id': 10 }, params: { project_id: 10 },
-  });
-});

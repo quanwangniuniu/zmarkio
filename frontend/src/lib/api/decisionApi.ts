@@ -1,5 +1,4 @@
 import api from '../api';
-import { slugify } from '@/lib/utils/slugify';
 import type {
   DecisionCommitResponse,
   DecisionCommittedResponse,
@@ -267,7 +266,7 @@ export const DecisionAPI = {
     title: string,
   ) => {
     const response = await api.post<DecisionTopicLabelResponse>(
-      `/api/decisions/topic-labels/${encodeURIComponent(slugify(title, 64))}`,
+      `/api/decisions/topic-labels/${encodeURIComponent(title)}`,
       { title },
       withProject(projectId),
     );
