@@ -26,6 +26,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
+import { RovingFocusGroup, RovingFocusItem } from '@/components/ui/roving-focus';
 import { useProjectStore } from '@/lib/projectStore';
 import {
   isNestedProjectNavActive,
@@ -354,7 +355,8 @@ export default function DashboardSidebar() {
       </div>
 
       {/* Navigation */}
-      <nav className="dashboard-scrollbar flex-1 overflow-y-auto px-1 pb-2 pt-3 sm:px-2 sm:pt-4">
+      <RovingFocusGroup asChild orientation="vertical" loop>
+        <nav aria-label="Main navigation" className="dashboard-scrollbar flex-1 overflow-y-auto px-1 pb-2 pt-3 sm:px-2 sm:pt-4">
         {visibleNavGroups.map((group, gi) => (
           <div key={group.title} className={gi > 0 ? 'mt-2 sm:mt-5' : ''}>
             <div className="mb-1.5 hidden px-3 text-[11px] font-semibold uppercase tracking-wider text-gray-400 sm:block">
@@ -378,6 +380,7 @@ export default function DashboardSidebar() {
                 <div key={item.label}>
                   {hasChildren ? (
                     <>
+                    <RovingFocusItem asChild active={childActive && !isOpen}>
                       <button
                         onClick={() => toggle(item.label)}
                         className={`relative hidden w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors sm:flex ${
@@ -398,10 +401,11 @@ export default function DashboardSidebar() {
                           <ChevronRight className="w-4 h-4 text-gray-400 shrink-0" />
                         )}
                       </button>
-
+                    </RovingFocusItem>
                       <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <button
+                        <RovingFocusItem asChild active={childActive}>
+                          <DropdownMenuTrigger asChild>
+                            <button
                             type="button"
                             title={item.label}
                             aria-label={item.label}
@@ -415,8 +419,9 @@ export default function DashboardSidebar() {
                               <div className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-r-full bg-[#3CCED7]" />
                             )}
                             <item.icon className="h-[18px] w-[18px] shrink-0" />
-                          </button>
-                        </DropdownMenuTrigger>
+                            </button>
+                          </DropdownMenuTrigger>
+                        </RovingFocusItem>
                         <DropdownMenuContent
                           side="right"
                           align="start"
@@ -450,7 +455,8 @@ export default function DashboardSidebar() {
                       </DropdownMenu>
                     </>
                   ) : (
-                    <button
+                    <RovingFocusItem asChild active={isActive}>
+                      <button
                       onClick={() => {
                         if (item.href === AGENT_PANEL_NAV_HREF) {
                           toggleAgentPanel();
@@ -471,7 +477,8 @@ export default function DashboardSidebar() {
                       )}
                       <item.icon className="h-[18px] w-[18px] shrink-0" />
                       <span className="hidden flex-1 text-left sm:block">{item.label}</span>
-                    </button>
+                      </button>
+                    </RovingFocusItem>
                   )}
 
                   {hasChildren && isOpen && (
@@ -483,8 +490,8 @@ export default function DashboardSidebar() {
                           child.href,
                         );
                         return (
-                          <button
-                            key={child.href}
+                          <RovingFocusItem key={child.href} asChild active={childIsActive}>
+                            <button
                             onClick={() => handleAgentNav(child.href)}
                             className={`w-full flex items-center gap-3 px-3 py-1.5 rounded-md text-[13px] transition-colors ${
                               childIsActive
@@ -494,7 +501,8 @@ export default function DashboardSidebar() {
                           >
                             <child.icon className="w-[14px] h-[14px] shrink-0" />
                             {child.label}
-                          </button>
+                            </button>
+                          </RovingFocusItem>
                         );
                       })}
                     </div>
@@ -504,7 +512,8 @@ export default function DashboardSidebar() {
             })}
           </div>
         ))}
-      </nav>
+        </nav>
+      </RovingFocusGroup>
 
       {/* User card — opens account menu */}
       <DropdownMenu>
