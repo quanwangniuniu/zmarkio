@@ -1082,7 +1082,7 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
 
     private DecisionDraftsController DraftController()
     {
-        var controller = new DecisionDraftsController(repository, new AllowedAccessService(isSuperuser: false));
+        var controller = new DecisionDraftsController(repository, new AllowedAccessService(isSuperuser: false), new DecisionValidator());
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
         return controller;
     }

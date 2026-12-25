@@ -1,10 +1,11 @@
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc;
 
 namespace DecisionService.Decisions;
 
 [ApiController]
 [Route("api/decisions")]
-public sealed class DecisionsController(IDecisionRepository repository, IDecisionAccessService accessService) : ControllerBase
+public sealed class DecisionsController(IDecisionRepository repository, IDecisionAccessService accessService, DecisionValidator validator) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<DecisionListResponse>> List(
@@ -72,6 +73,45 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
     }
 
     [HttpPost("topic-labels/{topic}")]
+    public async Task<ActionResult<DecisionTopicLabelResponse>> CreateTopicLabel(
+        [FromRoute] string topic,
+        [FromBody] DecisionTopicLabelRequest request,
+        [FromQuery] int? projectId,
+        CancellationToken cancellationToken
+    )
+    {
+        projectId ??= ProjectId();
+        if (projectId is null)
+        {
+            return BadRequest(new { project_id = "Project context is required." });
+        }
+
+        var title = request.Title?.Trim();
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return BadRequest(new { title = "Title is required." });
+        }
+        if (title.Length > 80)
+        {
+            return BadRequest(new { title = "Title must be 80 characters or fewer." });
+        }
+        var key = Regex.Replace(topic.Trim().ToLowerInvariant(), "[^a-z0-9]+", "_").Trim('_');
+        if (key.Length > 64) key = key[..64].TrimEnd('_');
+        if (key.Length == 0)
+        {
+            return BadRequest(new { topic = "Topic name must contain letters or numbers." });
+        }
+
+        var access = await accessService.AuthorizeAsync(Request, projectId, DecisionAccessAction.Edit, cancellationToken);
+        if (access is not { Allowed: true })
+        {
+            return DecisionAccessResponses.UnauthorizedOrForbidden(access);
+        }
+
+        var label = await repository.UpsertTopicLabelAsync(projectId.Value, key, title, cancellationToken);
+        return label is null ? BadRequest(new { detail = "Topic label could not be saved." }) : Ok(label);
+    }
+
     [HttpPatch("topic-labels/{topic}")]
     public async Task<ActionResult<DecisionTopicLabelResponse>> UpsertTopicLabel(
         [FromRoute] string topic,
@@ -95,6 +135,14 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
         {
             return BadRequest(new { title = "Title must be 80 characters or fewer." });
         }
+        try
+        {
+            validator.CheckTopic(topic);
+        }
+        catch (DecisionValidationException ex)
+        {
+            return BadRequest(new Dictionary<string, string[]> { [ex.Field] = new[] { ex.Message } });
+        }
 
         var access = await accessService.AuthorizeAsync(Request, projectId, DecisionAccessAction.Edit, cancellationToken);
         if (access is not { Allowed: true })
@@ -113,6 +161,14 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
         if (projectId is null)
         {
             return BadRequest(new { project_id = "Project context is required." });
+        }
+        try
+        {
+            validator.CheckTopic(topic);
+        }
+        catch (DecisionValidationException ex)
+        {
+            return BadRequest(new Dictionary<string, string[]> { [ex.Field] = new[] { ex.Message } });
         }
 
         var access = await accessService.AuthorizeAsync(Request, projectId, DecisionAccessAction.Edit, cancellationToken);
@@ -153,6 +209,10 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
 
         try
         {
+            validator.CheckTitle(request.Title);
+            validator.CheckConfidence(request.ConfidenceScore);
+            validator.CheckTopic(request.Topic);
+            validator.CheckOptions(request.Options);
             var decision = await repository.UpdateDraftAsync(lookup, access.UserId, request, cancellationToken);
             return decision is null ? BadRequest(new { detail = "Decision cannot be updated in its current state." }) : Ok(decision);
         }

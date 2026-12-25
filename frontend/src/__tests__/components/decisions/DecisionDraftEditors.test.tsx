@@ -133,3 +133,9 @@ it.each(['page', 'panel'])('%s preserves reasoning when another editor changes t
   expect((DecisionAPI.patchDraft as jest.Mock).mock.calls[0][1]).toMatchObject({ title: 'Changed title' });
   expect(saved.reasoning).toBe(initial.reasoning);
 });
+
+it.each(['page', 'panel'])('%s limits the title to 255 characters', async (kind) => {
+  render(editor(kind));
+  await openEditor(kind);
+  expect(fieldInput('title')).toHaveAttribute('maxlength', '255');
+});

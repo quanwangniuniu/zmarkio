@@ -334,6 +334,7 @@ export default function DecisionsGraphSection({
       const detail =
         (err as { response?: { data?: { detail?: string; title?: string } } })?.response?.data?.detail ||
         (err as { response?: { data?: { title?: string } } })?.response?.data?.title ||
+        (err as { response?: { data?: { topic?: string } } })?.response?.data?.topic ||
         (err as Error)?.message ||
         'Failed to add topic';
       toast.error(detail);
