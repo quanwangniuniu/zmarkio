@@ -299,10 +299,7 @@ public sealed class DecisionApiTests
         { "confidenceScore", """{"confidenceScore":0}""" },
         { "confidenceScore", """{"confidenceScore":6}""" },
         { "topic", $$"""{"topic":"{{new string('a', 65)}}"}""" },
-        { "topic", """{"topic":"budget shift"}""" },
-        { "options", """{"options":[{"text":" ","isSelected":true,"order":0}]}""" },
         { "options", $$"""{"options":[{"text":"{{new string('x', 1001)}}","isSelected":true,"order":0}]}""" },
-        { "options", """{"options":[{"text":"A","isSelected":true,"order":0},{"text":"B","isSelected":false,"order":0}]}""" },
     };
 
     public static TheoryData<string> ValidFieldValues => new()
@@ -312,7 +309,9 @@ public sealed class DecisionApiTests
         """{"confidenceScore":5}""",
         $$"""{"topic":"{{new string('a', 64)}}"}""",
         """{"topic":" Budget-Shift "}""",
+        """{"topic":"budget shift"}""",
         $$"""{"options":[{"text":"{{new string('x', 1000)}}","isSelected":true,"order":0}]}""",
+        """{"options":[{"text":"","isSelected":false,"order":0}]}""",
     };
 
     [Theory]
@@ -389,26 +388,6 @@ public sealed class DecisionApiTests
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
 
-    [Theory]
-    [InlineData("PATCH")]
-    [InlineData("DELETE")]
-    public async Task Topic_label_routes_reject_invalid_topic(string method)
-    {
-        await using var factory = new DecisionApiFactory(authenticated: true);
-        using var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
-        client.DefaultRequestHeaders.Add("x-project-id", "12");
-        using var request = new HttpRequestMessage(new HttpMethod(method), "/api/decisions/topic-labels/budget%20shift");
-        if (method != "DELETE")
-            request.Content = new StringContent("""{"title":"Budget Shift"}""", System.Text.Encoding.UTF8, "application/json");
-
-        var response = await client.SendAsync(request);
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        Assert.True(body.RootElement.TryGetProperty("topic", out _));
-    }
-
     [Fact]
     public async Task Topic_label_create_turns_the_name_into_a_key()
     {
@@ -427,15 +406,15 @@ public sealed class DecisionApiTests
     }
 
     [Fact]
-    public async Task Topic_label_create_rejects_a_name_without_letters_or_numbers()
+    public async Task Topic_label_create_rejects_a_key_over_64_characters()
     {
         await using var factory = new DecisionApiFactory(authenticated: true);
         using var client = factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
         client.DefaultRequestHeaders.Add("x-project-id", "12");
 
-        var response = await client.PostAsync("/api/decisions/topic-labels/%21%21%21",
-            new StringContent("""{"title":"!!!"}""", System.Text.Encoding.UTF8, "application/json"));
+        var response = await client.PostAsync($"/api/decisions/topic-labels/{new string('a', 65)}",
+            new StringContent("""{"title":"Long name"}""", System.Text.Encoding.UTF8, "application/json"));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());

@@ -23,10 +23,7 @@ public sealed class DecisionDraftsController(IDecisionRepository repository, IDe
 
         try
         {
-            validator.CheckTitle(request.Title);
-            validator.CheckConfidence(request.ConfidenceScore);
-            validator.CheckTopic(request.Topic);
-            validator.CheckOptions(request.Options);
+            validator.ValidateDecision(request.Title, request.ConfidenceScore, request.Options, request.Topic);
             var decision = await repository.CreateAsync(projectId, access.UserId, request, cancellationToken);
             return Created($"/api/decisions/drafts/{decision.Id}", decision);
         }
@@ -75,10 +72,7 @@ public sealed class DecisionDraftsController(IDecisionRepository repository, IDe
 
         try
         {
-            validator.CheckTitle(request.Title);
-            validator.CheckConfidence(request.ConfidenceScore);
-            validator.CheckTopic(request.Topic);
-            validator.CheckOptions(request.Options);
+            validator.ValidateDecision(request.Title, request.ConfidenceScore, request.Options, request.Topic);
             var decision = await repository.UpdateDraftAsync(lookup, access.UserId, request, cancellationToken);
             return decision is null ? BadRequest(new { detail = "Draft decision cannot be updated." }) : Ok(decision);
         }
