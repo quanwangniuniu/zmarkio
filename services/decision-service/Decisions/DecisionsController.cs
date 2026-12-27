@@ -187,7 +187,23 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
         {
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
+
+        // Only pre-drafts and drafts can be deleted.
+        if (existing.Status is not (DecisionStatus.PREDRAFT or DecisionStatus.DRAFT))
+        {
+            return BadRequest(new{detail = "Committed decisions can only be archived."});
+        }
+
+        // Only current user is the author or an Approve-level role can delete
+        var isAuthor = existing.CreatedBy == access.UserId;
+        var canApprove = access.IsSuperuser || DecisionPermissionPolicy.IsAllowed(access.Role, DecisionAccessAction.Approve);
+        if (!isAuthor && !canApprove)
+        {
+            return DecisionAccessResponses.UnauthorizedOrForbidden(access);
+        }
+
         return await repository.DeleteAsync(lookup, access.UserId, cancellationToken) ? NoContent() : NotFound(new { detail = "Not found." });
+
     }
 
     [HttpGet("{lookup}/signals")]

@@ -8,6 +8,7 @@ import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { useActiveProjectForFlatRoute } from '@/lib/useActiveProjectForFlatRoute';
 import { useBuildUrl } from '@/lib/buildUrl';
 import { DecisionAPI } from '@/lib/api/decisionApi';
+import { useAuthStore } from '@/lib/authStore';
 
 import DecisionDetailHeader from '@/components/decisions/detail/DecisionDetailHeader';
 import DecisionFSMActionBar from '@/components/decisions/detail/DecisionFSMActionBar';
@@ -32,7 +33,7 @@ import DecisionSignalDialog from '@/components/decisions/detail/DecisionSignalDi
 import DecisionDeleteDialog from '@/components/decisions/DecisionDeleteDialog';
 import ConfirmDialog from '@/components/tasks/detail/ConfirmDialog';
 import { useDecisionDetail, extractError } from '@/components/decisions/detail/hooks/useDecisionDetail';
-import { useProjectRole } from '@/components/decisions/detail/hooks/useProjectRole';
+import { useProjectRole, canDeleteDecision } from '@/components/decisions/detail/hooks/useProjectRole';
 import type {
   DecisionOptionDraft,
   DecisionRiskLevel,
@@ -49,7 +50,8 @@ function DecisionDetailContent() {
 
   const decisionId = String(params.decisionId);
 
-  const { canEdit, canApproveOrReview, members } = useProjectRole(projectId);
+  const { canEdit, canApproveOrReview, members, deleteRole } = useProjectRole(projectId);
+  const currentUserId = useAuthStore((s) => s.user?.id);
 
   const detail = useDecisionDetail(decisionId || null, projectId);
   const status = detail.status;
@@ -72,6 +74,13 @@ function DecisionDetailContent() {
   const isEditingStatus = status ? EDITABLE_STATUSES.has(status) : false;
   const editable = isEditingStatus && canEdit;
   const committed = detail.committed;
+
+  const canDelete = canDeleteDecision({
+    status,
+    createdBy: detail.draft?.createdBy ?? committed?.createdBy,
+    currentUserId,
+    deleteRole,
+  });
   const title = detail.draft?.title ?? detail.committed?.title ?? '';
   const contextSummary = detail.draft?.contextSummary ?? committed?.contextSummary ?? '';
   const reasoning = detail.draft?.reasoning ?? committed?.reasoning ?? '';
@@ -232,7 +241,7 @@ function DecisionDetailContent() {
   };
 
   const performDelete = async () => {
-    if (!decisionId) return;
+    if (!decisionId || !canDelete) return;
     setDeleting(true);
     try {
       await DecisionAPI.deleteDecision(decisionId, projectId);
@@ -336,6 +345,7 @@ function DecisionDetailContent() {
     <DecisionFSMActionBar
       status={status}
       canEdit={canEdit}
+      canDelete={canDelete}
       canApproveOrReview={canApproveOrReview}
       committing={busy.commit}
       approving={busy.approve}
@@ -526,7 +536,7 @@ function DecisionDetailContent() {
         onConfirm={handleSignalDelete}
       />
       <DecisionDeleteDialog
-        open={deleteOpen}
+        open={deleteOpen && canDelete}
         onOpenChange={setDeleteOpen}
         title={title}
         busy={deleting}

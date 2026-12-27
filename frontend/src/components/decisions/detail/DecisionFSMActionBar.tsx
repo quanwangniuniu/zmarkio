@@ -6,6 +6,7 @@ import type { DecisionStatus } from '@/types/decision';
 interface Props {
   status: DecisionStatus | null;
   canEdit: boolean;
+  canDelete: boolean; // only delete predraft and draft
   canApproveOrReview: boolean;
   saving?: boolean;
   committing?: boolean;
@@ -30,6 +31,7 @@ const dangerCls =
 export default function DecisionFSMActionBar({
   status,
   canEdit,
+  canDelete,
   canApproveOrReview,
   saving,
   committing,
@@ -53,7 +55,8 @@ export default function DecisionFSMActionBar({
     (status === 'COMMITTED' || status === 'REVIEWED') && canApproveOrReview;
   const showArchive =
     (status === 'COMMITTED' || status === 'REVIEWED') && canEdit;
-  const showDelete = status !== 'ARCHIVED' && canEdit;
+  const showDelete =
+    (status === 'PREDRAFT' || status === 'DRAFT') && canDelete;
 
   const anyAction =
     showCommit || showSaveDraft || showPromote || showApprove || showAddReview || showArchive || showDelete;

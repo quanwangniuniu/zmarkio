@@ -298,7 +298,8 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository
                 null,
                 decision.Topic,
                 TopicLabel(decision.Topic),
-                decision.RiskLevel
+                decision.RiskLevel,
+                decision.CreatedBy
             ))
             .ToList();
 

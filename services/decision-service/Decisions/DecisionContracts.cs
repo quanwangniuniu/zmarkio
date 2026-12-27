@@ -202,7 +202,8 @@ public sealed record DecisionGraphNodeDto(
     string? ProjectSubtitle,
     string Topic,
     string TopicLabel,
-    DecisionRiskLevel? RiskLevel
+    DecisionRiskLevel? RiskLevel,
+    int? CreatedBy
 );
 
 public sealed record DecisionGraphEdgeDto(

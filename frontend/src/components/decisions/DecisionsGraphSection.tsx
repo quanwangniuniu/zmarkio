@@ -9,7 +9,8 @@ import DecisionFullscreenPanel from '@/components/decisions/DecisionFullscreenPa
 import DecisionTreeDetailPanel from '@/components/decisions/DecisionTreeDetailPanel';
 import DecisionTreeNavigator from '@/components/decisions/DecisionTreeNavigator';
 import { nestedProjectPath } from '@/lib/projectNestedRoutes';
-
+import { useAuthStore } from '@/lib/authStore';
+import { useProjectRole, canDeleteDecision} from '@/components/decisions/detail/hooks/useProjectRole';
 const DecisionTreeFlow = dynamic(() => import('@/components/decisions/DecisionTreeFlow'), {
   ssr: false,
   loading: () => (
@@ -81,6 +82,21 @@ export default function DecisionsGraphSection({
   const embeddedTreeRef = useRef<DecisionTreeHandle>(null);
   const fullscreenTreeRef = useRef<DecisionTreeHandle>(null);
   const nodes = useMemo(() => graph?.nodes ?? [], [graph?.nodes]);
+
+  const currentUserId = useAuthStore((s) => s.user?.id);
+  const { deleteRole } = useProjectRole(projectId ?? null);
+  const canDeleteNode = (node: DecisionGraphNode): boolean => {
+    if ( projectId == null || node.projectId == null || String(node.projectId) !== String(projectId)) {
+      return false;
+    }
+    return canDeleteDecision({
+      status: node.status,
+      createdBy: node.createdBy,
+      currentUserId,
+      deleteRole,
+    });
+  };
+
   const serverEdges = useMemo(() => graph?.edges ?? [], [graph?.edges]);
   const nodeCount = nodes.length;
   const topicCount = graph?.topics?.length ?? 0;
@@ -157,7 +173,7 @@ export default function DecisionsGraphSection({
   };
 
   const handleDeleteNodeInTree = async (node: DecisionGraphNode) => {
-    if (!canEdit) return;
+    if (!canDeleteNode(node)) return;
     const title = node.title?.trim() || 'Untitled decision';
     if (!window.confirm(`Delete "${title}"?`)) return;
     try {
@@ -369,8 +385,12 @@ export default function DecisionsGraphSection({
     viewMode: 'topics' as DecisionTreeViewMode,
     onEditDecision,
     onCreateDecision: canCreate ? handleTreeCreateDecision : undefined,
-    canDelete: canEdit,
-    onDelete: onDeleteDecision,
+    canDelete: canDeleteNode,
+    onDelete: (node: DecisionGraphNode) => {
+      if (canDeleteNode(node)) {
+        onDeleteDecision?.(node);
+      }
+    },
     linkingEnabled: false,
     linkingDisabled: true,
     onMoveDecisionToTopic: canEdit ? handleMoveDecisionToTopic : undefined,

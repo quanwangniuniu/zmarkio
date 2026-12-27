@@ -63,6 +63,11 @@ import {
   readContainerSize,
   viewportToFitBounds,
 } from '@/components/decisions/decisionGraphViewportFit';
+import { useAuthStore } from '@/lib/authStore';
+import {
+  useProjectRole,
+  canDeleteDecision,
+} from '@/components/decisions/detail/hooks/useProjectRole';
 import type { DecisionTreeHandle } from '@/components/decisions/DecisionTree';
 import type { DecisionGraphEdge, DecisionGraphNode, DecisionGraphTopic } from '@/types/decision';
 
@@ -819,6 +824,19 @@ const DecisionTreeFlow = forwardRef<DecisionTreeHandle, DecisionTreeFlowProps>(f
         : null,
     [decisionById, selectedFlowNode],
   );
+  const currentUserId = useAuthStore((s) => s.user?.id);
+
+  const selectedProjectId =
+    selectedDecision?.projectId ?? projectId ?? null;
+
+  const { deleteRole } = useProjectRole(selectedProjectId);
+
+  const canDeleteSelectedDecision = canDeleteDecision({
+    status: selectedDecision?.status ?? null,
+    createdBy: selectedDecision?.createdBy,
+    currentUserId,
+    deleteRole,
+  });
 
   useEffect(() => {
     if (!focusNodeId || !viewportActive || rememberViewportRef.current) return;
@@ -987,9 +1005,9 @@ const DecisionTreeFlow = forwardRef<DecisionTreeHandle, DecisionTreeFlowProps>(f
   }, [onEditDecision, onSelectNode, selectedDecision]);
 
   const handleDeleteSelectedDecision = useCallback(() => {
-    if (!canEdit || !onDeleteDecision || !selectedDecision) return;
+    if (!canDeleteSelectedDecision || !onDeleteDecision || !selectedDecision) return;
     onDeleteDecision(selectedDecision);
-  }, [canEdit, onDeleteDecision, selectedDecision]);
+  }, [canDeleteSelectedDecision, onDeleteDecision, selectedDecision]);
 
   const handleTidyLayout = useCallback(() => {
     if (!projectId || tidyLayoutInFlightRef.current) return;
@@ -1074,7 +1092,7 @@ const DecisionTreeFlow = forwardRef<DecisionTreeHandle, DecisionTreeFlowProps>(f
               <button
                 type="button"
                 onClick={handleDeleteSelectedDecision}
-                disabled={!canEdit || !selectedDecision}
+                disabled={!canDeleteSelectedDecision}
                 className="flex h-8 items-center gap-2 rounded-md px-2 text-left text-[11px] font-bold text-slate-700 transition hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-45"
                 title="Delete selected decision"
               >

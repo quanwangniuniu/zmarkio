@@ -392,6 +392,11 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
 
     public async Task<bool> DeleteAsync(string lookup, int? actorId, CancellationToken ct)
     {
+        if (actorId is null)
+        {
+            return false;
+        }
+
         await using var session = await connections.OpenAsync(ct);
         var connection = session.Connection;
         var existing = await GetAsync(connection, lookup, ct);
@@ -399,16 +404,27 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
         {
             return false;
         }
+
         using var command = connection.CreateCommand();
+        command.Transaction = session.Transaction;
         command.CommandText = """
-            UPDATE decisions
-            SET is_deleted = true, updated_at = @now, last_edited_by_id = @actor_id
-            WHERE id = @id AND is_deleted = false
+            WITH deleted AS (
+                UPDATE decisions
+                SET is_deleted = true, updated_at = @now, last_edited_by_id = @actor_id
+                WHERE id = @id AND is_deleted = false AND status IN ('PREDRAFT', 'DRAFT')
+                RETURNING id, status
+            )
+            INSERT INTO decision_state_transitions (
+                created_at, updated_at, is_deleted, decision_id, from_status, to_status, transition_method, metadata, triggered_by_id, timestamp
+                )
+            SELECT @now, @now, false, id, status, status,
+                   'delete', '{}'::jsonb, @actor_id, @now
+            FROM deleted
             """;
         command.Parameters.AddWithValue("id", existing.Id);
         command.Parameters.AddWithValue("now", DateTimeOffset.UtcNow);
-        AddNullableInteger(command, "actor_id", actorId);
-        var deleted = await command.ExecuteNonQueryAsync(ct) > 0;
+        command.Parameters.AddWithValue("actor_id", actorId.Value);
+        var deleted = await command.ExecuteNonQueryAsync(ct) == 1;
         await session.CommitAsync();
         return deleted;
     }
@@ -661,7 +677,8 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
                 p.project_type AS project_type,
                 p.description AS project_description,
                 d.topic,
-                d.risk_level
+                d.risk_level,
+                d.author_id
             FROM decisions d
             LEFT JOIN core_project p ON p.id = d.project_id
             WHERE d.project_id = ANY(@project_ids)
@@ -700,7 +717,8 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
                     ),
                     topic,
                     label,
-                    ParseRisk(GetNullableString(reader, "risk_level"))
+                    ParseRisk(GetNullableString(reader, "risk_level")),
+                    GetNullableInt32(reader, "author_id")
                 ));
             }
         }
