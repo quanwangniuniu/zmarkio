@@ -5,13 +5,9 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter, usePathname } from 'next/navigation';
 import {
-  LayoutDashboard, Megaphone, CheckSquare, GitBranch, Table2,
-  Calendar, Users, MessageSquare, Workflow, Clock,
-  Bot, ChevronsUpDown, ChevronDown, ChevronRight,
-  Target, Mail, Notebook, Facebook, Video, Presentation,
+  ChevronsUpDown, ChevronDown, ChevronRight,
   User as UserIcon, CreditCard, Plug, LogOut, Headset,
-  Shield, UserCog, UserCheck, BarChart3, Sparkles, PiggyBank,
-  History, SlidersHorizontal,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { useProjects } from '@/hooks/useProjects';
 import { useAuthStore } from '@/lib/authStore';
@@ -44,6 +40,7 @@ import {
   loadNavigationConfig,
 } from '@/lib/navigation/navigationConfig';
 import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
+import { AGENT_PANEL_NAV_HREF, navItems, type NavItem } from '@/lib/orgCustomization/navRegistry';
 import type { OptionTarget } from '@/lib/orgCustomization/optionConfig';
 import { loadTaskConfig } from '@/lib/tasks/taskConfig';
 import { loadTasksModuleConfig } from '@/lib/tasks/tasksModuleConfig';
@@ -70,105 +67,21 @@ const formatBudgetShort = (value: number | string | null | undefined): string | 
   return `$${numeric.toFixed(0)}/mo`;
 };
 
-type LucideIcon = typeof LayoutDashboard;
-
-interface NavItem {
-  key?: string;
-  label: string;
-  href: string;
-  icon: LucideIcon;
-  children?: NavItem[];
-}
-
 interface NavGroup {
   title: string;
   config?: OptionTarget;
   items: NavItem[];
 }
 
-/** Opens Agent side panel — not a routable path (deprecated /agent full page). */
-const AGENT_PANEL_NAV_HREF = '#agent-panel';
-
 const navGroups: NavGroup[] = [
-  {
-    title: 'OVERVIEW',
-    config: NAV_OVERVIEW,
-    items: [
-      { key: 'overview', label: 'Overview', href: '/overview', icon: LayoutDashboard },
-      { label: 'AI Agent', href: AGENT_PANEL_NAV_HREF, icon: Bot },
-    ],
-  },
-  {
-    title: 'MANAGE',
-    config: NAV_MANAGE,
-    items: [
-      { key: 'campaigns', label: 'Campaigns', href: '/campaigns', icon: Megaphone },
-      { key: 'meta_ads', label: 'Meta Ads', href: '/meta-ads', icon: BarChart3 },
-      { key: 'tasks', label: 'Tasks', href: '/tasks', icon: CheckSquare },
-      { key: 'decisions', label: 'Decisions', href: '/decisions', icon: GitBranch },
-      { key: 'budget_pools', label: 'Budget Pools', href: '/budget-pools', icon: PiggyBank },
-      { key: 'spreadsheets', label: 'Spreadsheets', href: '/spreadsheets', icon: Table2 },
-    ],
-  },
-  {
-    title: 'CONTENT',
-    config: NAV_CONTENT,
-    items: [
-      { label: 'Variations Studio', href: '/variations-studio', icon: Sparkles },
-      {
-        key: 'ads_draft',
-        label: 'Ads Draft',
-        href: '#',
-        icon: Megaphone,
-        children: [
-          { label: 'Facebook Meta', href: '/facebook-meta', icon: Facebook },
-          { label: 'TikTok', href: '/tiktok', icon: Video },
-          { label: 'Google Ads', href: '/google-ads', icon: Target },
-        ],
-      },
-      {
-        key: 'email_draft',
-        label: 'Email Draft',
-        href: '#',
-        icon: Mail,
-        children: [
-          { label: 'Mailchimp', href: '/mailchimp', icon: Mail },
-          { label: 'Klaviyo', href: '/klaviyo', icon: Mail },
-        ],
-      },
-      { key: 'notion', label: 'Notion', href: '/notion', icon: Notebook },
-    ],
-  },
-  {
-    title: 'COLLABORATE',
-    config: NAV_COLLABORATE,
-    items: [
-      { key: 'meetings', label: 'Meetings', href: '/meetings', icon: Users },
-      { key: 'calendar', label: 'Calendar', href: '/calendar', icon: Calendar },
-      { key: 'messages', label: 'Messages', href: '/messages', icon: MessageSquare },
-      { key: 'miro', label: 'Miro', href: '/miro', icon: Presentation },
-    ],
-  },
-  {
-    title: 'TOOLS',
-    config: NAV_TOOLS,
-    items: [
-      { key: 'workflows', label: 'Workflows', href: '/workflows', icon: Workflow },
-      { key: 'timeline', label: 'Timeline', href: '/timeline', icon: Clock },
-    ],
-  },
+  { title: 'OVERVIEW', config: NAV_OVERVIEW, items: navItems('overview', NAV_OVERVIEW) },
+  { title: 'MANAGE', config: NAV_MANAGE, items: navItems('manage', NAV_MANAGE) },
+  { title: 'CONTENT', config: NAV_CONTENT, items: navItems('content', NAV_CONTENT) },
+  { title: 'COLLABORATE', config: NAV_COLLABORATE, items: navItems('collaborate', NAV_COLLABORATE) },
+  { title: 'TOOLS', config: NAV_TOOLS, items: navItems('tools', NAV_TOOLS) },
 ];
 
-const adminGroup: NavGroup = {
-  title: 'ADMINISTRATION',
-  items: [
-    { label: 'Members', href: '/select-project', icon: Users },
-    { label: 'Roles', href: '/admin/roles', icon: UserCog },
-    { label: 'Permissions', href: '/admin/permissions', icon: Shield },
-    { label: 'Approvers', href: '/admin/approvers', icon: UserCheck },
-    { label: 'Override Audit Log', href: '/admin/override-audits', icon: History },
-  ],
-};
+const adminGroup: NavGroup = { title: 'ADMINISTRATION', items: navItems('administration') };
 
 const isAdminRole = (roles?: unknown): boolean => {
   if (!Array.isArray(roles)) return false;
