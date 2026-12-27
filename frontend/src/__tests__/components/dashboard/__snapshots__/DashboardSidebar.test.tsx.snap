@@ -1,0 +1,3275 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`DashboardSidebar navigation adds the administration group for admins 1`] = `
+<nav
+  class="dashboard-scrollbar flex-1 overflow-y-auto px-1 pb-2 pt-3 sm:px-2 sm:pt-4"
+>
+  <div
+    class=""
+  >
+    <div
+      class="mb-1.5 hidden px-3 text-[11px] font-semibold uppercase tracking-wider text-gray-400 sm:block"
+    >
+      OVERVIEW
+    </div>
+    <div>
+      <button
+        aria-label="Overview"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Overview"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-layout-dashboard h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <rect
+            height="9"
+            rx="1"
+            width="7"
+            x="3"
+            y="3"
+          />
+          <rect
+            height="5"
+            rx="1"
+            width="7"
+            x="14"
+            y="3"
+          />
+          <rect
+            height="9"
+            rx="1"
+            width="7"
+            x="14"
+            y="12"
+          />
+          <rect
+            height="5"
+            rx="1"
+            width="7"
+            x="3"
+            y="16"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Overview
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="AI Agent"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="AI Agent"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-bot h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M12 8V4H8"
+          />
+          <rect
+            height="12"
+            rx="2"
+            width="16"
+            x="4"
+            y="8"
+          />
+          <path
+            d="M2 14h2"
+          />
+          <path
+            d="M20 14h2"
+          />
+          <path
+            d="M15 13v2"
+          />
+          <path
+            d="M9 13v2"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          AI Agent
+        </span>
+      </button>
+    </div>
+  </div>
+  <div
+    class="mt-2 sm:mt-5"
+  >
+    <div
+      class="mb-1.5 hidden px-3 text-[11px] font-semibold uppercase tracking-wider text-gray-400 sm:block"
+    >
+      MANAGE
+    </div>
+    <div>
+      <button
+        aria-label="Campaigns"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Campaigns"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-megaphone h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"
+          />
+          <path
+            d="M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14"
+          />
+          <path
+            d="M8 6v8"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Campaigns
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Meta Ads"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Meta Ads"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-chart-column h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M3 3v16a2 2 0 0 0 2 2h16"
+          />
+          <path
+            d="M18 17V9"
+          />
+          <path
+            d="M13 17V5"
+          />
+          <path
+            d="M8 17v-3"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Meta Ads
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Tasks"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Tasks"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-square-check-big h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M21 10.656V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12.344"
+          />
+          <path
+            d="m9 11 3 3L22 4"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Tasks
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Decisions"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Decisions"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-git-branch h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <line
+            x1="6"
+            x2="6"
+            y1="3"
+            y2="15"
+          />
+          <circle
+            cx="18"
+            cy="6"
+            r="3"
+          />
+          <circle
+            cx="6"
+            cy="18"
+            r="3"
+          />
+          <path
+            d="M18 9a9 9 0 0 1-9 9"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Decisions
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Budget Pools"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Budget Pools"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-piggy-bank h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M11 17h3v2a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1v-3a3.16 3.16 0 0 0 2-2h1a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1h-1a5 5 0 0 0-2-4V3a4 4 0 0 0-3.2 1.6l-.3.4H11a6 6 0 0 0-6 6v1a5 5 0 0 0 2 4v3a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1z"
+          />
+          <path
+            d="M16 10h.01"
+          />
+          <path
+            d="M2 8v1a2 2 0 0 0 2 2h1"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Budget Pools
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Spreadsheets"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Spreadsheets"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-table2 lucide-table-2 h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M9 3H5a2 2 0 0 0-2 2v4m6-6h10a2 2 0 0 1 2 2v4M9 3v18m0 0h10a2 2 0 0 0 2-2V9M9 21H5a2 2 0 0 1-2-2V9m0 0h18"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Spreadsheets
+        </span>
+      </button>
+    </div>
+  </div>
+  <div
+    class="mt-2 sm:mt-5"
+  >
+    <div
+      class="mb-1.5 hidden px-3 text-[11px] font-semibold uppercase tracking-wider text-gray-400 sm:block"
+    >
+      CONTENT
+    </div>
+    <div>
+      <button
+        aria-label="Variations Studio"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Variations Studio"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-sparkles h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"
+          />
+          <path
+            d="M20 3v4"
+          />
+          <path
+            d="M22 5h-4"
+          />
+          <path
+            d="M4 17v2"
+          />
+          <path
+            d="M5 18H3"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Variations Studio
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-expanded="true"
+        class="relative hidden w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors sm:flex text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-megaphone h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"
+          />
+          <path
+            d="M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14"
+          />
+          <path
+            d="M8 6v8"
+          />
+        </svg>
+        <span
+          class="flex-1 text-left"
+        >
+          Ads Draft
+        </span>
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-chevron-down w-4 h-4 text-gray-400 shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="m6 9 6 6 6-6"
+          />
+        </svg>
+      </button>
+      <button
+        aria-expanded="false"
+        aria-haspopup="menu"
+        aria-label="Ads Draft"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:hidden text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        data-state="closed"
+        id="radix-:r6:"
+        title="Ads Draft"
+        type="button"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-megaphone h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"
+          />
+          <path
+            d="M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14"
+          />
+          <path
+            d="M8 6v8"
+          />
+        </svg>
+      </button>
+      <div
+        class="ml-8 mt-1 mb-1 hidden space-y-0.5 sm:block"
+      >
+        <button
+          class="w-full flex items-center gap-3 px-3 py-1.5 rounded-md text-[13px] transition-colors text-gray-500 hover:bg-gray-50 hover:text-gray-900"
+        >
+          <svg
+            aria-hidden="true"
+            class="lucide lucide-facebook w-[14px] h-[14px] shrink-0"
+            fill="none"
+            height="24"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            viewBox="0 0 24 24"
+            width="24"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <path
+              d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"
+            />
+          </svg>
+          Facebook Meta
+        </button>
+        <button
+          class="w-full flex items-center gap-3 px-3 py-1.5 rounded-md text-[13px] transition-colors text-gray-500 hover:bg-gray-50 hover:text-gray-900"
+        >
+          <svg
+            aria-hidden="true"
+            class="lucide lucide-video w-[14px] h-[14px] shrink-0"
+            fill="none"
+            height="24"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            viewBox="0 0 24 24"
+            width="24"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <path
+              d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"
+            />
+            <rect
+              height="12"
+              rx="2"
+              width="14"
+              x="2"
+              y="6"
+            />
+          </svg>
+          TikTok
+        </button>
+        <button
+          class="w-full flex items-center gap-3 px-3 py-1.5 rounded-md text-[13px] transition-colors text-gray-500 hover:bg-gray-50 hover:text-gray-900"
+        >
+          <svg
+            aria-hidden="true"
+            class="lucide lucide-target w-[14px] h-[14px] shrink-0"
+            fill="none"
+            height="24"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            viewBox="0 0 24 24"
+            width="24"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <circle
+              cx="12"
+              cy="12"
+              r="10"
+            />
+            <circle
+              cx="12"
+              cy="12"
+              r="6"
+            />
+            <circle
+              cx="12"
+              cy="12"
+              r="2"
+            />
+          </svg>
+          Google Ads
+        </button>
+      </div>
+    </div>
+    <div>
+      <button
+        aria-expanded="true"
+        class="relative hidden w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors sm:flex text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-mail h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"
+          />
+          <rect
+            height="16"
+            rx="2"
+            width="20"
+            x="2"
+            y="4"
+          />
+        </svg>
+        <span
+          class="flex-1 text-left"
+        >
+          Email Draft
+        </span>
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-chevron-down w-4 h-4 text-gray-400 shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="m6 9 6 6 6-6"
+          />
+        </svg>
+      </button>
+      <button
+        aria-expanded="false"
+        aria-haspopup="menu"
+        aria-label="Email Draft"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:hidden text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        data-state="closed"
+        id="radix-:r8:"
+        title="Email Draft"
+        type="button"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-mail h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"
+          />
+          <rect
+            height="16"
+            rx="2"
+            width="20"
+            x="2"
+            y="4"
+          />
+        </svg>
+      </button>
+      <div
+        class="ml-8 mt-1 mb-1 hidden space-y-0.5 sm:block"
+      >
+        <button
+          class="w-full flex items-center gap-3 px-3 py-1.5 rounded-md text-[13px] transition-colors text-gray-500 hover:bg-gray-50 hover:text-gray-900"
+        >
+          <svg
+            aria-hidden="true"
+            class="lucide lucide-mail w-[14px] h-[14px] shrink-0"
+            fill="none"
+            height="24"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            viewBox="0 0 24 24"
+            width="24"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <path
+              d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"
+            />
+            <rect
+              height="16"
+              rx="2"
+              width="20"
+              x="2"
+              y="4"
+            />
+          </svg>
+          Mailchimp
+        </button>
+        <button
+          class="w-full flex items-center gap-3 px-3 py-1.5 rounded-md text-[13px] transition-colors text-gray-500 hover:bg-gray-50 hover:text-gray-900"
+        >
+          <svg
+            aria-hidden="true"
+            class="lucide lucide-mail w-[14px] h-[14px] shrink-0"
+            fill="none"
+            height="24"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            viewBox="0 0 24 24"
+            width="24"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <path
+              d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"
+            />
+            <rect
+              height="16"
+              rx="2"
+              width="20"
+              x="2"
+              y="4"
+            />
+          </svg>
+          Klaviyo
+        </button>
+      </div>
+    </div>
+    <div>
+      <button
+        aria-label="Notion"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Notion"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-notebook h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M2 6h4"
+          />
+          <path
+            d="M2 10h4"
+          />
+          <path
+            d="M2 14h4"
+          />
+          <path
+            d="M2 18h4"
+          />
+          <rect
+            height="20"
+            rx="2"
+            width="16"
+            x="4"
+            y="2"
+          />
+          <path
+            d="M16 2v20"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Notion
+        </span>
+      </button>
+    </div>
+  </div>
+  <div
+    class="mt-2 sm:mt-5"
+  >
+    <div
+      class="mb-1.5 hidden px-3 text-[11px] font-semibold uppercase tracking-wider text-gray-400 sm:block"
+    >
+      COLLABORATE
+    </div>
+    <div>
+      <button
+        aria-label="Meetings"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Meetings"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-users h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"
+          />
+          <path
+            d="M16 3.128a4 4 0 0 1 0 7.744"
+          />
+          <path
+            d="M22 21v-2a4 4 0 0 0-3-3.87"
+          />
+          <circle
+            cx="9"
+            cy="7"
+            r="4"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Meetings
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Calendar"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Calendar"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-calendar h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M8 2v4"
+          />
+          <path
+            d="M16 2v4"
+          />
+          <rect
+            height="18"
+            rx="2"
+            width="18"
+            x="3"
+            y="4"
+          />
+          <path
+            d="M3 10h18"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Calendar
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Messages"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Messages"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-message-square h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Messages
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Miro"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Miro"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-presentation h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M2 3h20"
+          />
+          <path
+            d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"
+          />
+          <path
+            d="m7 21 5-5 5 5"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Miro
+        </span>
+      </button>
+    </div>
+  </div>
+  <div
+    class="mt-2 sm:mt-5"
+  >
+    <div
+      class="mb-1.5 hidden px-3 text-[11px] font-semibold uppercase tracking-wider text-gray-400 sm:block"
+    >
+      TOOLS
+    </div>
+    <div>
+      <button
+        aria-label="Workflows"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Workflows"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-workflow h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <rect
+            height="8"
+            rx="2"
+            width="8"
+            x="3"
+            y="3"
+          />
+          <path
+            d="M7 11v4a2 2 0 0 0 2 2h4"
+          />
+          <rect
+            height="8"
+            rx="2"
+            width="8"
+            x="13"
+            y="13"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Workflows
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Timeline"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Timeline"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-clock h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M12 6v6l4 2"
+          />
+          <circle
+            cx="12"
+            cy="12"
+            r="10"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Timeline
+        </span>
+      </button>
+    </div>
+  </div>
+  <div
+    class="mt-2 sm:mt-5"
+  >
+    <div
+      class="mb-1.5 hidden px-3 text-[11px] font-semibold uppercase tracking-wider text-gray-400 sm:block"
+    >
+      ADMINISTRATION
+    </div>
+    <div>
+      <button
+        aria-label="Members"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Members"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-users h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"
+          />
+          <path
+            d="M16 3.128a4 4 0 0 1 0 7.744"
+          />
+          <path
+            d="M22 21v-2a4 4 0 0 0-3-3.87"
+          />
+          <circle
+            cx="9"
+            cy="7"
+            r="4"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Members
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Roles"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Roles"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-user-cog h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M10 15H6a4 4 0 0 0-4 4v2"
+          />
+          <path
+            d="m14.305 16.53.923-.382"
+          />
+          <path
+            d="m15.228 13.852-.923-.383"
+          />
+          <path
+            d="m16.852 12.228-.383-.923"
+          />
+          <path
+            d="m16.852 17.772-.383.924"
+          />
+          <path
+            d="m19.148 12.228.383-.923"
+          />
+          <path
+            d="m19.53 18.696-.382-.924"
+          />
+          <path
+            d="m20.772 13.852.924-.383"
+          />
+          <path
+            d="m20.772 16.148.924.383"
+          />
+          <circle
+            cx="18"
+            cy="15"
+            r="3"
+          />
+          <circle
+            cx="9"
+            cy="7"
+            r="4"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Roles
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Permissions"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Permissions"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-shield h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Permissions
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Approvers"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Approvers"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-user-check h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="m16 11 2 2 4-4"
+          />
+          <path
+            d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"
+          />
+          <circle
+            cx="9"
+            cy="7"
+            r="4"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Approvers
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Override Audit Log"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Override Audit Log"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-history h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"
+          />
+          <path
+            d="M3 3v5h5"
+          />
+          <path
+            d="M12 7v5l4 2"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Override Audit Log
+        </span>
+      </button>
+    </div>
+  </div>
+</nav>
+`;
+
+exports[`DashboardSidebar navigation applies the project navigation config and keeps fixed items in place 1`] = `
+<nav
+  class="dashboard-scrollbar flex-1 overflow-y-auto px-1 pb-2 pt-3 sm:px-2 sm:pt-4"
+>
+  <div
+    class=""
+  >
+    <div
+      class="mb-1.5 hidden px-3 text-[11px] font-semibold uppercase tracking-wider text-gray-400 sm:block"
+    >
+      OVERVIEW
+    </div>
+    <div>
+      <button
+        aria-label="Home"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Home"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-layout-dashboard h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <rect
+            height="9"
+            rx="1"
+            width="7"
+            x="3"
+            y="3"
+          />
+          <rect
+            height="5"
+            rx="1"
+            width="7"
+            x="14"
+            y="3"
+          />
+          <rect
+            height="9"
+            rx="1"
+            width="7"
+            x="14"
+            y="12"
+          />
+          <rect
+            height="5"
+            rx="1"
+            width="7"
+            x="3"
+            y="16"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Home
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="AI Agent"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="AI Agent"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-bot h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M12 8V4H8"
+          />
+          <rect
+            height="12"
+            rx="2"
+            width="16"
+            x="4"
+            y="8"
+          />
+          <path
+            d="M2 14h2"
+          />
+          <path
+            d="M20 14h2"
+          />
+          <path
+            d="M15 13v2"
+          />
+          <path
+            d="M9 13v2"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          AI Agent
+        </span>
+      </button>
+    </div>
+  </div>
+  <div
+    class="mt-2 sm:mt-5"
+  >
+    <div
+      class="mb-1.5 hidden px-3 text-[11px] font-semibold uppercase tracking-wider text-gray-400 sm:block"
+    >
+      MANAGE
+    </div>
+    <div>
+      <button
+        aria-label="Jobs"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Jobs"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-square-check-big h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M21 10.656V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12.344"
+          />
+          <path
+            d="m9 11 3 3L22 4"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Jobs
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Campaigns"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Campaigns"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-megaphone h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"
+          />
+          <path
+            d="M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14"
+          />
+          <path
+            d="M8 6v8"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Campaigns
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Decisions"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Decisions"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-git-branch h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <line
+            x1="6"
+            x2="6"
+            y1="3"
+            y2="15"
+          />
+          <circle
+            cx="18"
+            cy="6"
+            r="3"
+          />
+          <circle
+            cx="6"
+            cy="18"
+            r="3"
+          />
+          <path
+            d="M18 9a9 9 0 0 1-9 9"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Decisions
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Budget Pools"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Budget Pools"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-piggy-bank h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M11 17h3v2a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1v-3a3.16 3.16 0 0 0 2-2h1a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1h-1a5 5 0 0 0-2-4V3a4 4 0 0 0-3.2 1.6l-.3.4H11a6 6 0 0 0-6 6v1a5 5 0 0 0 2 4v3a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1z"
+          />
+          <path
+            d="M16 10h.01"
+          />
+          <path
+            d="M2 8v1a2 2 0 0 0 2 2h1"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Budget Pools
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Spreadsheets"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Spreadsheets"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-table2 lucide-table-2 h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M9 3H5a2 2 0 0 0-2 2v4m6-6h10a2 2 0 0 1 2 2v4M9 3v18m0 0h10a2 2 0 0 0 2-2V9M9 21H5a2 2 0 0 1-2-2V9m0 0h18"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Spreadsheets
+        </span>
+      </button>
+    </div>
+  </div>
+  <div
+    class="mt-2 sm:mt-5"
+  >
+    <div
+      class="mb-1.5 hidden px-3 text-[11px] font-semibold uppercase tracking-wider text-gray-400 sm:block"
+    >
+      CONTENT
+    </div>
+    <div>
+      <button
+        aria-label="Variations Studio"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Variations Studio"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-sparkles h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"
+          />
+          <path
+            d="M20 3v4"
+          />
+          <path
+            d="M22 5h-4"
+          />
+          <path
+            d="M4 17v2"
+          />
+          <path
+            d="M5 18H3"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Variations Studio
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Notion"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Notion"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-notebook h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M2 6h4"
+          />
+          <path
+            d="M2 10h4"
+          />
+          <path
+            d="M2 14h4"
+          />
+          <path
+            d="M2 18h4"
+          />
+          <rect
+            height="20"
+            rx="2"
+            width="16"
+            x="4"
+            y="2"
+          />
+          <path
+            d="M16 2v20"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Notion
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-expanded="true"
+        class="relative hidden w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors sm:flex text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-megaphone h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"
+          />
+          <path
+            d="M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14"
+          />
+          <path
+            d="M8 6v8"
+          />
+        </svg>
+        <span
+          class="flex-1 text-left"
+        >
+          Ads Draft
+        </span>
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-chevron-down w-4 h-4 text-gray-400 shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="m6 9 6 6 6-6"
+          />
+        </svg>
+      </button>
+      <button
+        aria-expanded="false"
+        aria-haspopup="menu"
+        aria-label="Ads Draft"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:hidden text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        data-state="closed"
+        id="radix-:rc:"
+        title="Ads Draft"
+        type="button"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-megaphone h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"
+          />
+          <path
+            d="M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14"
+          />
+          <path
+            d="M8 6v8"
+          />
+        </svg>
+      </button>
+      <div
+        class="ml-8 mt-1 mb-1 hidden space-y-0.5 sm:block"
+      >
+        <button
+          class="w-full flex items-center gap-3 px-3 py-1.5 rounded-md text-[13px] transition-colors text-gray-500 hover:bg-gray-50 hover:text-gray-900"
+        >
+          <svg
+            aria-hidden="true"
+            class="lucide lucide-facebook w-[14px] h-[14px] shrink-0"
+            fill="none"
+            height="24"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            viewBox="0 0 24 24"
+            width="24"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <path
+              d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"
+            />
+          </svg>
+          Facebook Meta
+        </button>
+        <button
+          class="w-full flex items-center gap-3 px-3 py-1.5 rounded-md text-[13px] transition-colors text-gray-500 hover:bg-gray-50 hover:text-gray-900"
+        >
+          <svg
+            aria-hidden="true"
+            class="lucide lucide-video w-[14px] h-[14px] shrink-0"
+            fill="none"
+            height="24"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            viewBox="0 0 24 24"
+            width="24"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <path
+              d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"
+            />
+            <rect
+              height="12"
+              rx="2"
+              width="14"
+              x="2"
+              y="6"
+            />
+          </svg>
+          TikTok
+        </button>
+        <button
+          class="w-full flex items-center gap-3 px-3 py-1.5 rounded-md text-[13px] transition-colors text-gray-500 hover:bg-gray-50 hover:text-gray-900"
+        >
+          <svg
+            aria-hidden="true"
+            class="lucide lucide-target w-[14px] h-[14px] shrink-0"
+            fill="none"
+            height="24"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            viewBox="0 0 24 24"
+            width="24"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <circle
+              cx="12"
+              cy="12"
+              r="10"
+            />
+            <circle
+              cx="12"
+              cy="12"
+              r="6"
+            />
+            <circle
+              cx="12"
+              cy="12"
+              r="2"
+            />
+          </svg>
+          Google Ads
+        </button>
+      </div>
+    </div>
+  </div>
+  <div
+    class="mt-2 sm:mt-5"
+  >
+    <div
+      class="mb-1.5 hidden px-3 text-[11px] font-semibold uppercase tracking-wider text-gray-400 sm:block"
+    >
+      COLLABORATE
+    </div>
+    <div>
+      <button
+        aria-label="Meetings"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Meetings"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-users h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"
+          />
+          <path
+            d="M16 3.128a4 4 0 0 1 0 7.744"
+          />
+          <path
+            d="M22 21v-2a4 4 0 0 0-3-3.87"
+          />
+          <circle
+            cx="9"
+            cy="7"
+            r="4"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Meetings
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Calendar"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Calendar"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-calendar h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M8 2v4"
+          />
+          <path
+            d="M16 2v4"
+          />
+          <rect
+            height="18"
+            rx="2"
+            width="18"
+            x="3"
+            y="4"
+          />
+          <path
+            d="M3 10h18"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Calendar
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Messages"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Messages"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-message-square h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Messages
+        </span>
+      </button>
+    </div>
+  </div>
+  <div
+    class="mt-2 sm:mt-5"
+  >
+    <div
+      class="mb-1.5 hidden px-3 text-[11px] font-semibold uppercase tracking-wider text-gray-400 sm:block"
+    >
+      TOOLS
+    </div>
+    <div>
+      <button
+        aria-label="Timeline"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Timeline"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-clock h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M12 6v6l4 2"
+          />
+          <circle
+            cx="12"
+            cy="12"
+            r="10"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Timeline
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Workflows"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Workflows"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-workflow h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <rect
+            height="8"
+            rx="2"
+            width="8"
+            x="3"
+            y="3"
+          />
+          <path
+            d="M7 11v4a2 2 0 0 0 2 2h4"
+          />
+          <rect
+            height="8"
+            rx="2"
+            width="8"
+            x="13"
+            y="13"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Workflows
+        </span>
+      </button>
+    </div>
+  </div>
+  <div
+    class="mt-2 sm:mt-5"
+  >
+    <div
+      class="mb-1.5 hidden px-3 text-[11px] font-semibold uppercase tracking-wider text-gray-400 sm:block"
+    >
+      ADMINISTRATION
+    </div>
+    <div>
+      <button
+        aria-label="Members"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Members"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-users h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"
+          />
+          <path
+            d="M16 3.128a4 4 0 0 1 0 7.744"
+          />
+          <path
+            d="M22 21v-2a4 4 0 0 0-3-3.87"
+          />
+          <circle
+            cx="9"
+            cy="7"
+            r="4"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Members
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Roles"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Roles"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-user-cog h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M10 15H6a4 4 0 0 0-4 4v2"
+          />
+          <path
+            d="m14.305 16.53.923-.382"
+          />
+          <path
+            d="m15.228 13.852-.923-.383"
+          />
+          <path
+            d="m16.852 12.228-.383-.923"
+          />
+          <path
+            d="m16.852 17.772-.383.924"
+          />
+          <path
+            d="m19.148 12.228.383-.923"
+          />
+          <path
+            d="m19.53 18.696-.382-.924"
+          />
+          <path
+            d="m20.772 13.852.924-.383"
+          />
+          <path
+            d="m20.772 16.148.924.383"
+          />
+          <circle
+            cx="18"
+            cy="15"
+            r="3"
+          />
+          <circle
+            cx="9"
+            cy="7"
+            r="4"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Roles
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Permissions"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Permissions"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-shield h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Permissions
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Approvers"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Approvers"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-user-check h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="m16 11 2 2 4-4"
+          />
+          <path
+            d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"
+          />
+          <circle
+            cx="9"
+            cy="7"
+            r="4"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Approvers
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Override Audit Log"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Override Audit Log"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-history h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"
+          />
+          <path
+            d="M3 3v5h5"
+          />
+          <path
+            d="M12 7v5l4 2"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Override Audit Log
+        </span>
+      </button>
+    </div>
+  </div>
+</nav>
+`;
+
+exports[`DashboardSidebar navigation renders the default navigation for members 1`] = `
+<nav
+  class="dashboard-scrollbar flex-1 overflow-y-auto px-1 pb-2 pt-3 sm:px-2 sm:pt-4"
+>
+  <div
+    class=""
+  >
+    <div
+      class="mb-1.5 hidden px-3 text-[11px] font-semibold uppercase tracking-wider text-gray-400 sm:block"
+    >
+      OVERVIEW
+    </div>
+    <div>
+      <button
+        aria-label="Overview"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Overview"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-layout-dashboard h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <rect
+            height="9"
+            rx="1"
+            width="7"
+            x="3"
+            y="3"
+          />
+          <rect
+            height="5"
+            rx="1"
+            width="7"
+            x="14"
+            y="3"
+          />
+          <rect
+            height="9"
+            rx="1"
+            width="7"
+            x="14"
+            y="12"
+          />
+          <rect
+            height="5"
+            rx="1"
+            width="7"
+            x="3"
+            y="16"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Overview
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="AI Agent"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="AI Agent"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-bot h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M12 8V4H8"
+          />
+          <rect
+            height="12"
+            rx="2"
+            width="16"
+            x="4"
+            y="8"
+          />
+          <path
+            d="M2 14h2"
+          />
+          <path
+            d="M20 14h2"
+          />
+          <path
+            d="M15 13v2"
+          />
+          <path
+            d="M9 13v2"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          AI Agent
+        </span>
+      </button>
+    </div>
+  </div>
+  <div
+    class="mt-2 sm:mt-5"
+  >
+    <div
+      class="mb-1.5 hidden px-3 text-[11px] font-semibold uppercase tracking-wider text-gray-400 sm:block"
+    >
+      MANAGE
+    </div>
+    <div>
+      <button
+        aria-label="Campaigns"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Campaigns"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-megaphone h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"
+          />
+          <path
+            d="M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14"
+          />
+          <path
+            d="M8 6v8"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Campaigns
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Meta Ads"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Meta Ads"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-chart-column h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M3 3v16a2 2 0 0 0 2 2h16"
+          />
+          <path
+            d="M18 17V9"
+          />
+          <path
+            d="M13 17V5"
+          />
+          <path
+            d="M8 17v-3"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Meta Ads
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Tasks"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Tasks"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-square-check-big h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M21 10.656V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12.344"
+          />
+          <path
+            d="m9 11 3 3L22 4"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Tasks
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Decisions"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Decisions"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-git-branch h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <line
+            x1="6"
+            x2="6"
+            y1="3"
+            y2="15"
+          />
+          <circle
+            cx="18"
+            cy="6"
+            r="3"
+          />
+          <circle
+            cx="6"
+            cy="18"
+            r="3"
+          />
+          <path
+            d="M18 9a9 9 0 0 1-9 9"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Decisions
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Budget Pools"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Budget Pools"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-piggy-bank h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M11 17h3v2a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1v-3a3.16 3.16 0 0 0 2-2h1a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1h-1a5 5 0 0 0-2-4V3a4 4 0 0 0-3.2 1.6l-.3.4H11a6 6 0 0 0-6 6v1a5 5 0 0 0 2 4v3a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1z"
+          />
+          <path
+            d="M16 10h.01"
+          />
+          <path
+            d="M2 8v1a2 2 0 0 0 2 2h1"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Budget Pools
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Spreadsheets"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Spreadsheets"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-table2 lucide-table-2 h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M9 3H5a2 2 0 0 0-2 2v4m6-6h10a2 2 0 0 1 2 2v4M9 3v18m0 0h10a2 2 0 0 0 2-2V9M9 21H5a2 2 0 0 1-2-2V9m0 0h18"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Spreadsheets
+        </span>
+      </button>
+    </div>
+  </div>
+  <div
+    class="mt-2 sm:mt-5"
+  >
+    <div
+      class="mb-1.5 hidden px-3 text-[11px] font-semibold uppercase tracking-wider text-gray-400 sm:block"
+    >
+      CONTENT
+    </div>
+    <div>
+      <button
+        aria-label="Variations Studio"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Variations Studio"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-sparkles h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"
+          />
+          <path
+            d="M20 3v4"
+          />
+          <path
+            d="M22 5h-4"
+          />
+          <path
+            d="M4 17v2"
+          />
+          <path
+            d="M5 18H3"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Variations Studio
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-expanded="true"
+        class="relative hidden w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors sm:flex text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-megaphone h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"
+          />
+          <path
+            d="M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14"
+          />
+          <path
+            d="M8 6v8"
+          />
+        </svg>
+        <span
+          class="flex-1 text-left"
+        >
+          Ads Draft
+        </span>
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-chevron-down w-4 h-4 text-gray-400 shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="m6 9 6 6 6-6"
+          />
+        </svg>
+      </button>
+      <button
+        aria-expanded="false"
+        aria-haspopup="menu"
+        aria-label="Ads Draft"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:hidden text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        data-state="closed"
+        id="radix-:r0:"
+        title="Ads Draft"
+        type="button"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-megaphone h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"
+          />
+          <path
+            d="M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14"
+          />
+          <path
+            d="M8 6v8"
+          />
+        </svg>
+      </button>
+      <div
+        class="ml-8 mt-1 mb-1 hidden space-y-0.5 sm:block"
+      >
+        <button
+          class="w-full flex items-center gap-3 px-3 py-1.5 rounded-md text-[13px] transition-colors text-gray-500 hover:bg-gray-50 hover:text-gray-900"
+        >
+          <svg
+            aria-hidden="true"
+            class="lucide lucide-facebook w-[14px] h-[14px] shrink-0"
+            fill="none"
+            height="24"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            viewBox="0 0 24 24"
+            width="24"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <path
+              d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"
+            />
+          </svg>
+          Facebook Meta
+        </button>
+        <button
+          class="w-full flex items-center gap-3 px-3 py-1.5 rounded-md text-[13px] transition-colors text-gray-500 hover:bg-gray-50 hover:text-gray-900"
+        >
+          <svg
+            aria-hidden="true"
+            class="lucide lucide-video w-[14px] h-[14px] shrink-0"
+            fill="none"
+            height="24"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            viewBox="0 0 24 24"
+            width="24"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <path
+              d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"
+            />
+            <rect
+              height="12"
+              rx="2"
+              width="14"
+              x="2"
+              y="6"
+            />
+          </svg>
+          TikTok
+        </button>
+        <button
+          class="w-full flex items-center gap-3 px-3 py-1.5 rounded-md text-[13px] transition-colors text-gray-500 hover:bg-gray-50 hover:text-gray-900"
+        >
+          <svg
+            aria-hidden="true"
+            class="lucide lucide-target w-[14px] h-[14px] shrink-0"
+            fill="none"
+            height="24"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            viewBox="0 0 24 24"
+            width="24"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <circle
+              cx="12"
+              cy="12"
+              r="10"
+            />
+            <circle
+              cx="12"
+              cy="12"
+              r="6"
+            />
+            <circle
+              cx="12"
+              cy="12"
+              r="2"
+            />
+          </svg>
+          Google Ads
+        </button>
+      </div>
+    </div>
+    <div>
+      <button
+        aria-expanded="true"
+        class="relative hidden w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors sm:flex text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-mail h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"
+          />
+          <rect
+            height="16"
+            rx="2"
+            width="20"
+            x="2"
+            y="4"
+          />
+        </svg>
+        <span
+          class="flex-1 text-left"
+        >
+          Email Draft
+        </span>
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-chevron-down w-4 h-4 text-gray-400 shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="m6 9 6 6 6-6"
+          />
+        </svg>
+      </button>
+      <button
+        aria-expanded="false"
+        aria-haspopup="menu"
+        aria-label="Email Draft"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:hidden text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        data-state="closed"
+        id="radix-:r2:"
+        title="Email Draft"
+        type="button"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-mail h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"
+          />
+          <rect
+            height="16"
+            rx="2"
+            width="20"
+            x="2"
+            y="4"
+          />
+        </svg>
+      </button>
+      <div
+        class="ml-8 mt-1 mb-1 hidden space-y-0.5 sm:block"
+      >
+        <button
+          class="w-full flex items-center gap-3 px-3 py-1.5 rounded-md text-[13px] transition-colors text-gray-500 hover:bg-gray-50 hover:text-gray-900"
+        >
+          <svg
+            aria-hidden="true"
+            class="lucide lucide-mail w-[14px] h-[14px] shrink-0"
+            fill="none"
+            height="24"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            viewBox="0 0 24 24"
+            width="24"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <path
+              d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"
+            />
+            <rect
+              height="16"
+              rx="2"
+              width="20"
+              x="2"
+              y="4"
+            />
+          </svg>
+          Mailchimp
+        </button>
+        <button
+          class="w-full flex items-center gap-3 px-3 py-1.5 rounded-md text-[13px] transition-colors text-gray-500 hover:bg-gray-50 hover:text-gray-900"
+        >
+          <svg
+            aria-hidden="true"
+            class="lucide lucide-mail w-[14px] h-[14px] shrink-0"
+            fill="none"
+            height="24"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            viewBox="0 0 24 24"
+            width="24"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <path
+              d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"
+            />
+            <rect
+              height="16"
+              rx="2"
+              width="20"
+              x="2"
+              y="4"
+            />
+          </svg>
+          Klaviyo
+        </button>
+      </div>
+    </div>
+    <div>
+      <button
+        aria-label="Notion"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Notion"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-notebook h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M2 6h4"
+          />
+          <path
+            d="M2 10h4"
+          />
+          <path
+            d="M2 14h4"
+          />
+          <path
+            d="M2 18h4"
+          />
+          <rect
+            height="20"
+            rx="2"
+            width="16"
+            x="4"
+            y="2"
+          />
+          <path
+            d="M16 2v20"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Notion
+        </span>
+      </button>
+    </div>
+  </div>
+  <div
+    class="mt-2 sm:mt-5"
+  >
+    <div
+      class="mb-1.5 hidden px-3 text-[11px] font-semibold uppercase tracking-wider text-gray-400 sm:block"
+    >
+      COLLABORATE
+    </div>
+    <div>
+      <button
+        aria-label="Meetings"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Meetings"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-users h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"
+          />
+          <path
+            d="M16 3.128a4 4 0 0 1 0 7.744"
+          />
+          <path
+            d="M22 21v-2a4 4 0 0 0-3-3.87"
+          />
+          <circle
+            cx="9"
+            cy="7"
+            r="4"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Meetings
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Calendar"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Calendar"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-calendar h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M8 2v4"
+          />
+          <path
+            d="M16 2v4"
+          />
+          <rect
+            height="18"
+            rx="2"
+            width="18"
+            x="3"
+            y="4"
+          />
+          <path
+            d="M3 10h18"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Calendar
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Messages"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Messages"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-message-square h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Messages
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Miro"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Miro"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-presentation h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M2 3h20"
+          />
+          <path
+            d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"
+          />
+          <path
+            d="m7 21 5-5 5 5"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Miro
+        </span>
+      </button>
+    </div>
+  </div>
+  <div
+    class="mt-2 sm:mt-5"
+  >
+    <div
+      class="mb-1.5 hidden px-3 text-[11px] font-semibold uppercase tracking-wider text-gray-400 sm:block"
+    >
+      TOOLS
+    </div>
+    <div>
+      <button
+        aria-label="Workflows"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Workflows"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-workflow h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <rect
+            height="8"
+            rx="2"
+            width="8"
+            x="3"
+            y="3"
+          />
+          <path
+            d="M7 11v4a2 2 0 0 0 2 2h4"
+          />
+          <rect
+            height="8"
+            rx="2"
+            width="8"
+            x="13"
+            y="13"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Workflows
+        </span>
+      </button>
+    </div>
+    <div>
+      <button
+        aria-label="Timeline"
+        class="relative flex h-10 w-full items-center justify-center rounded-md text-sm font-medium transition-colors sm:h-auto sm:justify-start sm:gap-3 sm:px-3 sm:py-2 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+        title="Timeline"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-clock h-[18px] w-[18px] shrink-0"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M12 6v6l4 2"
+          />
+          <circle
+            cx="12"
+            cy="12"
+            r="10"
+          />
+        </svg>
+        <span
+          class="hidden flex-1 text-left sm:block"
+        >
+          Timeline
+        </span>
+      </button>
+    </div>
+  </div>
+</nav>
+`;
