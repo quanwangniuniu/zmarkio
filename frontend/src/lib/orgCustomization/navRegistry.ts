@@ -5,13 +5,8 @@ import {
 } from 'lucide-react';
 import type { OptionTarget } from '@/lib/orgCustomization/optionConfig';
 
-/** Groups 1-5 match backend NAVIGATION_GROUPS (MED-454 #890); administration is admin-only and not configurable. */
 export type NavGroupKey = 'overview' | 'manage' | 'content' | 'collaborate' | 'tools' | 'administration';
 
-/**
- * The 16 configurable keys come from MED-454 (#890) and must match backend NAVIGATION_GROUPS.
- * The rest (AI items, Ads/Email Draft children, administration) are frontend-only and never stored.
- */
 export type NavKey =
   | 'overview' | 'ai_agent'
   | 'campaigns' | 'meta_ads' | 'tasks' | 'decisions' | 'budget_pools' | 'spreadsheets'
@@ -26,7 +21,6 @@ export interface NavRegistryEntry {
   href: string;
   defaultLabel: string;
   defaultGroup: NavGroupKey;
-  /** Position within the group, fixed items included; for children, position within the parent. */
   defaultOrder: number;
   children?: NavKey[];
 }
@@ -86,10 +80,6 @@ export const NAV_REGISTRY: Record<NavKey, NavRegistryEntry> = {
 const NAV_KEYS = Object.keys(NAV_REGISTRY) as NavKey[];
 const CHILD_KEYS = new Set(NAV_KEYS.flatMap((key) => NAV_REGISTRY[key].children ?? []));
 
-/**
- * Only keys in the group's config get `key`: configureNavItems keeps keyless items in place
- * and drops keyed items its config does not know.
- */
 const toNavItem = (key: NavKey, config?: OptionTarget): NavItem => {
   const { defaultLabel, href, icon, children } = NAV_REGISTRY[key];
   return {
@@ -101,7 +91,6 @@ const toNavItem = (key: NavKey, config?: OptionTarget): NavItem => {
   };
 };
 
-/** Top-level sidebar items of a group in default order, ready for configureNavItems. */
 export const navItems = (group: NavGroupKey, config?: OptionTarget): NavItem[] => NAV_KEYS
   .filter((key) => NAV_REGISTRY[key].defaultGroup === group && !CHILD_KEYS.has(key))
   .sort((a, b) => NAV_REGISTRY[a].defaultOrder - NAV_REGISTRY[b].defaultOrder)
