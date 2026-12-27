@@ -9,23 +9,32 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
     [HttpGet]
     public async Task<ActionResult<DecisionListResponse>> List(
         [FromQuery] int? projectId,
-        [FromQuery] DecisionStatus? status,
-        [FromQuery] int pageSize = 20,
-        [FromQuery] int pageToken = 0,
+        [FromQuery] DecisionListQuery query,
         CancellationToken cancellationToken = default
     )
     {
         projectId ??= ProjectId();
-        var access = await accessService.AuthorizeAsync(Request, projectId, DecisionAccessAction.View, cancellationToken);
+        var access = await accessService.AuthorizeAsync(
+            Request, projectId, DecisionAccessAction.View, cancellationToken);
+
         if (access is not { Allowed: true })
         {
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
+
         projectId = access.ProjectId ?? projectId;
-        var boundedPageSize = Math.Clamp(pageSize, 1, 100);
-        var boundedPageToken = Math.Max(pageToken, 0);
-        return Ok(await repository.ListAsync(projectId, status, boundedPageSize, boundedPageToken, cancellationToken));
+
+        try
+        {
+            return Ok(await repository.ListAsync(
+                projectId, query, cancellationToken));
+        }
+        catch (DecisionValidationException ex)
+        {
+            return BadRequest(new Dictionary<string, string[]> { [ex.Field] = [ex.Message] });
+        }
     }
+
 
     [HttpGet("graph")]
     public async Task<ActionResult<DecisionGraphResponse>> Graph(
@@ -137,7 +146,11 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
         {
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
-        
+        if (DecisionAccessResponses.DraftOwnerRequired(existing, request, access) is { } forbidden)
+        {
+            return forbidden;
+        }
+
         try
         {
             var decision = await repository.UpdateDraftAsync(lookup, access.UserId, request, cancellationToken);
@@ -147,31 +160,31 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
         {
             return BadRequest(new Dictionary<string, string[]> { [ex.Field] = new[] { ex.Message } });
         }
-        
+
     }
 
     [HttpPost("{lookup}/commit")]
     public Task<ActionResult<DecisionActionResponse>> Commit([FromRoute] string lookup, [FromBody] DecisionActionRequest? _ = null, CancellationToken cancellationToken = default)
     {
-        return Transition(lookup, DecisionStatus.COMMITTED, "Decision committed", DecisionAccessAction.Edit, cancellationToken);
+        return Transition(lookup, DecisionTransitionAction.Commit, "Decision committed", DecisionAccessAction.Edit, cancellationToken);
     }
 
     [HttpPost("{lookup}/approve")]
     public Task<ActionResult<DecisionActionResponse>> Approve([FromRoute] string lookup, [FromBody] DecisionActionRequest? _ = null, CancellationToken cancellationToken = default)
     {
-        return Transition(lookup, DecisionStatus.COMMITTED, "Decision approved", DecisionAccessAction.Approve, cancellationToken);
+        return Transition(lookup, DecisionTransitionAction.Approve, "Decision approved", DecisionAccessAction.Approve, cancellationToken);
     }
 
     [HttpPost("{lookup}/mark_reviewed")]
     public Task<ActionResult<DecisionActionResponse>> MarkReviewed([FromRoute] string lookup, [FromBody] DecisionActionRequest? _ = null, CancellationToken cancellationToken = default)
     {
-        return Transition(lookup, DecisionStatus.REVIEWED, "Decision marked reviewed", DecisionAccessAction.Edit, cancellationToken);
+        return Transition(lookup, DecisionTransitionAction.MarkReviewed, "Decision marked reviewed", DecisionAccessAction.Edit, cancellationToken);
     }
 
     [HttpPost("{lookup}/archive")]
     public Task<ActionResult<DecisionActionResponse>> Archive([FromRoute] string lookup, [FromBody] DecisionActionRequest? _ = null, CancellationToken cancellationToken = default)
     {
-        return Transition(lookup, DecisionStatus.ARCHIVED, "Decision archived", DecisionAccessAction.Edit, cancellationToken);
+        return Transition(lookup, DecisionTransitionAction.Archive, "Decision archived", DecisionAccessAction.Edit, cancellationToken);
     }
 
     [HttpDelete("{lookup}")]
@@ -233,12 +246,19 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
         {
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
-        if (!CanEditDraftSignals(existing, access))
+        if (!DecisionPermissionPolicy.CanEditDraftSignals(existing, access))
         {
             return StatusCode(StatusCodes.Status403Forbidden, new { detail = "Signals can only be changed by the draft owner." });
         }
-        var signal = await repository.CreateSignalAsync(lookup, access.UserId, input, cancellationToken);
-        return signal is null ? BadRequest(new { detail = "Signal could not be created." }) : Created($"/api/decisions/{lookup}/signals/{signal.Id}", signal);
+        try
+        {
+            var signal = await repository.CreateSignalAsync(lookup, access.UserId, input, cancellationToken);
+            return signal is null ? BadRequest(new { detail = "Signal could not be created." }) : Created($"/api/decisions/{lookup}/signals/{signal.Id}", signal);
+        }
+        catch (DecisionValidationException ex)
+        {
+            return BadRequest(new Dictionary<string, string[]> { [ex.Field] = new[] { ex.Message } });
+        }
     }
 
     [HttpPatch("{lookup}/signals/{signalId:int}")]
@@ -254,12 +274,19 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
         {
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
-        if (!CanEditDraftSignals(existing, access))
+        if (!DecisionPermissionPolicy.CanEditDraftSignals(existing, access))
         {
             return StatusCode(StatusCodes.Status403Forbidden, new { detail = "Signals can only be changed by the draft owner." });
         }
-        var signal = await repository.UpdateSignalAsync(lookup, signalId, input, cancellationToken);
-        return signal is null ? NotFound(new { detail = "Not found." }) : Ok(signal);
+        try
+        {
+            var signal = await repository.UpdateSignalAsync(lookup, signalId, input, cancellationToken);
+            return signal is null ? NotFound(new { detail = "Not found." }) : Ok(signal);
+        }
+        catch (DecisionValidationException ex)
+        {
+            return BadRequest(new Dictionary<string, string[]> { [ex.Field] = new[] { ex.Message } });
+        }
     }
 
     [HttpDelete("{lookup}/signals/{signalId:int}")]
@@ -275,45 +302,11 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
         {
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
-        if (!CanEditDraftSignals(existing, access))
+        if (!DecisionPermissionPolicy.CanEditDraftSignals(existing, access))
         {
             return StatusCode(StatusCodes.Status403Forbidden, new { detail = "Signals can only be changed by the draft owner." });
         }
         return await repository.DeleteSignalAsync(lookup, signalId, cancellationToken) ? NoContent() : NotFound(new { detail = "Not found." });
-    }
-
-    [HttpGet("{lookup}/connections")]
-    public async Task<ActionResult<DecisionConnectionsResponse>> GetConnections([FromRoute] string lookup, CancellationToken cancellationToken)
-    {
-        var existing = await repository.GetAsync(lookup, cancellationToken);
-        if (existing is null)
-        {
-            return NotFound(new { detail = "Not found." });
-        }
-        var access = await accessService.AuthorizeAsync(Request, existing.ProjectId ?? ProjectId(), DecisionAccessAction.View, cancellationToken);
-        if (access is not { Allowed: true })
-        {
-            return DecisionAccessResponses.UnauthorizedOrForbidden(access);
-        }
-        var connections = await repository.GetConnectionsAsync(lookup, cancellationToken);
-        return connections is null ? NotFound(new { detail = "Not found." }) : Ok(connections);
-    }
-
-    [HttpPut("{lookup}/connections")]
-    public async Task<ActionResult<DecisionConnectionsResponse>> UpdateConnections([FromRoute] string lookup, [FromBody] DecisionConnectionsUpdateRequest request, CancellationToken cancellationToken)
-    {
-        var existing = await repository.GetAsync(lookup, cancellationToken);
-        if (existing is null)
-        {
-            return NotFound(new { detail = "Not found." });
-        }
-        var access = await accessService.AuthorizeAsync(Request, existing.ProjectId ?? ProjectId(), DecisionAccessAction.Edit, cancellationToken);
-        if (access is not { Allowed: true })
-        {
-            return DecisionAccessResponses.UnauthorizedOrForbidden(access);
-        }
-        var connections = await repository.UpdateConnectionsAsync(lookup, access.UserId, request, cancellationToken);
-        return connections is null ? BadRequest(new { detail = "Connections could not be updated." }) : Ok(connections);
     }
 
     [HttpGet("{lookup}/reviews")]
@@ -354,7 +347,7 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
 
     private async Task<ActionResult<DecisionActionResponse>> Transition(
         string lookup,
-        DecisionStatus status,
+        DecisionTransitionAction transitionAction,
         string detail,
         DecisionAccessAction action,
         CancellationToken cancellationToken
@@ -370,10 +363,39 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
         {
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
-        var decision = await repository.TransitionAsync(lookup, access.UserId, status, cancellationToken);
-        return decision is null
-            ? BadRequest(new { detail = $"Decision cannot transition to {status}." })
-            : Ok(ActionResponse(detail, decision));
+        try
+        {
+            var decision = await repository.TransitionAsync(
+                lookup,
+                access.UserId,
+                transitionAction,
+                cancellationToken
+            );
+
+            return decision is null
+                ? BadRequest(new
+                {
+                    detail = $"Decision cannot perform {transitionAction} in its current state."
+                })
+                : Ok(ActionResponse(detail, decision));
+        }
+        catch (DecisionSelfApprovalException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { detail = ex.Message });
+        }
+        catch (DecisionTransitionConflictException ex)
+        {
+            return Conflict(new { detail = ex.Message });
+        }
+        catch (DecisionValidationException ex)
+        {
+            return BadRequest(
+                new Dictionary<string, string[]>
+                {
+                    [ex.Field] = new[] { ex.Message }
+                }
+            );
+        }
     }
 
     private int? ProjectId()
@@ -388,12 +410,5 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
     private static DecisionActionResponse ActionResponse(string detail, DecisionDetailDto decision)
     {
         return new DecisionActionResponse(detail, decision.Status, null, decision);
-    }
-
-    private static bool CanEditDraftSignals(DecisionDetailDto decision, DecisionAccessContext access)
-    {
-        return decision.Status == DecisionStatus.DRAFT
-            && decision.CreatedBy.HasValue
-            && decision.CreatedBy.Value == access.UserId;
     }
 }

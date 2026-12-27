@@ -7,7 +7,6 @@ export {
   MAX_BATCH,
   BATCH_CONCURRENCY,
   MODEL_NAME,
-  PROMPT_VERSION,
   AI_QUOTA_MESSAGE,
   buildExternalUrlPrompt,
   buildUserPrompt,
@@ -30,8 +29,7 @@ export function createCopyGenerator(): CopyGenerator {
     get modelName() {
       return getOllamaConfig().model;
     },
-    generateCopy: (systemPrompt, userPrompt) =>
-      callOllamaJson(systemPrompt, userPrompt),
+    generateCopy: callOllamaJson,
     getErrorMessage: getOllamaErrorMessage,
   };
 }

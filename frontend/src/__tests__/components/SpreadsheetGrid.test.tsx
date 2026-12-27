@@ -2,6 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import SpreadsheetGrid, { SpreadsheetGridHandle } from '@/components/spreadsheets/SpreadsheetGrid';
+import { SpreadsheetAPI } from '@/lib/api/spreadsheetApi';
 import { useRef } from 'react';
 import BrandSelect from '@/components/ui/BrandSelect';
 import {
@@ -13,6 +14,12 @@ import {
 const readCellRangeMock = jest.fn().mockResolvedValue({ cells: [] });
 const deleteRowsMock = jest.fn().mockResolvedValue({ operation_id: 1 });
 const deleteColumnsMock = jest.fn().mockResolvedValue({ operation_id: 1 });
+const revertStructureMock = jest.fn().mockResolvedValue({});
+const exportXlsxMock = jest.fn().mockResolvedValue(new Blob(['xlsx']));
+const exportGoogleMock = jest.fn().mockResolvedValue({
+  spreadsheet_id: 'dest',
+  url: 'https://docs.google.com/spreadsheets/d/dest/edit',
+});
 const batchUpdateCellsMock = jest.fn().mockResolvedValue({});
 const resizeSheetMock = jest.fn().mockResolvedValue({});
 const finalizeImportMock = jest.fn().mockResolvedValue({ status: 'ok' });
@@ -28,6 +35,14 @@ jest.mock('@/lib/api/spreadsheetApi', () => ({
     batchUpdateHighlights: jest.fn().mockResolvedValue({ updated: 0, deleted: 0 }),
     deleteRows: (...args: any[]) => deleteRowsMock(...args),
     deleteColumns: (...args: any[]) => deleteColumnsMock(...args),
+    revertStructureOperation: (...args: any[]) => revertStructureMock(...args),
+    exportSheetXlsx: (...args: any[]) => exportXlsxMock(...args),
+  },
+}));
+
+jest.mock('@/lib/api/googleDocsApi', () => ({
+  googleDocsApi: {
+    exportToGoogleSheets: (...args: any[]) => exportGoogleMock(...args),
   },
 }));
 
@@ -38,6 +53,8 @@ jest.mock('react-hot-toast', () => ({
   default: {
     success: (...args: any[]) => toastSuccess(...args),
     error: (...args: any[]) => toastError(...args),
+    loading: jest.fn(() => 'toast-id'),
+    dismiss: jest.fn(),
   },
 }));
 
@@ -157,6 +174,141 @@ describe('SpreadsheetGrid resizing', () => {
 
     const rowHeader = screen.getByTestId('row-header-0');
     expect(rowHeader).toHaveStyle({ height: '54px' });
+  });
+});
+
+describe('SpreadsheetGrid pivot headers', () => {
+  const campaign = 'Enterprise Customer Acquisition Campaign Australia';
+  const metric = 'Net Revenue Attributed To Returning Customers';
+  const averageHeader = `AVG(${metric})`;
+  const config = {
+    rows_config: ['Region'], columns_config: ['Campaign'], values_config: [{ field: metric, aggregation: 'AVG' }],
+  };
+  const canvasDescriptor = Object.getOwnPropertyDescriptor(window, 'CanvasRenderingContext2D');
+
+  function loadPivot(group: string, metricHeader = averageHeader) {
+    const cells = [
+      { row_position: 0, column_position: 0, raw_input: 'Region' },
+      { row_position: 0, column_position: 1, raw_input: group },
+      { row_position: 1, column_position: 1, raw_input: metricHeader },
+      { row_position: 2, column_position: 0, raw_input: 'East' },
+      { row_position: 2, column_position: 1, raw_input: '125' },
+    ];
+    readCellRangeMock.mockResolvedValue({ cells, sheet_row_count: 3, sheet_column_count: 2 });
+  }
+
+  beforeEach(() => {
+    loadPivot(campaign);
+    Object.defineProperty(window, 'CanvasRenderingContext2D', { configurable: true, value: jest.fn() });
+    jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      measureText: (text: string) => ({ width: text.length * 8 }),
+    } as CanvasRenderingContext2D);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    if (canvasDescriptor) Object.defineProperty(window, 'CanvasRenderingContext2D', canvasDescriptor);
+    else Reflect.deleteProperty(window, 'CanvasRenderingContext2D');
+    readCellRangeMock.mockResolvedValue({ cells: [] });
+  });
+
+  it('applies wrapping to frozen and scrolling header content and keeps manual sizes on refresh', async () => {
+    const ref = React.createRef<SpreadsheetGridHandle>();
+    render(<SpreadsheetGrid ref={ref} spreadsheetId={1} sheetId={2521} pivotConfig={config} frozenRowCount={1} />);
+    const frozen = await screen.findByText(campaign);
+    const scrolling = screen.getByText(averageHeader);
+    expect(frozen.closest('td')).toHaveStyle({ position: 'sticky' });
+    for (const header of [frozen, scrolling]) {
+      expect(getComputedStyle(header).whiteSpace).toBe('normal');
+      expect(header).toHaveStyle({ overflowWrap: 'anywhere' });
+    }
+    expect(screen.getByText('East')).toHaveStyle({ whiteSpace: 'nowrap' });
+
+    const col = screen.getByTestId('col-width-1');
+    const row = screen.getByTestId('row-header-0');
+    const width = parseFloat(col.style.width) + 25;
+    const height = parseFloat(row.style.height) + 12;
+    function drag(handle: HTMLElement, end: { clientX?: number; clientY?: number }) {
+      handle.setPointerCapture = jest.fn();
+      handle.releasePointerCapture = jest.fn();
+      act(() => {
+        dispatchPointerEvent(handle, 'pointerdown');
+        dispatchPointerEvent(handle, 'pointermove', end);
+        dispatchPointerEvent(handle, 'pointerup', end);
+      });
+    }
+    drag(screen.getByTestId('col-resize-handle-1'), { clientX: 25 });
+    drag(screen.getByTestId('row-resize-handle-0'), { clientY: 12 });
+    const updated = campaign + ' Quarterly Results';
+    loadPivot(updated);
+    act(() => ref.current?.refresh());
+    expect(await screen.findByText(updated)).toBeInTheDocument();
+    expect(col).toHaveStyle({ width: `${width}px` });
+    expect(row).toHaveStyle({ height: `${height}px` });
+  });
+
+  it('recognizes a saved SUM header when aggregation was omitted', async () => {
+    const sumHeader = `SUM(${metric})`;
+    const savedConfig = { ...config, values_config: [{ field: metric }] };
+    loadPivot(campaign, sumHeader);
+    render(<SpreadsheetGrid spreadsheetId={1} sheetId={2524} pivotConfig={savedConfig} />);
+    expect(await screen.findByText(sumHeader)).toHaveStyle({ whiteSpace: 'normal' });
+  });
+
+  it('reloads distinct header tiles on a distant viewport refresh and keeps both frozen levels wrapped', async () => {
+    // The first row label, first aggregate, and distant group occupy three different column tiles.
+    const rows = Array.from({ length: 21 }, (_, i) => `Dimension ${i}`);
+    const values = [metric, ...Array.from({ length: 28 }, (_, i) => `Q${i + 1}`)];
+    let distantGroup = campaign;
+    readCellRangeMock.mockImplementation(async (_book, _sheet, r0, r1, c0, c1) => {
+      const cells = [];
+      for (let col = c0; col <= Math.min(c1, 50); col++) {
+        const label = rows[col] ?? (col === 21 ? 'Local' : col === 50 ? distantGroup : '');
+        if (r0 === 0 && label) cells.push({ row_position: 0, column_position: col, raw_input: label });
+        if (r0 <= 1 && r1 >= 1 && col >= rows.length) {
+          const field = values[(col - rows.length) % values.length];
+          cells.push({ row_position: 1, column_position: col, raw_input: `SUM(${field})` });
+        }
+      }
+      return { cells, sheet_row_count: 1000, sheet_column_count: 80 };
+    });
+    const ref = React.createRef<SpreadsheetGridHandle>();
+    const { container } = render(
+      <SpreadsheetGrid ref={ref} spreadsheetId={1} sheetId={2523}
+        frozenRowCount={2} pivotConfig={{
+          ...config, rows_config: rows, values_config: values.map(field => ({ field, aggregation: 'SUM' })),
+        }} />
+    );
+    const grid = screen.getByTestId('spreadsheet-grid');
+    Object.defineProperties(grid, { clientWidth: { value: 360 }, clientHeight: { value: 240 } });
+    await screen.findByText(rows[0]);
+    grid.scrollLeft = 50 * 120;
+    grid.scrollTop = 100 * 24;
+    fireEvent.scroll(grid);
+    await screen.findByText(distantGroup);
+
+    readCellRangeMock.mockClear();
+    distantGroup += ' Updated';
+    act(() => ref.current?.refresh());
+    expect(await screen.findByText(distantGroup)).toHaveStyle({ whiteSpace: 'normal' });
+    const metricCell = container.querySelector('td[data-row="1"][data-col="50"]')!;
+    expect(metricCell).toHaveTextContent(`SUM(${metric})`);
+    expect(metricCell.firstElementChild).toHaveStyle({ whiteSpace: 'normal' });
+    const headerTiles = readCellRangeMock.mock.calls.filter(call => call[2] === 0).map(call => call[4]);
+    expect(headerTiles).toEqual(expect.arrayContaining([0, 20, 40]));
+    expect(new Set(headerTiles).size).toBe(headerTiles.length);
+    expect(grid.scrollLeft).toBe(50 * 120);
+    expect(grid.scrollTop).toBe(100 * 24);
+  });
+
+  it.each(['ordinary sheet', 'unavailable canvas'])('keeps the default layout for %s', async (scenario) => {
+    if (scenario === 'unavailable canvas') {
+      jest.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(null);
+    }
+    render(<SpreadsheetGrid spreadsheetId={1} sheetId={2522} pivotConfig={scenario === 'ordinary sheet' ? null : config} />);
+    expect(await screen.findByText(campaign)).toHaveStyle({ whiteSpace: 'nowrap' });
+    expect(screen.getByTestId('col-width-1')).toHaveStyle({ width: '120px' });
+    expect(screen.getByTestId('row-header-0')).toHaveStyle({ height: '24px' });
   });
 });
 
@@ -462,6 +614,48 @@ describe('SpreadsheetGrid delete row/column', () => {
     expect(deleteRowsMock).toHaveBeenCalled();
     expect(toastError).toHaveBeenCalled();
     expect(toastError.mock.calls[0][0]).toContain('Server error');
+  });
+
+  it('redo stays available when a delete-row retry fails', async () => {
+    deleteRowsMock.mockClear();
+    revertStructureMock.mockClear();
+    revertStructureMock.mockResolvedValue({});
+  
+    render(<SpreadsheetGrid spreadsheetId={1} sheetId={1} />);
+    await act(async () => {
+      jest.runOnlyPendingTimers();
+    });
+  
+    fireEvent.contextMenu(screen.getByTestId('row-header-0'));
+    fireEvent.click(screen.getByRole('menuitem', { name: /delete row/i }));
+    await act(async () => {
+      jest.runOnlyPendingTimers();
+    });
+  
+    fireEvent.click(screen.getByTitle('Undo (Ctrl+Z)'));
+    await act(async () => {
+      jest.runOnlyPendingTimers();
+    });
+    expect(revertStructureMock).toHaveBeenCalledWith(1, 1, 1);
+    expect(toastSuccess).toHaveBeenCalledWith('Undo complete');
+  
+    deleteRowsMock.mockRejectedValueOnce(new Error('Server error'));
+    const redo = screen.getByTitle('Redo (Ctrl+Shift+Z)');
+    fireEvent.click(redo);
+    await act(async () => {
+      jest.runOnlyPendingTimers();
+    });
+  
+    expect(deleteRowsMock).toHaveBeenCalledTimes(2);
+    expect(toastError).toHaveBeenCalledWith('Failed to redo');
+    expect(redo).toBeEnabled();
+  
+    fireEvent.click(redo);
+    await act(async () => {
+      jest.runOnlyPendingTimers();
+    });
+    expect(deleteRowsMock).toHaveBeenCalledTimes(3);
+    expect(deleteRowsMock).toHaveBeenLastCalledWith(1, 1, 0, 1);
   });
 });
 
@@ -947,12 +1141,72 @@ describe('SpreadsheetGrid collaboration reconciliation', () => {
   });
 });
 
+
+describe('SpreadsheetGrid font size rendering', () => {
+  const getCellFormatsMock = SpreadsheetAPI.getCellFormats as jest.Mock;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    readCellRangeMock.mockResolvedValue({
+      cells: [
+        {
+          row_position: 0,
+          column_position: 0,
+          raw_input: 'plain',
+          computed_type: 'string',
+        },
+        {
+          row_position: 0,
+          column_position: 1,
+          raw_input: 'eleven',
+          computed_type: 'string',
+        },
+      ],
+    });
+    getCellFormatsMock.mockResolvedValue({
+      formats: [
+        {
+          row_index: 0,
+          column_index: 1,
+          bold: false,
+          italic: false,
+          strikethrough: false,
+          text_color: null,
+          font_family: null,
+          font_size: 11,
+          number_format: null,
+        },
+      ],
+    });
+  });
+
+  afterEach(() => {
+    act(() => {
+      jest.runOnlyPendingTimers();
+    });
+    jest.useRealTimers();
+    readCellRangeMock.mockReset();
+    getCellFormatsMock.mockResolvedValue({ formats: [] });
+  });
+
+  it('renders the grid default 12px when no font size is saved, and 11px when one is', async () => {
+    render(<SpreadsheetGrid spreadsheetId={1} sheetId={452} />);
+    await act(async () => {
+      jest.runOnlyPendingTimers();
+    });
+
+    expect(screen.getByText('plain')).toHaveStyle({ fontSize: '12px' });
+    expect(screen.getByText('eleven')).toHaveStyle({ fontSize: '11px' });
+  });
+});
+
 describe('SpreadsheetGrid toolbar menus to document.body', () => {
   beforeEach(() => {
     readCellRangeMock.mockReset();
     readCellRangeMock.mockResolvedValue({ cells: [] });
     jest.useFakeTimers();
   });
+
   afterEach(() => {
     act(() => {
       jest.runOnlyPendingTimers();
@@ -1015,6 +1269,49 @@ describe('SpreadsheetGrid toolbar menus to document.body', () => {
     mockToolbarAndButton(button, { left: 20, top: 0, width: 80, height: 32 });
     fireEvent.click(button);
     expectMenuPortaled('[data-export-menu]');
+  });
+
+  it('export menu sends the spreadsheet and sheet ids', async () => {
+    exportXlsxMock.mockClear();
+    exportGoogleMock.mockClear();
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: jest.fn(() => 'blob:xlsx'),
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      value: jest.fn(),
+    });
+  
+    render(<SpreadsheetGrid spreadsheetId={1} sheetId={33} />);
+    act(() => {
+      jest.runOnlyPendingTimers();
+    });
+  
+    const openExport = () => {
+      const button = screen.getByRole('button', { name: /^Export$/i });
+      mockToolbarAndButton(button, { left: 20, top: 0, width: 80, height: 32 });
+      fireEvent.click(button);
+    };
+  
+    openExport();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Export as XLSX' }));
+    await act(async () => {
+      jest.runOnlyPendingTimers();
+    });
+    expect(exportXlsxMock).toHaveBeenCalledWith(1, 33);
+  
+    openExport();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Export to Google Sheets' }));
+    await act(async () => {
+      jest.runOnlyPendingTimers();
+    });
+    expect(exportGoogleMock).toHaveBeenCalledWith(
+      'spreadsheet-1-sheet-33',
+      expect.any(Array),
+      1,
+      33,
+    );
   });
 
   it('does not open format menus when nothing is selected', () => {

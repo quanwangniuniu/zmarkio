@@ -6,7 +6,7 @@ import { ProjectAPI, type ProjectData } from '@/lib/api/projectApi';
 
 interface ProjectSelectorProps {
   selectedProjectId: number | string | null;
-  onSelectProject: (projectId: number | string) => void;
+  onSelectProject: (project: ProjectData) => void;
 }
 
 export default function ProjectSelector({
@@ -25,26 +25,6 @@ export default function ProjectSelector({
         setIsLoading(true);
         const projectList = await ProjectAPI.getProjects();
         setProjects(projectList);
-        
-        // Auto-select first project if none selected
-        if (!selectedProjectId && projectList.length > 0) {
-          // Check localStorage for last selected project
-          const savedProjectId = localStorage.getItem('messages_selected_project');
-          if (savedProjectId) {
-            const matched = projectList.find(
-              (p) =>
-                String(p.id) === savedProjectId ||
-                (p.slug !== undefined && p.slug === savedProjectId)
-            );
-            if (matched) {
-              onSelectProject(matched.id);
-            } else {
-              onSelectProject(projectList[0].id);
-            }
-          } else {
-            onSelectProject(projectList[0].id);
-          }
-        }
       } catch (error) {
         console.error('Error fetching projects:', error);
       } finally {
@@ -53,7 +33,7 @@ export default function ProjectSelector({
     };
 
     fetchProjects();
-  }, [selectedProjectId, onSelectProject]);
+  }, []);
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -76,9 +56,8 @@ export default function ProjectSelector({
     );
   };
 
-  const handleSelectProject = (projectId: number | string) => {
-    onSelectProject(projectId);
-    localStorage.setItem('messages_selected_project', String(projectId));
+  const handleSelectProject = (project: ProjectData) => {
+    onSelectProject(project);
     setIsOpen(false);
   };
 
@@ -125,7 +104,7 @@ export default function ProjectSelector({
             return (
               <button
                 key={project.id}
-                onClick={() => handleSelectProject(project.id)}
+                onClick={() => handleSelectProject(project)}
                 className={`w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50 transition-colors text-left ${
                   isSelected ? 'bg-[#3CCED7]/10' : ''
                 }`}

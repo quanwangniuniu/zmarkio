@@ -1,38 +1,95 @@
 using System.Text.Json;
+using Dapper;
+using DecisionService.Decisions.Relationships;
 using Npgsql;
 using NpgsqlTypes;
 
 namespace DecisionService.Decisions;
 
-public sealed class PostgresDecisionRepository(TenantConnectionFactory connections) : IDecisionRepository
+public sealed class PostgresDecisionRepository(
+    TenantConnectionFactory connections, DecisionRelationshipService relationships) : IDecisionRepository
 {
-    public async Task<DecisionListResponse> ListAsync(int? projectId, DecisionStatus? status, int pageSize, int pageToken, CancellationToken ct)
+    public async Task<DecisionListResponse> ListAsync(int? projectId, DecisionListQuery query, CancellationToken ct)
     {
+        var (cursor, offset, pageSize) = DecisionListValidator.Validate(query);
         await using var session = await connections.OpenAsync(ct);
         var connection = session.Connection;
-        using var command = connection.CreateCommand();
-        command.CommandText = """
+        var parameters = new DynamicParameters();
+        var predicates = new List<string> { "d.is_deleted = false" };
+        if (projectId.HasValue)
+        {
+            predicates.Add("d.project_id = @project_id");
+            parameters.Add("project_id", projectId.Value);
+        }
+        if (query.Status.HasValue)
+        {
+            predicates.Add("d.status = @status");
+            parameters.Add("status", query.Status.Value.ToString());
+        }
+        if (!string.IsNullOrEmpty(query.Q))
+        {
+            predicates.Add("(d.title ILIKE @q ESCAPE '!' OR d.context_summary ILIKE @q ESCAPE '!')");
+            parameters.Add("q", "%" + query.Q.Replace("!", "!!").Replace("%", "!%").Replace("_", "!_") + "%");
+        }
+        if (query.Topic is not null)
+        {
+            predicates.Add("d.topic = @topic");
+            parameters.Add("topic", query.Topic);
+        }
+        if (query.RiskLevel.HasValue)
+        {
+            predicates.Add("d.risk_level = @risk_level");
+            parameters.Add("risk_level", query.RiskLevel.Value.ToString());
+        }
+        if (query.AuthorId.HasValue)
+        {
+            predicates.Add("d.author_id = @author_id");
+            parameters.Add("author_id", query.AuthorId.Value);
+        }
+        foreach (var (name, column, comparison, value) in new[]
+        {
+            ("created_from", "created_at", ">=", query.CreatedFrom),
+            ("created_to", "created_at", "<", query.CreatedTo),
+            ("committed_from", "committed_at", ">=", query.CommittedFrom),
+            ("committed_to", "committed_at", "<", query.CommittedTo),
+        })
+        {
+            if (value.HasValue)
+            {
+                predicates.Add($"d.{column} {comparison} @{name}");
+                parameters.Add(name, value.Value.ToUniversalTime());
+            }
+        }
+        if (cursor is not null)
+        {
+            predicates.Add("(d.created_at, d.id) < (@cursor_created_at, @cursor_id)");
+            parameters.Add("cursor_created_at", cursor.CreatedAt.ToUniversalTime());
+            parameters.Add("cursor_id", cursor.Id);
+        }
+        var sql = $"""
             SELECT
-                d.id,
-                d.slug,
-                d.project_seq,
-                d.status,
-                d.title,
-                d.context_summary,
-                selected_option.text AS selected_option_text,
-                d.risk_level,
-                d.confidence,
-                d.created_at,
-                d.author_id,
-                d.committed_at,
-                d.project_id,
-                p.name AS project_name,
-                d.topic,
-                d.created_by_agent,
-                d.agent_session_id,
+                d.id::bigint AS Id,
+                d.slug AS Slug,
+                d.project_seq AS ProjectSeq,
+                d.status AS Status,
+                d.title AS Title,
+                d.context_summary AS ContextSummary,
+                selected_option.text AS SelectedOptionText,
+                d.risk_level AS RiskLevel,
+                d.confidence AS Confidence,
+                d.created_at AS CreatedAt,
+                d.author_id::bigint AS AuthorId,
+                d.committed_at AS CommittedAt,
+                d.project_id::bigint AS ProjectId,
+                p.name AS ProjectName,
+                d.topic AS Topic,
+                d.created_by_agent AS CreatedByAgent,
+                d.agent_session_id AS AgentSessionId,
                 EXISTS (
-                    SELECT 1 FROM decision_reviews r WHERE r.decision_id = d.id AND r.is_deleted = false
-                ) AS has_reviews
+                    SELECT 1 FROM decision_reviews r
+                    WHERE r.decision_id = d.id
+                      AND r.is_deleted = false
+                ) AS HasReviews
             FROM decisions d
             LEFT JOIN core_project p ON p.id = d.project_id
             LEFT JOIN LATERAL (
@@ -42,51 +99,76 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
                 ORDER BY o."order", o.created_at
                 LIMIT 1
             ) selected_option ON true
-            WHERE d.is_deleted = false
-              AND (@project_id IS NULL OR d.project_id = @project_id)
-              AND (@status IS NULL OR d.status = @status)
-            ORDER BY d.updated_at DESC, d.id DESC
-            OFFSET @offset
+            WHERE {string.Join(" AND ", predicates)}
+            ORDER BY d.created_at DESC, d.id DESC
+            {(offset > 0 ? "OFFSET @offset" : "")}
             LIMIT @limit
             """;
-        AddNullableInteger(command, "project_id", projectId);
-        AddNullableText(command, "status", status?.ToString());
-        command.Parameters.AddWithValue("offset", pageToken);
-        command.Parameters.AddWithValue("limit", pageSize + 1);
+        if (offset > 0) parameters.Add("offset", offset);
+        parameters.Add("limit", pageSize + 1);
 
-        var items = new List<DecisionSummaryDto>();
-        await using var reader = await command.ExecuteReaderAsync(ct);
-        while (await reader.ReadAsync(ct))
-        {
-            items.Add(new DecisionSummaryDto(
-                reader.GetInt32(reader.GetOrdinal("id")),
-                GetNullableString(reader, "slug") ?? Slug(reader.GetInt32(reader.GetOrdinal("id"))),
-                reader.GetInt32(reader.GetOrdinal("project_seq")),
-                ParseStatus(reader.GetString(reader.GetOrdinal("status"))),
-                GetNullableString(reader, "title"),
-                GetNullableString(reader, "context_summary"),
-                GetNullableString(reader, "selected_option_text"),
-                ParseRisk(GetNullableString(reader, "risk_level")),
-                GetNullableInt32(reader, "confidence"),
-                GetDateTimeOffset(reader, "created_at")!.Value,
-                GetNullableInt32(reader, "author_id"),
-                GetDateTimeOffset(reader, "committed_at"),
-                GetNullableInt32(reader, "project_id"),
-                GetNullableString(reader, "project_name"),
-                NormalizeTopic(GetNullableString(reader, "topic")),
-                TopicLabel(NormalizeTopic(GetNullableString(reader, "topic"))),
-                reader.GetBoolean(reader.GetOrdinal("has_reviews")),
-                reader.GetBoolean(reader.GetOrdinal("created_by_agent")),
-                GetNullableGuid(reader, "agent_session_id")
+        var rows = await connection.QueryAsync<DecisionListRow>(
+            new CommandDefinition(
+                sql,
+                parameters,
+                session.Transaction,
+                cancellationToken: ct
             ));
-        }
+
+        var items = rows.Select(row => new DecisionSummaryDto(
+            checked((int)row.Id),
+            row.Slug ?? Slug(checked((int)row.Id)),
+            row.ProjectSeq,
+            ParseStatus(row.Status),
+            row.Title,
+            row.ContextSummary,
+            row.SelectedOptionText,
+            ParseRisk(row.RiskLevel),
+            row.Confidence,
+            new DateTimeOffset(row.CreatedAt, TimeSpan.Zero),
+            row.AuthorId.HasValue
+                ? checked((int)row.AuthorId.Value)
+                : null,
+            row.CommittedAt.HasValue
+                ? new DateTimeOffset(row.CommittedAt.Value, TimeSpan.Zero)
+                : null,
+            row.ProjectId.HasValue
+                ? checked((int)row.ProjectId.Value)
+                : null,
+            row.ProjectName,
+            NormalizeTopic(row.Topic),
+            TopicLabel(NormalizeTopic(row.Topic)),
+            row.HasReviews,
+            row.CreatedByAgent,
+            row.AgentSessionId
+        )).ToList();
 
         var hasMore = items.Count > pageSize;
-        return new DecisionListResponse(
-            items.Take(pageSize).ToList(),
-            hasMore ? (pageToken + pageSize).ToString() : null
-        );
+        var page = items.Take(pageSize).ToList();
+        return new DecisionListResponse(page, hasMore
+            ? new DecisionListPosition(page[^1].CreatedAt, page[^1].Id).Encode() : null);
     }
+
+    private sealed record DecisionListRow(
+        long Id,
+        string? Slug,
+        int ProjectSeq,
+        string Status,
+        string? Title,
+        string? ContextSummary,
+        string? SelectedOptionText,
+        string? RiskLevel,
+        int? Confidence,
+        DateTime CreatedAt,
+        long? AuthorId,
+        DateTime? CommittedAt,
+        long? ProjectId,
+        string? ProjectName,
+        string? Topic,
+        bool CreatedByAgent,
+        Guid? AgentSessionId,
+        bool HasReviews
+    );
 
     public async Task<DecisionDetailDto?> GetAsync(string lookup, CancellationToken ct)
     {
@@ -108,6 +190,11 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
             ? await ResolveOriginMeetingAsync(connection, request.OriginMeetingId.Value, projectId.Value, ct)
             : null;
         var transaction = session.Transaction;
+        if (request.ParentDecisionIds is not null)
+        {
+            await LockProjectAsync(connection, transaction, projectId.Value, ct);
+        }
+
         var now = DateTimeOffset.UtcNow;
         var projectSeq = await NextProjectSequenceAsync(connection, projectId.Value, ct);
         var topic = NormalizeTopic(request.Topic);
@@ -157,8 +244,8 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
                 NULL,
                 NULL,
                 @is_reference_case,
-                @created_by_agent,
-                @agent_session_id,
+                false,
+                NULL,
                 false,
                 @project_id,
                 @project_seq,
@@ -179,8 +266,6 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
         AddNullableInteger(command, "confidence", request.ConfidenceScore);
         AddNullableTimestamp(command, "planned_decision_date", request.PlannedDecisionDate);
         command.Parameters.AddWithValue("is_reference_case", request.IsReferenceCase);
-        command.Parameters.AddWithValue("created_by_agent", request.CreatedByAgent);
-        AddNullableUuid(command, "agent_session_id", request.AgentSessionId);
         command.Parameters.AddWithValue("project_id", projectId.Value);
         command.Parameters.AddWithValue("project_seq", projectSeq);
         AddNullableInteger(command, "actor_id", actorId);
@@ -190,7 +275,7 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
         var id = Convert.ToInt32(await command.ExecuteScalarAsync(ct));
         await ReplaceOptionsAsync(connection, transaction, id, now, request.Options, ct);
         await ReplaceSignalsAsync(connection, transaction, id, actorId, now, request.Signals, ct);
-        await ReplaceParentEdgesAsync(connection, transaction, id, projectId.Value, actorId, request.ParentDecisionIds, ct);
+        await relationships.ReplaceParentEdgesAsync(session, id, projectId.Value, actorId, request.ParentDecisionIds, ct);
         if (originMeeting is not null)
         {
             await CreateMeetingDecisionOriginAsync(connection, transaction, originMeeting.Id, id, actorId, now, ct);
@@ -242,6 +327,11 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
             }
         }
 
+        if (request.ParentDecisionIds is not null && existing.ProjectId is int projectId)
+        {
+            await LockProjectAsync(connection, transaction, projectId, ct);
+        }
+
         var now = DateTimeOffset.UtcNow;
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -261,11 +351,11 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
                 topic = COALESCE(@topic, topic),
                 is_reference_case = COALESCE(@is_reference_case, is_reference_case),
                 last_edited_by_id = @actor_id
-            WHERE id = @id 
+            WHERE id = @id
                 AND is_deleted = false
                 AND status IN ('COMMITTED', 'REVIEWED', 'ARCHIVED')
             """;
-            
+
         }
         else
         {
@@ -273,19 +363,25 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
             UPDATE decisions
             SET
                 updated_at = @now,
-                title = COALESCE(@title, title),
-                context_summary = COALESCE(@context_summary, context_summary),
-                reasoning = COALESCE(@reasoning, reasoning),
-                risk_level = COALESCE(@risk_level, risk_level),
-                confidence = COALESCE(@confidence, confidence),
+                title = CASE WHEN @has_title THEN @title ELSE title END,
+                context_summary = CASE WHEN @has_context_summary THEN @context_summary ELSE context_summary END,
+                reasoning = CASE WHEN @has_reasoning THEN @reasoning ELSE reasoning END,
+                risk_level = CASE WHEN @has_risk_level THEN @risk_level ELSE risk_level END,
+                confidence = CASE WHEN @has_confidence THEN @confidence ELSE confidence END,
                 topic = COALESCE(@topic, topic),
                 is_reference_case = COALESCE(@is_reference_case, is_reference_case),
-                planned_decision_date = COALESCE(@planned_decision_date, planned_decision_date),
+                planned_decision_date = CASE WHEN @has_planned_decision_date THEN @planned_decision_date ELSE planned_decision_date END,
                 last_edited_by_id = @actor_id
-            WHERE id = @id 
+            WHERE id = @id
                 AND is_deleted = false
                 AND status IN ('PREDRAFT', 'DRAFT', 'AWAITING_APPROVAL')
             """;
+            command.Parameters.AddWithValue("has_title", request.HasTitle);
+            command.Parameters.AddWithValue("has_context_summary", request.HasContextSummary);
+            command.Parameters.AddWithValue("has_reasoning", request.HasReasoning);
+            command.Parameters.AddWithValue("has_risk_level", request.HasRiskLevel);
+            command.Parameters.AddWithValue("has_confidence", request.HasConfidenceScore);
+            command.Parameters.AddWithValue("has_planned_decision_date", request.HasPlannedDecisionDate);
             AddNullableText(command, "title", request.Title);
             AddNullableText(command, "context_summary", request.ContextSummary);
             AddNullableText(command, "reasoning", request.Reasoning);
@@ -297,7 +393,7 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
         var rowAffected = await command.ExecuteNonQueryAsync(ct);
         if (rowAffected != 1)
         {
-            throw new DecisionValidationException("status", 
+            throw new DecisionValidationException("status",
                 "Decision could not be updated because its status may have changed.");
         }
 
@@ -313,7 +409,7 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
             }
             if (request.ParentDecisionIds is not null && existing.ProjectId is not null)
             {
-                await ReplaceParentEdgesAsync(connection, transaction, existing.Id, existing.ProjectId.Value, actorId, request.ParentDecisionIds, ct);
+                await relationships.ReplaceParentEdgesAsync(session, existing.Id, existing.ProjectId.Value, actorId, request.ParentDecisionIds, ct);
             }
         }
 
@@ -322,7 +418,11 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
         return updated;
     }
 
-    public async Task<DecisionDetailDto?> TransitionAsync(string lookup, int? actorId, DecisionStatus targetStatus, CancellationToken ct)
+    public async Task<DecisionDetailDto?> TransitionAsync(
+        string lookup,
+        int? actorId,
+        DecisionTransitionAction action,
+        CancellationToken ct)
     {
         await using var session = await connections.OpenAsync(ct);
         var connection = session.Connection;
@@ -333,22 +433,72 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
             return null;
         }
 
-        var allowed = (existing.Status, targetStatus) switch
+        var allowed = (existing.Status, action) switch
         {
-            (DecisionStatus.PREDRAFT, DecisionStatus.DRAFT) => true,
-            (DecisionStatus.PREDRAFT, DecisionStatus.COMMITTED) => true,
-            (DecisionStatus.DRAFT, DecisionStatus.COMMITTED) => true,
-            (DecisionStatus.AWAITING_APPROVAL, DecisionStatus.COMMITTED) => true,
-            (DecisionStatus.COMMITTED, DecisionStatus.REVIEWED) => true,
-            (DecisionStatus.COMMITTED, DecisionStatus.ARCHIVED) => true,
-            (DecisionStatus.REVIEWED, DecisionStatus.ARCHIVED) => true,
+            (DecisionStatus.PREDRAFT, DecisionTransitionAction.PromoteToDraft) => true,
+            (DecisionStatus.PREDRAFT, DecisionTransitionAction.Commit) => true,
+            (DecisionStatus.DRAFT, DecisionTransitionAction.Commit) => true,
+            (DecisionStatus.AWAITING_APPROVAL, DecisionTransitionAction.Approve) => true,
+            (DecisionStatus.COMMITTED, DecisionTransitionAction.MarkReviewed) => true,
+            (DecisionStatus.COMMITTED, DecisionTransitionAction.Archive) => true,
+            (DecisionStatus.REVIEWED, DecisionTransitionAction.Archive) => true,
             _ => false,
         };
         if (!allowed)
         {
             return null;
         }
+        if (action == DecisionTransitionAction.Approve && actorId is int approverId)
+        {
+            using var checkSubmitter = connection.CreateCommand();
+            checkSubmitter.Transaction = transaction;
+            checkSubmitter.CommandText = """
+        SELECT committed_by_id = @approver_id
+        FROM decisions
+        WHERE id = @id
+        """;
+            checkSubmitter.Parameters.AddWithValue("approver_id", approverId);
+            checkSubmitter.Parameters.AddWithValue("id", existing.Id);
 
+            if (await checkSubmitter.ExecuteScalarAsync(ct) is true)
+            {
+                throw new DecisionSelfApprovalException();
+            }
+        }
+        DecisionStatus targetStatus;
+        switch (action)
+        {
+            case DecisionTransitionAction.Commit:
+                targetStatus = existing.RiskLevel == DecisionRiskLevel.HIGH
+                ? DecisionStatus.AWAITING_APPROVAL
+                : DecisionStatus.COMMITTED;
+                break;
+            case DecisionTransitionAction.Approve:
+                targetStatus = DecisionStatus.COMMITTED;
+                break;
+            case DecisionTransitionAction.PromoteToDraft:
+                targetStatus = DecisionStatus.DRAFT;
+                break;
+            case DecisionTransitionAction.MarkReviewed:
+                targetStatus = DecisionStatus.REVIEWED;
+                break;
+            case DecisionTransitionAction.Archive:
+                targetStatus = DecisionStatus.ARCHIVED;
+                break;
+            default:
+                return null;
+        }
+        if (action == DecisionTransitionAction.Commit ||
+    action == DecisionTransitionAction.Approve)
+        {
+            if (string.IsNullOrWhiteSpace(existing.Title))
+            {
+                throw new DecisionValidationException(
+                    "title",
+                    "Title is required before commit."
+                );
+            }
+        }
         var now = DateTimeOffset.UtcNow;
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -358,18 +508,63 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
                 status = @status,
                 updated_at = @now,
                 last_edited_by_id = @actor_id,
-                committed_at = CASE WHEN @status = 'COMMITTED' THEN COALESCE(committed_at, @now) ELSE committed_at END,
-                committed_by_id = CASE WHEN @status = 'COMMITTED' THEN COALESCE(committed_by_id, @actor_id) ELSE committed_by_id END,
-                approved_at = CASE WHEN @from_status = 'AWAITING_APPROVAL' AND @status = 'COMMITTED' THEN @now ELSE approved_at END,
-                approved_by_id = CASE WHEN @from_status = 'AWAITING_APPROVAL' AND @status = 'COMMITTED' THEN @actor_id ELSE approved_by_id END
-            WHERE id = @id AND is_deleted = false
+                requires_approval = CASE
+                    WHEN @action = 'Commit' THEN @requires_approval
+                    ELSE requires_approval
+                END,
+                committed_at = CASE
+                WHEN @action = 'Commit' THEN @now
+                ELSE committed_at
+                END,
+                committed_by_id = CASE
+                WHEN @action = 'Commit' THEN @actor_id
+                ELSE committed_by_id END,
+                approved_at = CASE WHEN @action = 'Approve' THEN @now
+                ELSE approved_at END,
+                approved_by_id = CASE
+                WHEN @action = 'Approve' THEN @actor_id
+                ELSE approved_by_id END
+                WHERE id = @id
+                    AND is_deleted = false
+                    AND status = @from_status
+                    AND title IS NOT DISTINCT FROM @from_title
+                    AND risk_level IS NOT DISTINCT FROM @from_risk_level
+                    AND (
+                    @action <> 'Approve'
+                    OR (committed_by_id = @actor_id) IS NOT TRUE
+                    )
             """;
+        command.Parameters.AddWithValue("action", action.ToString());
+        command.Parameters.AddWithValue("requires_approval", existing.RiskLevel == DecisionRiskLevel.HIGH);
         command.Parameters.AddWithValue("id", existing.Id);
         command.Parameters.AddWithValue("status", targetStatus.ToString());
         command.Parameters.AddWithValue("from_status", existing.Status.ToString());
+        AddNullableText(command, "from_title", existing.Title);
+        AddNullableText(
+        command,
+        "from_risk_level",
+        existing.RiskLevel?.ToString()
+        );
         command.Parameters.AddWithValue("now", now);
         AddNullableInteger(command, "actor_id", actorId);
-        await command.ExecuteNonQueryAsync(ct);
+        var affectedRows = await command.ExecuteNonQueryAsync(ct);
+        if (affectedRows == 0)
+        {
+            if (action is DecisionTransitionAction.Commit or DecisionTransitionAction.Approve)
+            {
+                throw new DecisionTransitionConflictException(
+                    "The decision changed. Refresh and try again."
+                );
+            }
+            return null;
+        }
+
+        if (affectedRows != 1)
+        {
+            throw new InvalidOperationException(
+                $"Expected one decision to be updated, but updated {affectedRows}."
+            );
+        }
 
         await RecordTransitionAsync(connection, transaction, existing.Id, existing.Status, targetStatus, actorId, now, ct);
         var updated = await GetAsync(connection, existing.Id.ToString(), ct);
@@ -380,9 +575,9 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
                 "Decision could not be retrieved after status update.");
         }
 
-        if (targetStatus == DecisionStatus.COMMITTED)
+        if (action == DecisionTransitionAction.Commit)
         {
-            var snapshot = BuildValidationSnapshot(updated, now);
+            var snapshot = DecisionValidationSnapshot.Build(updated, now);
             await CreateCommitRecordAsync(connection, transaction, existing.Id, actorId, now, snapshot, ct);
         }
 
@@ -403,6 +598,10 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
         if (existing is null)
         {
             return false;
+        }
+        if (existing.ProjectId is int projectId)
+        {
+            await LockProjectAsync(connection, session.Transaction, projectId, ct);
         }
 
         using var command = connection.CreateCommand();
@@ -447,6 +646,7 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
             return null;
         }
 
+        await EnsureSignalOptionsEnabledAsync(connection, session.Transaction, decision.Id, [input], ct);
         var now = DateTimeOffset.UtcNow;
         var displayText = input.DisplayTextOverride
             ?? string.Join(" ", new[] { input.Metric, input.Movement, input.Period }.Where(value => !string.IsNullOrWhiteSpace(value)));
@@ -517,6 +717,7 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
             return null;
         }
 
+        await EnsureSignalOptionsEnabledAsync(connection, session.Transaction, decision.Id, [input], ct);
         var now = DateTimeOffset.UtcNow;
         var displayText = input.DisplayTextOverride
             ?? string.Join(" ", new[] { input.Metric, input.Movement, input.Period }.Where(value => !string.IsNullOrWhiteSpace(value)));
@@ -582,73 +783,12 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
         return deleted;
     }
 
-    public async Task<DecisionConnectionsResponse?> GetConnectionsAsync(string lookup, CancellationToken ct)
-    {
-        await using var session = await connections.OpenAsync(ct);
-        var connection = session.Connection;
-        var decision = await GetAsync(connection, lookup, ct);
-        return decision is null ? null : await BuildConnectionsPayloadAsync(connection, decision.Id, decision.ProjectId, decision.ProjectSeq, ct);
-    }
+    public Task<DecisionConnectionsResponse?> GetConnectionsAsync(string lookup, CancellationToken ct) =>
+        relationships.GetConnectionsAsync(lookup, ct);
 
-    public async Task<DecisionConnectionsResponse?> UpdateConnectionsAsync(string lookup, int? actorId, DecisionConnectionsUpdateRequest request, CancellationToken ct)
-    {
-        await using var session = await connections.OpenAsync(ct);
-        var connection = session.Connection;
-        var transaction = session.Transaction;
-        var decision = await GetAsync(connection, lookup, ct);
-        if (decision is null || decision.ProjectId is null)
-        {
-            return null;
-        }
-
-        var targetIds = await ResolveConnectionTargetIdsAsync(connection, decision, request, ct);
-        if (targetIds is null)
-        {
-            return null;
-        }
-
-        using (var deleteCommand = connection.CreateCommand())
-        {
-            deleteCommand.Transaction = transaction;
-            deleteCommand.CommandText = """
-                DELETE FROM decision_edges
-                WHERE edge_type = 'RELATED'
-                  AND (from_decision_id = @decision_id OR to_decision_id = @decision_id)
-                """;
-            deleteCommand.Parameters.AddWithValue("decision_id", decision.Id);
-            await deleteCommand.ExecuteNonQueryAsync(ct);
-        }
-
-        foreach (var targetId in targetIds.Where(id => id != decision.Id).Distinct())
-        {
-            var fromId = Math.Min(decision.Id, targetId);
-            var toId = Math.Max(decision.Id, targetId);
-            using var insertCommand = connection.CreateCommand();
-            insertCommand.Transaction = transaction;
-            insertCommand.CommandText = """
-                INSERT INTO decision_edges (
-                    created_at,
-                    updated_at,
-                    is_deleted,
-                    from_decision_id,
-                    to_decision_id,
-                    created_by_id,
-                    edge_type
-                )
-                VALUES (@now, @now, false, @from_id, @to_id, @actor_id, 'RELATED')
-                ON CONFLICT (from_decision_id, to_decision_id) DO UPDATE SET edge_type = 'RELATED', updated_at = EXCLUDED.updated_at
-                """;
-            insertCommand.Parameters.AddWithValue("now", DateTimeOffset.UtcNow);
-            insertCommand.Parameters.AddWithValue("from_id", fromId);
-            insertCommand.Parameters.AddWithValue("to_id", toId);
-            AddNullableInteger(insertCommand, "actor_id", actorId);
-            await insertCommand.ExecuteNonQueryAsync(ct);
-        }
-
-        var payload = await BuildConnectionsPayloadAsync(connection, decision.Id, decision.ProjectId, decision.ProjectSeq, ct);
-        await session.CommitAsync();
-        return payload;
-    }
+    public Task<DecisionConnectionsResponse?> UpdateConnectionsAsync(
+        string lookup, int? actorId, bool isSuperuser, DecisionConnectionsUpdateRequest request, CancellationToken ct) =>
+        relationships.UpdateConnectionsAsync(lookup, actorId, isSuperuser, request, ct);
 
     public async Task<DecisionGraphResponse> GetGraphAsync(int projectId, bool allProjects, int userId, bool isSuperuser, CancellationToken ct)
     {
@@ -882,7 +1022,9 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
         var connection = session.Connection;
         var transaction = session.Transaction;
         var decision = await GetAsync(connection, lookup, ct);
-        if (decision is null || decision.Status is not (DecisionStatus.COMMITTED or DecisionStatus.REVIEWED))
+
+        if (decision is null ||
+            decision.Status is not (DecisionStatus.COMMITTED or DecisionStatus.REVIEWED))
         {
             return null;
         }
@@ -967,8 +1109,9 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
             WHERE d.is_deleted = false
               AND ((@lookup_is_id = true AND d.id = @id) OR d.slug = @slug)
             """;
+
         command.Parameters.AddWithValue("lookup_is_id", lookupIsId);
-        command.Parameters.AddWithValue("id", lookupIsId ? numericId : 0);
+        command.Parameters.AddWithValue("id", numericId);
         command.Parameters.AddWithValue("slug", lookup);
 
         await using var reader = await command.ExecuteReaderAsync(ct);
@@ -1143,142 +1286,6 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
             decision_id = decisionId,
         });
         await command.ExecuteNonQueryAsync(ct);
-    }
-
-    private async Task<DecisionConnectionsResponse> BuildConnectionsPayloadAsync(NpgsqlConnection connection, int decisionId, int? projectId, int projectSeq, CancellationToken ct)
-    {
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT
-                e.from_decision_id,
-                e.to_decision_id,
-                fd.project_seq AS from_seq,
-                td.project_seq AS to_seq,
-                other_d.id AS other_id,
-                other_d.slug AS other_slug,
-                other_d.project_seq AS other_seq,
-                other_d.title AS other_title
-            FROM decision_edges e
-            JOIN decisions fd ON fd.id = e.from_decision_id
-            JOIN decisions td ON td.id = e.to_decision_id
-            JOIN decisions other_d ON other_d.id = CASE
-                WHEN e.from_decision_id = @decision_id THEN e.to_decision_id
-                ELSE e.from_decision_id
-            END
-            WHERE (e.from_decision_id = @decision_id OR e.to_decision_id = @decision_id)
-              AND e.is_deleted = false
-              AND fd.is_deleted = false
-              AND td.is_deleted = false
-              AND (@project_id IS NULL OR (fd.project_id = @project_id AND td.project_id = @project_id))
-            ORDER BY other_d.project_seq, other_d.id
-            """;
-        command.Parameters.AddWithValue("decision_id", decisionId);
-        AddNullableInteger(command, "project_id", projectId);
-
-        var connected = new Dictionary<int, DecisionConnectionNodeDto>();
-        var edges = new List<DecisionConnectionEdgeDto>();
-        await using var reader = await command.ExecuteReaderAsync(ct);
-        while (await reader.ReadAsync(ct))
-        {
-            var otherId = reader.GetInt32(reader.GetOrdinal("other_id"));
-            connected[otherId] = new DecisionConnectionNodeDto(
-                otherId,
-                GetNullableString(reader, "other_slug") ?? Slug(otherId),
-                reader.GetInt32(reader.GetOrdinal("other_seq")),
-                GetNullableString(reader, "other_title")
-            );
-            edges.Add(new DecisionConnectionEdgeDto(
-                reader.GetInt32(reader.GetOrdinal("from_decision_id")),
-                reader.GetInt32(reader.GetOrdinal("to_decision_id")),
-                reader.GetInt32(reader.GetOrdinal("from_seq")),
-                reader.GetInt32(reader.GetOrdinal("to_seq"))
-            ));
-        }
-
-        return new DecisionConnectionsResponse(
-            new DecisionConnectionSelfDto(decisionId, projectSeq),
-            connected.Values.OrderBy(node => node.ProjectSeq).ThenBy(node => node.Id).ToList(),
-            edges
-        );
-    }
-
-    private async Task<IReadOnlyList<int>?> ResolveConnectionTargetIdsAsync(
-        NpgsqlConnection connection,
-        DecisionDetailDto decision,
-        DecisionConnectionsUpdateRequest request,
-        CancellationToken ct
-    )
-    {
-        if (request.ConnectedDecisionIds is { Count: > 0 } && request.ConnectedDecisionSeqs is { Count: > 0 })
-        {
-            return null;
-        }
-        if (request.ConnectedDecisionIds is { } ids)
-        {
-            var requestedIds = ids.Where(id => id != decision.Id).Distinct().ToList();
-            if (requestedIds.Count == 0)
-            {
-                return Array.Empty<int>();
-            }
-            if (decision.ProjectId is null)
-            {
-                return null;
-            }
-
-            using var byIdCommand = connection.CreateCommand();
-            byIdCommand.CommandText = """
-                SELECT target.id
-                FROM decisions target
-                JOIN core_project target_project ON target_project.id = target.project_id
-                JOIN core_project current_project ON current_project.id = @project_id
-                WHERE target.id = ANY(@ids)
-                  AND target.is_deleted = false
-                  AND target_project.is_deleted = false
-                  AND current_project.is_deleted = false
-                  AND target_project.organization_id = current_project.organization_id
-                """;
-            byIdCommand.Parameters.AddWithValue("project_id", decision.ProjectId.Value);
-            byIdCommand.Parameters.AddWithValue("ids", requestedIds.ToArray());
-
-            var byIdResult = new List<int>();
-            await using var byIdReader = await byIdCommand.ExecuteReaderAsync(ct);
-            while (await byIdReader.ReadAsync(ct))
-            {
-                byIdResult.Add(byIdReader.GetInt32(0));
-            }
-            return byIdResult.Count == requestedIds.Count ? byIdResult : null;
-        }
-        if (decision.ProjectId is null)
-        {
-            return Array.Empty<int>();
-        }
-
-        var seqs = (request.ConnectedDecisionSeqs ?? Array.Empty<int>())
-            .Where(seq => seq != decision.ProjectSeq)
-            .Distinct()
-            .ToList();
-        if (seqs.Count == 0)
-        {
-            return Array.Empty<int>();
-        }
-
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT id
-            FROM decisions
-            WHERE project_id = @project_id
-              AND project_seq = ANY(@seqs)
-              AND is_deleted = false
-            """;
-        command.Parameters.AddWithValue("project_id", decision.ProjectId.Value);
-        command.Parameters.AddWithValue("seqs", seqs.ToArray());
-        var result = new List<int>();
-        await using var reader = await command.ExecuteReaderAsync(ct);
-        while (await reader.ReadAsync(ct))
-        {
-            result.Add(reader.GetInt32(0));
-        }
-        return result.Count == seqs.Count ? result : null;
     }
 
     private async Task<IReadOnlyList<int>> ResolveGraphProjectIdsAsync(NpgsqlConnection connection, int projectId, bool allProjects, int userId, bool isSuperuser, CancellationToken ct)
@@ -1489,6 +1496,7 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
         CancellationToken ct
     )
     {
+        await EnsureSignalOptionsEnabledAsync(connection, transaction, decisionId, signals ?? [], ct);
         using (var deleteCommand = connection.CreateCommand())
         {
             deleteCommand.Transaction = transaction;
@@ -1556,57 +1564,20 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
         }
     }
 
-    private async Task ReplaceParentEdgesAsync(
-        NpgsqlConnection connection,
-        NpgsqlTransaction transaction,
-        int decisionId,
-        int projectId,
-        int? actorId,
-        IReadOnlyList<int>? parentDecisionIds,
-        CancellationToken ct
-    )
+    // Acquire the project row before taking decision or edge write locks.
+    private static async Task LockProjectAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, int projectId, CancellationToken ct)
     {
-        if (parentDecisionIds is null)
-        {
-            return;
-        }
-
-        using (var deleteCommand = connection.CreateCommand())
-        {
-            deleteCommand.Transaction = transaction;
-            deleteCommand.CommandText = "DELETE FROM decision_edges WHERE to_decision_id = @decision_id AND edge_type = 'FOLLOW_UP'";
-            deleteCommand.Parameters.AddWithValue("decision_id", decisionId);
-            await deleteCommand.ExecuteNonQueryAsync(ct);
-        }
-
-        foreach (var parentId in parentDecisionIds.Distinct().Where(parentId => parentId != decisionId))
-        {
-            using var command = connection.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = """
-                INSERT INTO decision_edges (
-                    created_at,
-                    updated_at,
-                    is_deleted,
-                    from_decision_id,
-                    to_decision_id,
-                    edge_type,
-                    created_by_id
-                )
-                SELECT @now, @now, false, @from_decision_id, @to_decision_id, 'FOLLOW_UP', @created_by_id
-                WHERE EXISTS (
-                    SELECT 1 FROM decisions
-                    WHERE id = @from_decision_id AND project_id = @project_id AND is_deleted = false
-                )
-                ON CONFLICT DO NOTHING
-                """;
-            command.Parameters.AddWithValue("now", DateTimeOffset.UtcNow);
-            command.Parameters.AddWithValue("from_decision_id", parentId);
-            command.Parameters.AddWithValue("to_decision_id", decisionId);
-            command.Parameters.AddWithValue("project_id", projectId);
-            AddNullableInteger(command, "created_by_id", actorId);
-            await command.ExecuteNonQueryAsync(ct);
-        }
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT id
+            FROM core_project
+            WHERE id = @project_id
+            FOR NO KEY UPDATE
+            """;
+        command.Parameters.AddWithValue("project_id", projectId);
+        await command.ExecuteScalarAsync(ct);
     }
 
     private async Task RecordTransitionAsync(
@@ -1659,6 +1630,65 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
         await command.ExecuteNonQueryAsync(ct);
     }
 
+    private static readonly (string Field, string Column, Func<DecisionSignalInput, string?> Value)[] SignalOptionFields =
+    [
+        ("signal_metric", "metric", signal => signal.Metric),
+        ("signal_movement", "movement", signal => signal.Movement),
+        ("signal_period", "period", signal => signal.Period),
+    ];
+
+    private static async Task EnsureSignalOptionsEnabledAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction? transaction,
+        int decisionId,
+        IEnumerable<DecisionSignalInput> signals,
+        CancellationToken ct
+    )
+    {
+        var requested = signals
+            .SelectMany(signal => SignalOptionFields.Select(option => (option.Field, Value: option.Value(signal))))
+            .Where(item => !string.IsNullOrWhiteSpace(item.Value))
+            .Distinct()
+            .ToList();
+        if (requested.Count == 0)
+        {
+            return;
+        }
+
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT o.field
+            FROM config."option" o
+            JOIN decisions d ON d.id = @decision_id AND d.project_id = o.project_id
+            JOIN core_project p ON p.id = d.project_id AND p.organization_id = o.organization_id
+            WHERE o.module = 'decisions'
+              AND o.enabled = false
+              AND (o.field, o.value) IN (SELECT * FROM unnest(@fields::text[], @values::text[]))
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM decision_signals s
+                  WHERE s.decision_id = d.id
+                    AND s.is_deleted = false
+                    AND CASE o.field
+                        WHEN 'signal_metric' THEN s.metric
+                        WHEN 'signal_movement' THEN s.movement
+                        ELSE s.period
+                    END = o.value
+              )
+            LIMIT 1
+            """;
+        command.Parameters.AddWithValue("decision_id", decisionId);
+        command.Parameters.AddWithValue("fields", requested.Select(item => item.Field).ToArray());
+        command.Parameters.AddWithValue("values", requested.Select(item => item.Value!).ToArray());
+        if (await command.ExecuteScalarAsync(ct) is string field)
+        {
+            throw new DecisionValidationException(
+                SignalOptionFields.First(option => option.Field == field).Column,
+                "This option is disabled for this project.");
+        }
+    }
+
     private static void AddNullableText(NpgsqlCommand command, string name, string? value)
     {
         command.Parameters.AddWithValue(name, NpgsqlDbType.Text, value is null ? DBNull.Value : value);
@@ -1682,11 +1712,6 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
     private static void AddNullableTimestamp(NpgsqlCommand command, string name, DateTimeOffset? value)
     {
         command.Parameters.AddWithValue(name, NpgsqlDbType.TimestampTz, value.HasValue ? value.Value : DBNull.Value);
-    }
-
-    private static void AddNullableUuid(NpgsqlCommand command, string name, Guid? value)
-    {
-        command.Parameters.AddWithValue(name, NpgsqlDbType.Uuid, value.HasValue ? value.Value : DBNull.Value);
     }
 
     private static string? GetNullableString(NpgsqlDataReader reader, string column)
@@ -1856,44 +1881,6 @@ public sealed class PostgresDecisionRepository(TenantConnectionFactory connectio
     {
         return $"decision-{id}";
     }
-
-    private static object BuildValidationSnapshot(DecisionDetailDto decision, DateTimeOffset now)
-    {
-        var selectedOptions = decision.Options.Where(option => option.IsSelected).ToList();
-        var selectedOption = selectedOptions.FirstOrDefault();
-
-        var contextSummaryPresent = !string.IsNullOrEmpty(decision.ContextSummary);
-        var reasoningPresent = !string.IsNullOrEmpty(decision.Reasoning);
-        var riskLevelPresent = decision.RiskLevel is not null; 
-        var confidencePresent = decision.ConfidenceScore is not null;
-
-        var signalsCount = decision.Signals.Count;
-        var optionsCount = decision.Options.Count;
-        var selectedOptionCount = selectedOptions.Count;
-
-        var requiredFieldPresent = contextSummaryPresent &&
-            reasoningPresent &&
-            riskLevelPresent &&
-            confidencePresent &&
-            signalsCount >= 1 &&
-            optionsCount >= 2 &&
-            selectedOptionCount == 1;
-
-        return new
-        {
-            required_fields_present = requiredFieldPresent,
-            selected_option_id = selectedOption?.Id,
-            risk_level = decision.RiskLevel?.ToString(),
-            confidence = decision.ConfidenceScore,
-            context_summary_present = contextSummaryPresent,
-            signals_count = signalsCount,
-            options_count = optionsCount,
-            selected_options_count = selectedOptionCount,
-            reasoning_present = reasoningPresent,
-            timestamp = now.ToString("o")
-        };
-    }
-
     private static async Task CreateCommitRecordAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,

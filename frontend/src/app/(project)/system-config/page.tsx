@@ -1,19 +1,26 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { CheckSquare, GitBranch, Headset, LayoutList, ListFilter, Megaphone, MessageSquare, PanelLeft, Users, type LucideIcon } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useDispatch, useSelector } from 'react-redux';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import DashboardLayout from '@/components/dashboard/DashboardLayout';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-import { getApiErrorDetail } from '@/lib/api/errorMessage';
-import { fetchTaskConfig, saveTaskConfig } from '@/lib/api/orgCustomizationApi';
+import { storeCsmConfig } from '@/lib/csm/csmConfig';
+import { storeCampaignConfig } from '@/lib/campaigns/campaignConfig';
+import { storeDecisionConfig } from '@/lib/decisions/decisionConfig';
+import { storeNavigationConfig } from '@/lib/navigation/navigationConfig';
 import { useProjectStore } from '@/lib/projectStore';
 import { storeTaskConfig } from '@/lib/tasks/taskConfig';
+import { storeTasksModuleConfig } from '@/lib/tasks/tasksModuleConfig';
+import type { AppDispatch, RootState } from '@/store';
+import { loadSystemConfig, saveSystemConfig, selectSystemConfig, selectSystemConfigSaving } from '@/store/modules/orgCustomization';
 import { getTaskTypeDefinition } from '@/lib/tasks/taskTypes';
 import { getDefaultFieldOptions } from '@/lib/tasks/typeFieldSchemas';
-import type { TaskConfig, TaskFieldOptionConfig } from '@/types/orgCustomization';
+import type { MeetingStatusConfig, MeetingTypeConfig, MessagesConfig, OptionConfig, SystemConfig, TaskConfig, TaskFieldOptionConfig } from '@/types/orgCustomization';
 
 const headerCell = 'px-4 py-2 text-left text-xs font-medium uppercase text-gray-500 dark:text-gray-400';
 const bodyCell = 'px-4 py-2 text-sm text-gray-900 dark:text-gray-100';
@@ -23,6 +30,143 @@ const bodyClass = 'divide-y divide-gray-200 dark:divide-gray-700';
 const sectionTitle = 'text-lg font-semibold text-gray-900 dark:text-gray-100';
 
 type ConfigListKey = 'task_types' | 'task_statuses' | 'task_priorities';
+type MessagesConfigListKey = 'nav_items' | 'search_filters' | 'panels';
+
+type ModuleKey = 'csm' | 'decisions' | 'campaigns' | 'navigation' | 'tasks' | 'meetings';
+
+const MODULE_SECTIONS: Record<ModuleKey, { title: string; fields: Record<string, string> }> = {
+  csm: { title: 'CSM', fields: { ticket_priority: 'Ticket Priorities' } },
+  decisions: {
+    title: 'Decisions',
+    fields: {
+      signal_metric: 'Signal Metrics',
+      signal_movement: 'Signal Movements',
+      signal_period: 'Signal Periods',
+      review_quality: 'Review Quality',
+      risk_level: 'Risk Levels',
+    },
+  },
+  campaigns: {
+    title: 'Campaigns',
+    fields: {
+      objective: 'Objectives',
+      platform: 'Platforms',
+      snapshot_milestone: 'Snapshot Milestones',
+      snapshot_metric: 'Snapshot Metrics',
+      status: 'Campaign Statuses',
+      checkin_sentiment: 'Check-in Sentiments',
+    },
+  },
+  navigation: {
+    title: 'Sidebar Navigation',
+    fields: { overview: 'Overview', manage: 'Manage', content: 'Content', collaborate: 'Collaborate', tools: 'Tools' },
+  },
+  tasks: {
+    title: 'Tasks Page',
+    fields: { tab: 'Tabs', filter: 'Filters', filter_status: 'Status Filter' },
+  },
+  meetings: {
+    title: 'Meetings Page',
+    fields: { filter: 'Advanced Filters', panel: 'Detail Panels', section: 'Detail Sections' },
+  },
+};
+
+const MODULE_KEYS = Object.keys(MODULE_SECTIONS) as ModuleKey[];
+
+const MESSAGES_FIELDS: Record<string, string> = {
+  nav_rail: 'Navigation Tabs',
+  filter: 'Search Filters',
+  panel: 'Chat Panels',
+  section: 'Project Selection',
+};
+
+const MESSAGES_FIELD_LISTS: Record<string, MessagesConfigListKey> = {
+  nav_rail: 'nav_items',
+  filter: 'search_filters',
+  panel: 'panels',
+  section: 'panels',
+};
+
+const messagesOptionRows = (config: MessagesConfig): OptionConfig[] => [
+  ...config.nav_items.map((item) => ({
+    ...item,
+    field: 'nav_rail',
+    value: item.key,
+    color: null,
+    is_default: false,
+    editable: ['enabled', 'label', 'order'],
+  })),
+  ...config.search_filters.map((item) => ({
+    ...item,
+    field: 'filter',
+    value: item.key,
+    color: null,
+    is_default: false,
+    editable: ['enabled', 'label', 'order'],
+  })),
+  ...config.panels.map((item) => ({
+    ...item,
+    field: item.key === 'project_selector' ? 'section' : 'panel',
+    value: item.key,
+    label: null,
+    color: null,
+    order: 0,
+    is_default: false,
+    editable: ['enabled'],
+  })),
+];
+
+type ConfigPage = 'task' | 'meeting' | 'messages' | ModuleKey;
+
+const PAGE_ICONS: Record<ConfigPage, LucideIcon> = {
+  task: CheckSquare,
+  meeting: Users,
+  csm: Headset,
+  decisions: GitBranch,
+  campaigns: Megaphone,
+  navigation: PanelLeft,
+  tasks: ListFilter,
+  meetings: ListFilter,
+  messages: MessageSquare,
+};
+
+const CONFIG_PAGES: { key: ConfigPage; title: string; icon: LucideIcon; items: { id: string; title: string }[] }[] = [
+  {
+    key: 'task',
+    title: 'Tasks',
+    icon: PAGE_ICONS.task,
+    items: [
+      { id: 'task-types', title: 'Task Types' },
+      { id: 'task-statuses', title: 'Task Statuses' },
+      { id: 'task-priorities', title: 'Task Priorities' },
+      { id: 'task-dropdown-options', title: 'Dropdown Options' },
+    ],
+  },
+  {
+    key: 'meeting',
+    title: 'Meetings',
+    icon: PAGE_ICONS.meeting,
+    items: [
+      { id: 'meeting-types', title: 'Meeting Types' },
+      { id: 'meeting-statuses', title: 'Meeting Statuses' },
+    ],
+  },
+  ...MODULE_KEYS.map((module) => ({
+    key: module,
+    title: MODULE_SECTIONS[module].title,
+    icon: PAGE_ICONS[module],
+    items: Object.entries(MODULE_SECTIONS[module].fields).map(([field, title]) => ({ id: `${module}-${field}`, title })),
+  })),
+  {
+    key: 'messages',
+    title: 'Messages Page',
+    icon: PAGE_ICONS.messages,
+    items: Object.entries(MESSAGES_FIELDS).map(([field, title]) => ({
+      id: `messages-${field}`,
+      title,
+    })),
+  },
+];
 
 interface OptionRow extends TaskFieldOptionConfig {
   fieldLabel: string;
@@ -51,6 +195,14 @@ const buildOptionRows = (saved: TaskFieldOptionConfig[]): OptionRow[] =>
       };
     }),
   );
+
+const findInvalidOption = (options: OptionConfig[]): string | null => {
+  const disabledDefault = options.find((row) => row.is_default && !row.enabled);
+  if (disabledDefault) return `${disabledDefault.default_label} is the default and cannot be disabled.`;
+  const longLabel = options.find((row) => (row.label ?? '').length > 100);
+  if (longLabel) return `${longLabel.default_label} label must be 100 characters or fewer.`;
+  return null;
+};
 
 const optionGroupKey = (row: OptionRow) => `${row.task_type}.${row.field}`;
 
@@ -84,26 +236,147 @@ function OrderInput({ value, onChange }: { value: number; onChange: (value: numb
   );
 }
 
+function OptionConfigTables({ module, options, fieldTitles, onChange }: {
+  module: ModuleKey | 'messages';
+  options: OptionConfig[];
+  fieldTitles: Record<string, string>;
+  onChange: (target: OptionConfig, patch: Partial<OptionConfig>) => void;
+}) {
+  return (
+    <>
+      {Object.entries(fieldTitles).map(([field, title]) => {
+        const rows = options.filter((row) => row.field === field);
+        const editable = new Set(rows[0]?.editable ?? []);
+        return (
+          <div key={field} id={`${module}-${field}`} className="scroll-mt-32 space-y-1">
+            <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">{title}</h3>
+            <table className={tableClass}>
+              <thead>
+                <tr>
+                  {editable.has('enabled') && <th className={headerCell}>Enabled</th>}
+                  <th className={headerCell}>Option</th>
+                  {editable.has('label') && <th className={headerCell}>Label</th>}
+                  {editable.has('color') && <th className={headerCell}>Color</th>}
+                  {editable.has('order') && <th className={headerCell}>Order</th>}
+                </tr>
+              </thead>
+              <tbody className={bodyClass}>
+                {rows.map((row) => (
+                  <tr key={row.value}>
+                    {editable.has('enabled') && (
+                      <td className={bodyCell}>
+                        <Checkbox
+                          checked={row.enabled}
+                          disabled={row.is_default}
+                          onCheckedChange={(checked) => onChange(row, { enabled: checked === true })}
+                          aria-label={`Enable ${row.default_label}`}
+                        />
+                      </td>
+                    )}
+                    <td className={bodyCell}>{row.default_label}</td>
+                    {editable.has('label') && (
+                      <td className={bodyCell}>
+                        <LabelInput value={row.label} placeholder={row.default_label} onChange={(label) => onChange(row, { label })} />
+                      </td>
+                    )}
+                    {editable.has('color') && (
+                      <td className={bodyCell}>
+                        <input
+                          type="color"
+                          className="h-9 w-14 cursor-pointer rounded border border-gray-200 dark:border-gray-700"
+                          value={row.color ?? '#94a3b8'}
+                          onChange={(e) => onChange(row, { color: e.target.value })}
+                          aria-label={`${row.default_label} color`}
+                        />
+                      </td>
+                    )}
+                    {editable.has('order') && (
+                      <td className={bodyCell}>
+                        <OrderInput value={row.order} onChange={(order) => onChange(row, { order })} />
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
 export default function SystemConfigPage() {
   const activeProject = useProjectStore((state) => state.activeProject);
   const projectId = activeProject?.id;
   const [config, setConfig] = useState<TaskConfig | null>(null);
+  const [messagesConfig, setMessagesConfig] = useState<MessagesConfig | null>(null);
   const [optionRows, setOptionRows] = useState<OptionRow[]>([]);
   const [optionType, setOptionType] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [moduleOptions, setModuleOptions] = useState<Record<ModuleKey, OptionConfig[]>>({ csm: [], decisions: [], campaigns: [], navigation: [], tasks: [], meetings: [] });
+  const [meetingTypes, setMeetingTypeRows] = useState<MeetingTypeConfig[]>([]);
+  const [meetingStatuses, setMeetingStatusRows] = useState<MeetingStatusConfig[]>([]);
+  const [activePage, setActivePage] = useState<ConfigPage | 'all'>('all');
+  const [scrollTarget, setScrollTarget] = useState<string | null>(null);
+  const [activeSection, setActiveSection] = useState('task-types');
 
-  const loadConfig = (next: TaskConfig) => {
-    setConfig(next);
-    setOptionRows(buildOptionRows(next.task_field_options));
+  useEffect(() => {
+    if (!scrollTarget) return;
+    document.getElementById(scrollTarget)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setScrollTarget(null);
+  }, [scrollTarget, activePage]);
+
+  useEffect(() => {
+    const ids = CONFIG_PAGES.filter((page) => activePage === 'all' || page.key === activePage).flatMap((page) =>
+      page.items.map((item) => item.id),
+    );
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.find((entry) => entry.isIntersecting);
+        if (visible) setActiveSection(visible.target.id);
+      },
+      { rootMargin: '-130px 0px -60% 0px' },
+    );
+    ids.forEach((id) => {
+      const element = document.getElementById(id);
+      if (element) observer.observe(element);
+    });
+    return () => observer.disconnect();
+  }, [activePage, config]);
+
+  const goTo = (page: ConfigPage | 'all', id: string, target = id) => {
+    setActivePage(page);
+    setActiveSection(id);
+    setScrollTarget(target);
   };
+
+  const loadConfig = (next: SystemConfig) => {
+    setConfig({ ...next.task, can_edit: next.can_edit });
+    setMessagesConfig({ ...next.messages, can_edit: next.can_edit });
+    setOptionRows(buildOptionRows(next.task.task_field_options));
+    setMeetingTypeRows(next.meeting.meeting_types);
+    setMeetingStatusRows(next.meeting.meeting_statuses);
+    setModuleOptions({ csm: next.csm.options, decisions: next.decisions.options, campaigns: next.campaigns.options, navigation: next.navigation.options, tasks: next.tasks.options, meetings: next.meetings.options });
+  };
+
+  const dispatch = useDispatch<AppDispatch>();
+  const systemConfig = useSelector((state: RootState) => (projectId ? selectSystemConfig(state, projectId) : undefined));
+  const saving = useSelector(selectSystemConfigSaving);
 
   useEffect(() => {
     if (!projectId) return;
-    setConfig(null);
-    fetchTaskConfig(projectId)
-      .then(loadConfig)
-      .catch((error) => toast.error(getApiErrorDetail(error, 'Failed to load system configuration')));
-  }, [projectId]);
+    dispatch(loadSystemConfig(projectId))
+      .unwrap()
+      .catch((message) => toast.error(typeof message === 'string' ? message : 'Failed to load system configuration'));
+  }, [dispatch, projectId]);
+
+  useEffect(() => {
+    if (systemConfig) loadConfig(systemConfig);
+    else {
+      setConfig(null);
+      setMessagesConfig(null);
+    }
+  }, [systemConfig]);
 
   const optionTypes = useMemo(
     () => Array.from(new Set(optionRows.map((row) => row.task_type))),
@@ -124,26 +397,76 @@ export default function SystemConfigPage() {
       [list]: (prev[list] as { key: string }[]).map((item) => (item.key === key ? { ...item, ...patch } : item)),
     });
 
+  const updateMessagesItem = (list: MessagesConfigListKey, key: string, patch: Record<string, unknown>) =>
+    setMessagesConfig((prev) => prev && {
+      ...prev,
+      [list]: (prev[list] as { key: string }[]).map(
+        (item) => (item.key === key ? { ...item, ...patch } : item),
+      ),
+    });
+
   const updateOption = (target: OptionRow, patch: Partial<OptionRow>) =>
     setOptionRows((prev) => prev.map((row) => (row === target ? { ...row, ...patch } : row)));
 
+  const updateModuleOption = (module: ModuleKey) => (target: OptionConfig, patch: Partial<OptionConfig>) =>
+    setModuleOptions((prev) => ({
+      ...prev,
+      [module]: prev[module].map((row) => (row === target ? { ...row, ...patch } : row)),
+    }));
+
+  const updateMeetingType = (key: string, patch: Partial<MeetingTypeConfig>) =>
+    setMeetingTypeRows((prev) => prev.map((item) => (item.key === key ? { ...item, ...patch } : item)));
+  const updateMeetingStatus = (key: string, label: string | null) =>
+    setMeetingStatusRows((prev) => prev.map((item) => (item.key === key ? { ...item, label } : item)));
+
   const handleSave = async () => {
-    if (!config || !projectId) return;
-    setSaving(true);
+    if (!config || !messagesConfig || !projectId) return;
+    const invalid = findInvalidOption(MODULE_KEYS.flatMap((module) => moduleOptions[module]));
+    if (invalid) {
+      toast.error(invalid);
+      return;
+    }
+    const longMessagesLabel = [...messagesConfig.nav_items, ...messagesConfig.search_filters].find((row) => (row.label ?? '').length > 100);
+
+    if (longMessagesLabel) {
+      toast.error(
+        `${longMessagesLabel.default_label} label must be 100 characters or fewer.`
+      );
+      return;
+    }
     try {
-      const saved = await saveTaskConfig(projectId, {
-        task_types: config.task_types,
-        task_statuses: config.task_statuses,
-        task_priorities: config.task_priorities,
-        task_field_options: optionRowsToSave(optionRows),
-      });
-      loadConfig(saved);
-      storeTaskConfig(projectId, saved);
+      const saved = await dispatch(saveSystemConfig({
+        projectId,
+        config: {
+          task: {
+            task_types: config.task_types,
+            task_statuses: config.task_statuses,
+            task_priorities: config.task_priorities,
+            task_field_options: optionRowsToSave(optionRows),
+          },
+          meeting: { meeting_types: meetingTypes, meeting_statuses: meetingStatuses },
+          csm: { options: moduleOptions.csm },
+          decisions: { options: moduleOptions.decisions },
+          campaigns: { options: moduleOptions.campaigns },
+          navigation: { options: moduleOptions.navigation },
+          tasks: { options: moduleOptions.tasks },
+          meetings: { options: moduleOptions.meetings },
+          messages: {
+            nav_items: messagesConfig.nav_items,
+            search_filters: messagesConfig.search_filters,
+            panels: messagesConfig.panels,
+          },
+        },
+      })).unwrap();
+      storeTaskConfig(projectId, { ...saved.task, can_edit: saved.can_edit });
+      storeCsmConfig(projectId, { ...saved.csm, can_edit: saved.can_edit });
+      storeDecisionConfig(projectId, { ...saved.decisions, can_edit: saved.can_edit });
+      storeCampaignConfig(projectId, { ...saved.campaigns, can_edit: saved.can_edit });
+      storeNavigationConfig(projectId, { ...saved.navigation, can_edit: saved.can_edit });
+      storeTasksModuleConfig(projectId, { ...saved.tasks, can_edit: saved.can_edit });
       toast.success('System configuration saved');
-    } catch (error) {
-      toast.error(getApiErrorDetail(error, 'Failed to save system configuration'));
-    } finally {
-      setSaving(false);
+    } catch (message) {
+      toast.error(typeof message === 'string' ? message : 'Failed to save system configuration');
     }
   };
 
@@ -151,12 +474,12 @@ export default function SystemConfigPage() {
     <ProtectedRoute>
       <DashboardLayout hideRightPanel mainClassName="p-0">
         <div className="p-6 space-y-6">
-          <div className="flex items-start justify-between">
+          <div className="sticky -top-3 z-20 -mx-6 -mt-6 flex items-start justify-between gap-4 border-b border-gray-200 bg-[#F7F8FA] px-6 pb-4 pt-6 dark:border-gray-800 dark:bg-gray-950 sm:-top-5">
             <div>
               <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">System Configuration</h1>
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                Choose which task types {activeProject?.name ?? 'this project'} uses, and rename or reorder types,
-                statuses, priorities and dropdown options.
+                Choose which task types, CSM, Decisions, Campaigns and sidebar options {activeProject?.name ?? 'this project'} uses, and rename,
+                recolor or reorder them.
               </p>
             </div>
             {config?.can_edit && (
@@ -172,12 +495,84 @@ export default function SystemConfigPage() {
             </p>
           ) : !config.can_edit ? (
             <p className="text-sm text-gray-500 dark:text-gray-400">
-              Only project admins can change the system configuration.
+              Only the organization admin or the project owner can change the system configuration.
             </p>
           ) : (
-            <>
-              <section className="space-y-2">
-                <h2 className={sectionTitle}>Task Types</h2>
+            <div id="config-content" className="flex scroll-mt-32 flex-col gap-6 md:flex-row">
+              <nav
+                aria-label="Configuration sections"
+                className="shrink-0 rounded-lg border border-gray-200 bg-white p-2 dark:border-gray-700 dark:bg-gray-900 md:sticky md:top-32 md:max-h-[calc(100vh-12rem)] md:w-60 md:self-start md:overflow-y-auto"
+              >
+                <p className="px-3 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400">Sections</p>
+                <button
+                  type="button"
+                  onClick={() => goTo('all', CONFIG_PAGES[0].items[0].id, 'config-content')}
+                  aria-current={activePage === 'all' ? 'page' : undefined}
+                  className={`mb-1 flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm font-medium transition-colors ${
+                    activePage === 'all'
+                      ? 'bg-[#3CCED7]/10 text-gray-900 dark:text-gray-100'
+                      : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-800'
+                  }`}
+                >
+                  <LayoutList className={`size-4 shrink-0 ${activePage === 'all' ? 'text-[#3CCED7]' : 'text-gray-400'}`} />
+                  <span className="flex-1">All sections</span>
+                  <span className="text-xs font-normal text-gray-400">
+                    {CONFIG_PAGES.reduce((total, page) => total + page.items.length, 0)}
+                  </span>
+                </button>
+                <ul className="space-y-1">
+                  {CONFIG_PAGES.map((page) => {
+                    const active = activePage === page.key;
+                    const Icon = page.icon;
+                    return (
+                      <li key={page.key}>
+                        <button
+                          type="button"
+                          onClick={() => goTo(page.key, page.items[0].id, 'config-content')}
+                          aria-current={active ? 'page' : undefined}
+                          className={`flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm font-medium transition-colors ${
+                            active
+                              ? 'bg-[#3CCED7]/10 text-gray-900 dark:text-gray-100'
+                              : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-800'
+                          }`}
+                        >
+                          <Icon className={`size-4 shrink-0 ${active ? 'text-[#3CCED7]' : 'text-gray-400'}`} />
+                          <span className="flex-1">{page.title}</span>
+                          <span className="text-xs font-normal text-gray-400">{page.items.length}</span>
+                        </button>
+                        {active && (
+                          <ul className="mb-1 mt-1 space-y-0.5">
+                            {page.items.map((item) => (
+                              <li key={item.id} className="relative">
+                                {activeSection === item.id && (
+                                  <span className="absolute left-6 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-r-full bg-[#3CCED7]" />
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => goTo(page.key, item.id)}
+                                  className={`w-full rounded-md py-1.5 pl-9 pr-3 text-left text-[13px] transition-colors ${
+                                    activeSection === item.id
+                                      ? 'font-medium text-gray-900 dark:text-gray-100'
+                                      : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100'
+                                  }`}
+                                >
+                                  {item.title}
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </nav>
+              <div className="min-w-0 flex-1 space-y-6">
+              {(activePage === 'all' || activePage === 'task') && (
+              <section className="space-y-3">
+                <h2 className={sectionTitle}>Tasks</h2>
+              <div id="task-types" className="scroll-mt-32 space-y-1">
+                <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">Task Types</h3>
                 <table className={tableClass}>
                   <thead>
                     <tr>
@@ -230,10 +625,10 @@ export default function SystemConfigPage() {
                     ))}
                   </tbody>
                 </table>
-              </section>
+              </div>
 
-              <section className="space-y-2">
-                <h2 className={sectionTitle}>Task Statuses</h2>
+              <div id="task-statuses" className="scroll-mt-32 space-y-1">
+                <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">Task Statuses</h3>
                 <table className={tableClass}>
                   <thead>
                     <tr>
@@ -269,10 +664,10 @@ export default function SystemConfigPage() {
                     ))}
                   </tbody>
                 </table>
-              </section>
+              </div>
 
-              <section className="space-y-2">
-                <h2 className={sectionTitle}>Task Priorities</h2>
+              <div id="task-priorities" className="scroll-mt-32 space-y-1">
+                <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">Task Priorities</h3>
                 <table className={tableClass}>
                   <thead>
                     <tr>
@@ -295,11 +690,11 @@ export default function SystemConfigPage() {
                     ))}
                   </tbody>
                 </table>
-              </section>
+              </div>
 
-              <section className="space-y-3">
+              <div id="task-dropdown-options" className="scroll-mt-32 space-y-1">
                 <div className="flex items-center gap-3">
-                  <h2 className={sectionTitle}>Dropdown Options</h2>
+                  <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">Dropdown Options</h3>
                   <select
                     className="h-9 rounded-md border border-gray-200 bg-transparent px-2 text-sm dark:border-gray-700"
                     value={selectedOptionType}
@@ -350,8 +745,111 @@ export default function SystemConfigPage() {
                     </table>
                   </div>
                 ))}
+              </div>
+
               </section>
-            </>
+              )}
+
+              {(activePage === 'all' || activePage === 'meeting') && (
+              <section className="space-y-3">
+                <h2 className={sectionTitle}>Meetings</h2>
+                <div id="meeting-types" className="scroll-mt-32 space-y-1">
+                  <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">Meeting Types</h3>
+                  <table className={tableClass}>
+                    <thead>
+                      <tr>
+                        <th className={headerCell}>Enabled</th>
+                        <th className={headerCell}>Type</th>
+                        <th className={headerCell}>Label</th>
+                        <th className={headerCell}>Order</th>
+                      </tr>
+                    </thead>
+                    <tbody className={bodyClass}>
+                      {meetingTypes.map((item) => (
+                        <tr key={item.key}>
+                          <td className={bodyCell}>
+                            <Checkbox
+                              checked={item.enabled}
+                              onCheckedChange={(checked) => updateMeetingType(item.key, { enabled: checked === true })}
+                              aria-label={`Enable ${item.default_label}`}
+                            />
+                          </td>
+                          <td className={bodyCell}>{item.default_label}</td>
+                          <td className={bodyCell}>
+                            <LabelInput
+                              value={item.label}
+                              placeholder={item.default_label}
+                              onChange={(label) => updateMeetingType(item.key, { label })}
+                            />
+                          </td>
+                          <td className={bodyCell}>
+                            <OrderInput value={item.order} onChange={(order) => updateMeetingType(item.key, { order })} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div id="meeting-statuses" className="scroll-mt-32 space-y-1">
+                  <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">Meeting Statuses</h3>
+                  <table className={tableClass}>
+                    <thead>
+                      <tr>
+                        <th className={headerCell}>Status</th>
+                        <th className={headerCell}>Label</th>
+                      </tr>
+                    </thead>
+                    <tbody className={bodyClass}>
+                      {meetingStatuses.map((item) => (
+                        <tr key={item.key}>
+                          <td className={bodyCell}>{item.default_label}</td>
+                          <td className={bodyCell}>
+                            <LabelInput
+                              value={item.label}
+                              placeholder={item.default_label}
+                              onChange={(label) => updateMeetingStatus(item.key, label)}
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+              )}
+
+              {MODULE_KEYS.filter((module) => activePage === 'all' || module === activePage).map((module) => (
+                <section key={module} className="space-y-3">
+                  <h2 className={sectionTitle}>{MODULE_SECTIONS[module].title}</h2>
+                  <OptionConfigTables
+                    module={module}
+                    options={moduleOptions[module]}
+                    fieldTitles={MODULE_SECTIONS[module].fields}
+                    onChange={updateModuleOption(module)}
+                  />
+                </section>
+              ))}
+
+              {messagesConfig && (activePage === 'all' || activePage === 'messages') && (
+                <section className="space-y-3">
+                  <h2 className={sectionTitle}>Messages Page</h2>
+                  <OptionConfigTables
+                    module="messages"
+                    options={messagesOptionRows(messagesConfig)}
+                    fieldTitles={MESSAGES_FIELDS}
+                    onChange={(target, patch) =>
+                      updateMessagesItem(
+                        MESSAGES_FIELD_LISTS[target.field],
+                        target.value,
+                        patch,
+                      )
+                    }
+                  />
+                </section>
+              )}
+
+              </div>
+            </div>
           )}
         </div>
       </DashboardLayout>

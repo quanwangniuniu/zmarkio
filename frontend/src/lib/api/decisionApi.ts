@@ -18,6 +18,7 @@ export interface DecisionDraftPayload {
   reasoning?: string | null;
   riskLevel?: string | null;
   confidenceScore?: number | null;
+  plannedDecisionDate?: string | null;
   options?: DecisionOptionDraft[];
   topic?: string | null;
   parentDecisionIds?: number[];
@@ -52,7 +53,7 @@ const withProject = (projectId?: number | string | null) => {
 export const DecisionAPI = {
   createDraft: async (
     projectId: number | string,
-    body?: { origin_meeting_id?: number },
+    body?: Pick<DecisionDraftPayload, 'topic' | 'parentDecisionIds'> & { origin_meeting_id?: number },
   ) => {
     const response = await api.post<DecisionDraftResponse>(
       '/api/decisions/drafts/',

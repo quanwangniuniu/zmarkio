@@ -9,7 +9,6 @@ const LABEL_TO_SLUG: Record<string, string> = {
   'Client Meeting': 'client-meeting',
   'Stand-up': 'stand-up',
   'Review & Retrospective': 'review-retrospective',
-  'Deployment Sync': 'deployment-sync',
 };
 
 export const MEETING_TYPE_FILTER_OPTIONS = MEETING_TYPE_OPTIONS.map((opt) => ({

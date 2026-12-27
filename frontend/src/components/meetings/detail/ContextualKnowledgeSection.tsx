@@ -10,7 +10,7 @@ import api, { decisionCaptureAPI } from '@/lib/api';
 import type { KnowledgeNavigationLink } from '@/types/meeting';
 
 interface Props {
-  projectId: number | string;
+  projectId: number;
   meetingId: number;
   meetingTitle: string;
   generatedDecisions: KnowledgeNavigationLink[];

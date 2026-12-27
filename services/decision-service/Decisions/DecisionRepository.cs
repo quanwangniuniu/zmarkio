@@ -1,26 +1,37 @@
 using System.Collections.Concurrent;
+using DecisionService.Decisions.Relationships;
 
 namespace DecisionService.Decisions;
 
+public enum DecisionTransitionAction
+{
+    PromoteToDraft,
+    Commit,
+    Approve,
+    MarkReviewed,
+    Archive,
+}
 public interface IDecisionRepository
 {
-    Task<DecisionListResponse> ListAsync(int? projectId, DecisionStatus? status, int pageSize, int pageToken, CancellationToken ct);
+
+    Task<DecisionListResponse> ListAsync(int? projectId, DecisionListQuery query, CancellationToken ct);
     Task<DecisionDetailDto?> GetAsync(string lookup, CancellationToken ct);
     Task<DecisionDetailDto> CreateAsync(int? projectId, int? actorId, CreateDecisionDraftRequest request, CancellationToken ct);
     Task<DecisionDetailDto?> UpdateDraftAsync(string lookup, int? actorId, UpdateDecisionDraftRequest request, CancellationToken ct);
-    Task<DecisionDetailDto?> TransitionAsync(string lookup, int? actorId, DecisionStatus targetStatus, CancellationToken ct);
+    Task<DecisionDetailDto?> TransitionAsync(string lookup, int? actorId, DecisionTransitionAction action, CancellationToken ct);
     Task<bool> DeleteAsync(string lookup, int? actorId, CancellationToken ct);
     Task<DecisionSignalListResponse> ListSignalsAsync(string lookup, CancellationToken ct);
     Task<DecisionSignalDto?> CreateSignalAsync(string lookup, int? actorId, DecisionSignalInput input, CancellationToken ct);
     Task<DecisionSignalDto?> UpdateSignalAsync(string lookup, int signalId, DecisionSignalInput input, CancellationToken ct);
     Task<bool> DeleteSignalAsync(string lookup, int signalId, CancellationToken ct);
     Task<DecisionConnectionsResponse?> GetConnectionsAsync(string lookup, CancellationToken ct);
-    Task<DecisionConnectionsResponse?> UpdateConnectionsAsync(string lookup, int? actorId, DecisionConnectionsUpdateRequest request, CancellationToken ct);
+    Task<DecisionConnectionsResponse?> UpdateConnectionsAsync(string lookup, int? actorId, bool isSuperuser, DecisionConnectionsUpdateRequest request, CancellationToken ct);
     Task<DecisionGraphResponse> GetGraphAsync(int projectId, bool allProjects, int userId, bool isSuperuser, CancellationToken ct);
     Task<DecisionTopicLabelResponse?> UpsertTopicLabelAsync(int projectId, string topic, string title, CancellationToken ct);
     Task<TopicLabelDeleteResult> DeleteTopicLabelAsync(int projectId, string topic, CancellationToken ct);
     Task<IReadOnlyList<DecisionReviewDto>?> ListReviewsAsync(string lookup, CancellationToken ct);
     Task<DecisionDetailDto?> CreateReviewAsync(string lookup, int? actorId, DecisionReviewInput input, CancellationToken ct);
+
 }
 
 public enum TopicLabelDeleteResult
@@ -35,38 +46,80 @@ public sealed class DecisionValidationException(string field, string message) : 
     public string Field { get; } = field;
 }
 
-public sealed class InMemoryDecisionRepository : IDecisionRepository
+public sealed class DecisionTransitionConflictException(string message) : Exception(message)
+{
+}
+public sealed class DecisionSelfApprovalException()
+    : Exception("You cannot approve a decision you submitted.")
+{
+}
+
+public sealed class DecisionConnectionsNotSupportedException()
+    : Exception("Connection updates are not supported by the configured Decision storage.")
+{
+}
+
+public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionConnectionsOperations
 {
     private readonly ConcurrentDictionary<int, DecisionRecord> _decisions = new();
     private int _nextDecisionId = 1;
     private int _nextOptionId = 1;
     private int _nextSignalId = 1;
 
-    public Task<DecisionListResponse> ListAsync(int? projectId, DecisionStatus? status, int pageSize, int pageToken, CancellationToken ct)
+    public Task<DecisionListResponse> ListAsync(int? projectId, DecisionListQuery query, CancellationToken ct)
     {
-        var query = _decisions.Values
+        var (cursor, offset, pageSize) = DecisionListValidator.Validate(query);
+        var items = _decisions.Values
             .Where(decision => !projectId.HasValue || decision.ProjectId == projectId)
-            .Where(decision => !status.HasValue || decision.Status == status)
-            .OrderByDescending(decision => decision.LastEditedAt)
-            .ToList();
-
-        var items = query.Skip(pageToken).Take(pageSize + 1).ToList();
-        var hasMore = items.Count > pageSize;
+            .Where(decision => !query.Status.HasValue || decision.Status == query.Status)
+            .Where(decision => string.IsNullOrEmpty(query.Q)
+                || (decision.Title?.Contains(query.Q, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (decision.ContextSummary?.Contains(query.Q, StringComparison.OrdinalIgnoreCase) ?? false))
+            .Where(decision => query.Topic is null || decision.Topic == query.Topic)
+            .Where(decision => query.RiskLevel is null || decision.RiskLevel == query.RiskLevel)
+            .Where(decision => query.AuthorId is null || decision.CreatedBy == query.AuthorId)
+            .Where(decision => query.CreatedFrom is null || decision.CreatedAt >= query.CreatedFrom)
+            .Where(decision => query.CreatedTo is null || decision.CreatedAt < query.CreatedTo)
+            .Where(decision => query.CommittedFrom is null || decision.CommittedAt >= query.CommittedFrom)
+            .Where(decision => query.CommittedTo is null || decision.CommittedAt < query.CommittedTo)
+            .Where(decision => cursor is null || decision.CreatedAt < cursor.CreatedAt
+                || (decision.CreatedAt == cursor.CreatedAt && decision.Id < cursor.Id))
+            .OrderByDescending(decision => decision.CreatedAt)
+            .ThenByDescending(decision => decision.Id)
+            .Skip(offset).Take(pageSize + 1).ToList();
         var page = items.Take(pageSize).Select(ToSummary).ToList();
-
-        return Task.FromResult(new DecisionListResponse(
-            page,
-            hasMore ? (pageToken + pageSize).ToString() : null
-        ));
+        return Task.FromResult(new DecisionListResponse(page, items.Count > pageSize
+            ? new DecisionListPosition(page[^1].CreatedAt, page[^1].Id).Encode() : null));
     }
 
     public Task<DecisionDetailDto?> GetAsync(string lookup, CancellationToken ct)
     {
         return Task.FromResult<DecisionDetailDto?>(Find(lookup) is { } decision ? ToDetail(decision) : null);
     }
+    public DecisionAuditSnapshot? GetAudit(string lookup)
+    {
+        var decision = Find(lookup);
+        if (decision is null)
+        {
+            return null;
+        }
+
+        return new DecisionAuditSnapshot(
+            decision.Id,
+            decision.Status,
+            decision.CommittedAt,
+            decision.CommittedBy,
+            decision.RequiresApproval,
+            decision.ApprovedAt,
+            decision.ApprovedBy,
+            Array.AsReadOnly(decision.StateTransitions.ToArray()),
+            Array.AsReadOnly(decision.CommitRecords.ToArray())
+        );
+    }
 
     public Task<DecisionDetailDto> CreateAsync(int? projectId, int? actorId, CreateDecisionDraftRequest request, CancellationToken ct)
     {
+        RejectUnsupportedParents(request.ParentDecisionIds);
         var now = DateTimeOffset.UtcNow;
         var id = Interlocked.Increment(ref _nextDecisionId) - 1;
         var projectSeq = NextProjectSequence(projectId);
@@ -89,8 +142,8 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository
             ProjectId = projectId,
             ProjectName = projectId.HasValue ? $"Project {projectId}" : null,
             IsReferenceCase = request.IsReferenceCase,
-            CreatedByAgent = request.CreatedByAgent,
-            AgentSessionId = request.AgentSessionId,
+            CreatedByAgent = false,
+            AgentSessionId = null,
             PlannedDecisionDate = request.PlannedDecisionDate,
             OriginMeeting = request.OriginMeetingId.HasValue
                 ? new DecisionOriginMeetingDto(
@@ -121,48 +174,103 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository
             return Task.FromResult<DecisionDetailDto?>(null);
         }
 
+        RejectUnsupportedParents(request.ParentDecisionIds);
         var now = DateTimeOffset.UtcNow;
         var updated = existing with
         {
-            Title = request.Title ?? existing.Title,
-            ContextSummary = request.ContextSummary ?? existing.ContextSummary,
-            Reasoning = request.Reasoning ?? existing.Reasoning,
-            RiskLevel = request.RiskLevel ?? existing.RiskLevel,
-            ConfidenceScore = request.ConfidenceScore ?? existing.ConfidenceScore,
+            Title = request.HasTitle ? request.Title : existing.Title,
+            ContextSummary = request.HasContextSummary ? request.ContextSummary : existing.ContextSummary,
+            Reasoning = request.HasReasoning ? request.Reasoning : existing.Reasoning,
+            RiskLevel = request.HasRiskLevel ? request.RiskLevel : existing.RiskLevel,
+            ConfidenceScore = request.HasConfidenceScore ? request.ConfidenceScore : existing.ConfidenceScore,
             Topic = request.Topic is null ? existing.Topic : NormalizeTopic(request.Topic),
             IsReferenceCase = request.IsReferenceCase ?? existing.IsReferenceCase,
-            PlannedDecisionDate = request.PlannedDecisionDate ?? existing.PlannedDecisionDate,
+            PlannedDecisionDate = request.HasPlannedDecisionDate ? request.PlannedDecisionDate : existing.PlannedDecisionDate,
             LastEditedAt = now,
             LastEditedBy = actorId,
             Signals = request.Signals is null ? existing.Signals : BuildSignals(existing.Id, actorId, now, request.Signals),
             Options = request.Options is null ? existing.Options : BuildOptions(existing.Id, now, request.Options),
         };
-        _decisions[existing.Id] = updated;
+        if (!_decisions.TryUpdate(existing.Id, updated, existing))
+        {
+            return Task.FromResult<DecisionDetailDto?>(null);
+        }
+
         return Task.FromResult<DecisionDetailDto?>(ToDetail(updated));
     }
 
-    public Task<DecisionDetailDto?> TransitionAsync(string lookup, int? actorId, DecisionStatus targetStatus, CancellationToken ct)
+    public Task<DecisionDetailDto?> TransitionAsync(
+        string lookup,
+        int? actorId,
+        DecisionTransitionAction action,
+        CancellationToken ct)
     {
         if (Find(lookup) is not { } existing)
         {
             return Task.FromResult<DecisionDetailDto?>(null);
         }
 
-        var allowed = (existing.Status, targetStatus) switch
+        var allowed = (existing.Status, action) switch
         {
-            (DecisionStatus.PREDRAFT, DecisionStatus.DRAFT) => true,
-            (DecisionStatus.PREDRAFT, DecisionStatus.COMMITTED) => true,
-            (DecisionStatus.DRAFT, DecisionStatus.COMMITTED) => true,
-            (DecisionStatus.AWAITING_APPROVAL, DecisionStatus.COMMITTED) => true,
-            (DecisionStatus.COMMITTED, DecisionStatus.REVIEWED) => true,
-            (DecisionStatus.COMMITTED, DecisionStatus.ARCHIVED) => true,
-            (DecisionStatus.REVIEWED, DecisionStatus.ARCHIVED) => true,
+            (DecisionStatus.PREDRAFT, DecisionTransitionAction.PromoteToDraft) => true,
+            (DecisionStatus.PREDRAFT, DecisionTransitionAction.Commit) => true,
+            (DecisionStatus.DRAFT, DecisionTransitionAction.Commit) => true,
+            (DecisionStatus.AWAITING_APPROVAL, DecisionTransitionAction.Approve) => true,
+            (DecisionStatus.COMMITTED, DecisionTransitionAction.MarkReviewed) => true,
+            (DecisionStatus.COMMITTED, DecisionTransitionAction.Archive) => true,
+            (DecisionStatus.REVIEWED, DecisionTransitionAction.Archive) => true,
             _ => false,
         };
         if (!allowed)
         {
             return Task.FromResult<DecisionDetailDto?>(null);
         }
+        if (action == DecisionTransitionAction.Approve &&
+            actorId is int approverId &&
+            existing.CommittedBy == approverId)
+        {
+            throw new DecisionSelfApprovalException();
+        }
+        DecisionStatus targetStatus;
+        switch (action)
+        {
+            case DecisionTransitionAction.Commit:
+                targetStatus = existing.RiskLevel == DecisionRiskLevel.HIGH
+                    ? DecisionStatus.AWAITING_APPROVAL
+                    : DecisionStatus.COMMITTED;
+                break;
+
+            case DecisionTransitionAction.Approve:
+                targetStatus = DecisionStatus.COMMITTED;
+                break;
+
+            case DecisionTransitionAction.PromoteToDraft:
+                targetStatus = DecisionStatus.DRAFT;
+                break;
+
+            case DecisionTransitionAction.MarkReviewed:
+                targetStatus = DecisionStatus.REVIEWED;
+                break;
+
+            case DecisionTransitionAction.Archive:
+                targetStatus = DecisionStatus.ARCHIVED;
+                break;
+
+            default:
+                return Task.FromResult<DecisionDetailDto?>(null);
+        }
+        if (action == DecisionTransitionAction.Commit ||
+    action == DecisionTransitionAction.Approve)
+        {
+            if (string.IsNullOrWhiteSpace(existing.Title))
+            {
+                throw new DecisionValidationException(
+                    "title",
+                    "Title is required before commit."
+                );
+            }
+        }
+
 
         var now = DateTimeOffset.UtcNow;
         var updated = existing with
@@ -170,9 +278,64 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository
             Status = targetStatus,
             LastEditedAt = now,
             LastEditedBy = actorId,
-            CommittedAt = targetStatus == DecisionStatus.COMMITTED ? now : existing.CommittedAt,
+            CommittedAt = action == DecisionTransitionAction.Commit
+            ? now
+            : existing.CommittedAt,
+            CommittedBy = action == DecisionTransitionAction.Commit
+            ? actorId
+            : existing.CommittedBy,
+            RequiresApproval = action == DecisionTransitionAction.Commit
+            ? existing.RiskLevel == DecisionRiskLevel.HIGH
+            : existing.RequiresApproval,
+            ApprovedAt = action == DecisionTransitionAction.Approve
+            ? now
+            : existing.ApprovedAt,
+            ApprovedBy = action == DecisionTransitionAction.Approve
+            ? actorId
+            : existing.ApprovedBy,
+            StateTransitions = existing.StateTransitions
+        .Append(new DecisionStateTransitionRecord(
+            existing.Id,
+            existing.Status,
+            targetStatus,
+            actorId,
+            now
+        ))
+        .ToArray(),
+
         };
-        _decisions[existing.Id] = updated;
+        if (action == DecisionTransitionAction.Commit)
+        {
+            var snapshot = DecisionValidationSnapshot.Build(
+            ToDetail(updated),
+            now
+        );
+
+            updated = updated with
+            {
+                CommitRecords = existing.CommitRecords
+                    .Append(new DecisionCommitRecord(
+                    existing.Id,
+                    actorId,
+                    now,
+                    snapshot
+                ))
+                .ToArray(),
+            };
+        }
+
+
+        if (!_decisions.TryUpdate(existing.Id, updated, existing))
+        {
+            if (action is DecisionTransitionAction.Commit or DecisionTransitionAction.Approve)
+            {
+                throw new DecisionTransitionConflictException(
+                    "The decision changed. Refresh and try again."
+                );
+            }
+            return Task.FromResult<DecisionDetailDto?>(null);
+        }
+
         return Task.FromResult<DecisionDetailDto?>(ToDetail(updated));
     }
 
@@ -199,7 +362,16 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository
         }
         var now = DateTimeOffset.UtcNow;
         var signal = BuildSignals(existing.Id, actorId, now, new[] { input }).Single();
-        _decisions[existing.Id] = existing with { Signals = existing.Signals.Concat(new[] { signal }).ToList() };
+        var updatedDecision = existing with
+        {
+            Signals = existing.Signals.Concat(new[] { signal }).ToList(),
+        };
+
+        if (!_decisions.TryUpdate(existing.Id, updatedDecision, existing))
+        {
+            return Task.FromResult<DecisionSignalDto?>(null);
+        }
+
         return Task.FromResult<DecisionSignalDto?>(signal);
     }
 
@@ -231,10 +403,18 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository
             DisplayText = displayText,
             DisplayTextOverride = input.DisplayTextOverride,
         };
-        _decisions[existing.Id] = existing with
+        var updatedDecision = existing with
         {
-            Signals = existing.Signals.Select(item => item.Id == signalId ? updated : item).ToList(),
+            Signals = existing.Signals
+                .Select(item => item.Id == signalId ? updated : item)
+                .ToList(),
         };
+
+        if (!_decisions.TryUpdate(existing.Id, updatedDecision, existing))
+        {
+            return Task.FromResult<DecisionSignalDto?>(null);
+        }
+
         return Task.FromResult<DecisionSignalDto?>(updated);
     }
 
@@ -244,11 +424,15 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository
         {
             return Task.FromResult(false);
         }
-        _decisions[existing.Id] = existing with
+        var updatedDecision = existing with
         {
-            Signals = existing.Signals.Where(item => item.Id != signalId).ToList(),
+            Signals = existing.Signals
+                .Where(item => item.Id != signalId)
+                .ToList(),
         };
-        return Task.FromResult(true);
+
+        return Task.FromResult(
+            _decisions.TryUpdate(existing.Id, updatedDecision, existing));
     }
 
     public Task<DecisionConnectionsResponse?> GetConnectionsAsync(string lookup, CancellationToken ct)
@@ -264,9 +448,20 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository
         ));
     }
 
-    public Task<DecisionConnectionsResponse?> UpdateConnectionsAsync(string lookup, int? actorId, DecisionConnectionsUpdateRequest request, CancellationToken ct)
+    public Task<DecisionConnectionsResponse?> UpdateConnectionsAsync(string lookup, int? actorId, bool isSuperuser, DecisionConnectionsUpdateRequest request, CancellationToken ct)
     {
-        return GetConnectionsAsync(lookup, ct);
+        return Find(lookup) is null
+            ? Task.FromResult<DecisionConnectionsResponse?>(null)
+            : Task.FromException<DecisionConnectionsResponse?>(new DecisionConnectionsNotSupportedException());
+    }
+
+    private static void RejectUnsupportedParents(IReadOnlyList<int>? parentIds)
+    {
+        if (parentIds is { Count: > 0 })
+        {
+            throw new DecisionValidationException(
+                "parentDecisionIds", "Parent relationships are not supported by the configured Decision storage.");
+        }
     }
 
     public Task<DecisionGraphResponse> GetGraphAsync(int projectId, bool allProjects, int userId, bool isSuperuser, CancellationToken ct)
@@ -336,7 +531,12 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository
 
     public async Task<DecisionDetailDto?> CreateReviewAsync(string lookup, int? actorId, DecisionReviewInput input, CancellationToken ct)
     {
-        return await TransitionAsync(lookup, actorId, DecisionStatus.REVIEWED, ct) ?? await GetAsync(lookup, ct);
+        return await TransitionAsync(
+        lookup,
+        actorId,
+        DecisionTransitionAction.MarkReviewed,
+        ct
+        ) ?? await GetAsync(lookup, ct);
     }
 
     private DecisionRecord? Find(string lookup)
@@ -486,7 +686,30 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository
             decision.OriginMeeting
         );
     }
-
+    public sealed record DecisionCommitRecord(
+    int DecisionId,
+    int? CommittedBy,
+    DateTimeOffset CommittedAt,
+    object ValidationSnapshot
+    );
+    public sealed record DecisionStateTransitionRecord(
+    int DecisionId,
+    DecisionStatus FromStatus,
+    DecisionStatus ToStatus,
+    int? TriggeredBy,
+    DateTimeOffset Timestamp
+    );
+    public sealed record DecisionAuditSnapshot(
+    int DecisionId,
+    DecisionStatus Status,
+    DateTimeOffset? CommittedAt,
+    int? CommittedBy,
+    bool RequiresApproval,
+    DateTimeOffset? ApprovedAt,
+    int? ApprovedBy,
+    IReadOnlyList<DecisionStateTransitionRecord> StateTransitions,
+    IReadOnlyList<DecisionCommitRecord> CommitRecords
+);
     private sealed record DecisionRecord
     {
         public required int Id { get; init; }
@@ -504,6 +727,14 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository
         public required DateTimeOffset LastEditedAt { get; init; }
         public int? LastEditedBy { get; init; }
         public DateTimeOffset? CommittedAt { get; init; }
+        public int? CommittedBy { get; init; }
+        public bool RequiresApproval { get; init; }
+        public DateTimeOffset? ApprovedAt { get; init; }
+        public int? ApprovedBy { get; init; }
+        public IReadOnlyList<DecisionStateTransitionRecord> StateTransitions { get; init; }
+        = Array.Empty<DecisionStateTransitionRecord>();
+        public IReadOnlyList<DecisionCommitRecord> CommitRecords { get; init; }
+        = Array.Empty<DecisionCommitRecord>();
         public int? ProjectId { get; init; }
         public string? ProjectName { get; init; }
         public bool IsReferenceCase { get; init; }

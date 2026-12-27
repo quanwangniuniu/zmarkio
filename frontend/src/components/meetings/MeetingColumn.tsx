@@ -19,7 +19,8 @@ interface Props {
   laneTotal: number;
   sortKey: MeetingSortKey;
   onSortChange: (key: MeetingSortKey) => void;
-  projectId: number | string;
+  projectId: number;
+  statusLabels: Record<string, string>;
   onCreate?: () => void;
   searchQuery?: string;
 }
@@ -99,6 +100,7 @@ export default function MeetingColumn({
   sortKey,
   onSortChange,
   projectId,
+  statusLabels,
   onCreate,
   searchQuery,
 }: Props) {
@@ -127,7 +129,12 @@ export default function MeetingColumn({
         <ul className="flex flex-col gap-2.5">
           {sorted.map((m) => (
             <li key={m.id}>
-              <MeetingCard meeting={m} projectId={projectId} searchQuery={searchQuery} />
+              <MeetingCard
+                meeting={m}
+                projectId={projectId}
+                statusLabel={statusLabels[m.status]}
+                searchQuery={searchQuery}
+              />
             </li>
           ))}
         </ul>

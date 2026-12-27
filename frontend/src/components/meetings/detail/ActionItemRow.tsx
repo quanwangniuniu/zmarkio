@@ -14,7 +14,7 @@ interface Props {
   onPatch: (patch: { title?: string; description?: string; is_resolved?: boolean }) => Promise<void>;
   onDelete: () => Promise<void>;
   onConvert: () => void;
-  projectId: number | string;
+  projectId: number;
 }
 
 export default function ActionItemRow({

@@ -36,7 +36,9 @@ import {
   type AdGroupBriefInfo,
   type TiktokMaterialItem,
 } from '@/lib/api/tiktokApi';
-import { Share2, Save, Trash2 } from 'lucide-react';
+import { useBuildUrl } from '@/lib/buildUrl';
+import { useProjectStore } from '@/lib/projectStore';
+import { Share2, Save, Sparkles, Trash2 } from 'lucide-react';
 
 const SECTION_CLS = 'rounded-xl bg-white shadow-sm ring-1 ring-gray-100';
 const H2_CLS = 'text-[13px] font-semibold uppercase tracking-wide text-gray-900';
@@ -128,6 +130,8 @@ function hydrateFromAssets(rawAssets: any): { primary: TiktokMaterialItem | null
 
 function TiktokV2Content() {
   const router = useRouter();
+  const buildUrl = useBuildUrl();
+  const projectId = useProjectStore((state) => state.activeProject?.id);
 
   const [groups, setGroups] = useState<AdGroupBriefInfo[]>([]);
   const [loadingGroups, setLoadingGroups] = useState(false);
@@ -139,6 +143,9 @@ function TiktokV2Content() {
   const [loadingDraft, setLoadingDraft] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
+  const loadRequest = useRef(0);
+  const snapshotRef = useRef('');
+  const openStudioAfterSave = useRef(false);
   const suspendAutoSaveRef = useRef(false);
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const unavailableNoticeRef = useRef<number | null>(null);
@@ -177,10 +184,12 @@ function TiktokV2Content() {
   }, [refreshGroups]);
 
   const loadDraft = useCallback(async (draftId: string) => {
+    const request = loadRequest.current;
     try {
       setLoadingDraft(true);
       suspendAutoSaveRef.current = true;
       const response = await getCreationDetail({ ad_draft_ids: [draftId] });
+      if (request !== loadRequest.current) return;
       const draft = response?.ad_drafts?.[0];
       if (!draft) {
         setEditor(defaultEditorState);
@@ -198,7 +207,7 @@ function TiktokV2Content() {
       } else {
         ctaLabel = cta;
       }
-      setEditor({
+      const value: EditorState = {
         name: draft.name ?? '',
         adText: draft.ad_text ?? '',
         ctaEnabled,
@@ -206,7 +215,9 @@ function TiktokV2Content() {
         ctaLabel,
         primary,
         images,
-      });
+      };
+      snapshotRef.current = JSON.stringify([draftId, value]);
+      setEditor(value);
       setCurrentImageIndex(0);
       if (draft.updated_at) {
         setLastSavedAt(new Date(draft.updated_at));
@@ -214,19 +225,26 @@ function TiktokV2Content() {
         setLastSavedAt(null);
       }
     } catch {
+      if (request !== loadRequest.current) return;
+      setSelectedDraftId(null);
+      persistSelection(null, null);
       toast.error('Failed to load draft');
     } finally {
-      setLoadingDraft(false);
-      setTimeout(() => {
-        suspendAutoSaveRef.current = false;
-      }, 100);
+      if (request === loadRequest.current) {
+        setLoadingDraft(false);
+        setTimeout(() => {
+          if (request === loadRequest.current) suspendAutoSaveRef.current = false;
+        }, 100);
+      }
     }
   }, []);
 
   useEffect(() => {
     if (selectedDraftId) {
       loadDraft(selectedDraftId);
+      return () => { loadRequest.current++; };
     } else {
+      setLoadingDraft(false);
       setEditor(defaultEditorState);
       setLastSavedAt(null);
     }
@@ -255,7 +273,8 @@ function TiktokV2Content() {
   }, [editor]);
 
   const saveCurrent = useCallback(async () => {
-    if (!selectedDraftId || !selectedGroupId) return;
+    if (!selectedDraftId || !selectedGroupId) return false;
+    const request = loadRequest.current;
     try {
       setIsSaving(true);
       const ctaValue = buildPayloadCta();
@@ -271,10 +290,15 @@ function TiktokV2Content() {
         payload.call_to_action = null;
       }
       await saveAdDraft({ adgroup_id: selectedGroupId, form_data_list: [payload] });
-      setLastSavedAt(new Date());
+      if (request === loadRequest.current) {
+        snapshotRef.current = JSON.stringify([selectedDraftId, editor]);
+        setLastSavedAt(new Date());
+      }
       await refreshGroups();
+      return true;
     } catch {
-      toast.error('Auto-save failed');
+      toast.error('Failed to save draft');
+      return false;
     } finally {
       setIsSaving(false);
     }
@@ -290,6 +314,27 @@ function TiktokV2Content() {
       if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
     };
   }, [editor, selectedDraftId, loadingDraft, saveCurrent]);
+
+  const studioUrl = projectId && selectedDraftId
+    ? buildUrl(`/variations-studio?tiktok_draft=${encodeURIComponent(selectedDraftId)}`)
+    : null;
+
+  useEffect(() => () => {
+    openStudioAfterSave.current = false;
+  }, [editor, studioUrl]);
+
+  const openStudio = async () => {
+    if (!studioUrl) return;
+    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+    if (snapshotRef.current === JSON.stringify([selectedDraftId, editor])) {
+      router.push(studioUrl);
+      return;
+    }
+    openStudioAfterSave.current = true;
+    const saved = await saveCurrent();
+    if (saved && openStudioAfterSave.current) router.push(studioUrl);
+    openStudioAfterSave.current = false;
+  };
 
   const handleSelect = useCallback(
     (draftId: string, groupId: string) => {
@@ -433,8 +478,16 @@ function TiktokV2Content() {
       variant: 'ghost',
       icon: Save,
       onClick: saveCurrent,
-      disabled: !hasDraft || isSaving,
+      disabled: !hasDraft || loadingDraft || isSaving,
       loading: isSaving,
+    },
+    {
+      label: 'Generate variations',
+      variant: 'primary',
+      icon: Sparkles,
+      onClick: openStudio,
+      title: !projectId ? 'Select an active project to generate variations.' : undefined,
+      disabled: !studioUrl || loadingDraft || !selectedGroupId || !editor.adText.trim() || isSaving,
     },
     {
       label: 'Share preview',

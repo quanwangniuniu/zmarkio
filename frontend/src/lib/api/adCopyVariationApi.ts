@@ -1,19 +1,34 @@
 import axios from 'axios';
-import api, { LLM_BATCH_TIMEOUT_MS } from '@/lib/api';
+import api, { LLM_BATCH_TIMEOUT_MS, LONG_REQUEST_TIMEOUT_MS } from '@/lib/api';
+import { filenameFromContentDisposition } from '@/lib/downloadBlob';
 import type {
   AdCopyVariation,
   AdCopyVariationCopy,
   AdCopyVariationSourceMode,
   AdCopyVariationStatus,
+  BatchFieldFailure,
   BatchGenerateResponse,
   GenerateVariationRequest,
   SaveVariationRequest,
+  StudioPlatformSpec,
 } from '@/types/adCopyVariation';
 
 const BASE = '/api/ad_copy_variation/variations';
 
 /** Generate waits on the Ollama model; the shared axios client is 10s and is too short. */
 const GENERATE_TIMEOUT_MS = LLM_BATCH_TIMEOUT_MS;
+
+function parseBatchFieldFailure(value: unknown): BatchFieldFailure | null {
+  if (!value || typeof value !== 'object') return null;
+  const { index, violations } = value as Partial<BatchFieldFailure>;
+  if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || !Array.isArray(violations)) return null;
+
+  const validViolations = violations.filter(v =>
+    v && typeof v.field === 'string' && typeof v.rule === 'string' &&
+    typeof v.actual === 'number' && typeof v.limit === 'number'
+  );
+  return validViolations.length > 0 ? { index, violations: validViolations } : null;
+}
 
 function parseBatchGenerateResponse(data: unknown): BatchGenerateResponse | null {
   if (!data || typeof data !== 'object') return null;
@@ -24,6 +39,7 @@ function parseBatchGenerateResponse(data: unknown): BatchGenerateResponse | null
     count_failed?: unknown;
     results?: unknown;
     failed_indices?: unknown;
+    field_failures?: unknown;
     error?: unknown;
   };
   if (typeof candidate.batch_id !== 'string') return null;
@@ -41,7 +57,19 @@ function parseBatchGenerateResponse(data: unknown): BatchGenerateResponse | null
   ) {
     return null;
   }
-  return data as BatchGenerateResponse;
+  const batch = data as BatchGenerateResponse;
+  if (candidate.field_failures === undefined) return batch;
+  return {
+    ...batch,
+    field_failures: Array.isArray(candidate.field_failures)
+      ? candidate.field_failures.map(parseBatchFieldFailure).filter(failure => failure !== null)
+      : [],
+  };
+}
+
+export async function listPlatforms(): Promise<StudioPlatformSpec[]> {
+  const { data } = await api.get<{ platforms: StudioPlatformSpec[] }>('/api/ad_copy_variation/platforms/');
+  return data.platforms;
 }
 
 export async function initializeStudio(projectId: number | string): Promise<void> {
@@ -106,6 +134,7 @@ export interface ListVariationsResult {
 
 export interface ListAiVariationsParams {
   project_id?: number | string;
+  platform?: string;
   creative?: number;
   status?: AdCopyVariationStatus | AdCopyVariationStatus[] | string;
   source_mode?: AdCopyVariationSourceMode | '';
@@ -197,13 +226,48 @@ export async function getVariation(idOrSlug: number | string): Promise<AdCopyVar
 }
 
 export async function updateVariation(
-  id: number | string,
-  fields: Partial<AdCopyVariationCopy & Pick<AdCopyVariation, 'status'>>
+  slug: string,
+  patch: { fields?: AdCopyVariationCopy; status?: AdCopyVariationStatus }
 ): Promise<AdCopyVariation> {
-  const { data } = await api.patch<AdCopyVariation>(`${BASE}/${id}/`, fields);
+  if (!slug?.trim()) {
+    throw new Error('Cannot save this draft because its slug is missing.');
+  }
+  const { data } = await api.patch<AdCopyVariation>(`${BASE}/${slug}/`, patch);
   return data;
 }
 
 export async function deleteVariation(id: number | string): Promise<void> {
   await api.delete(`${BASE}/${id}/`);
+}
+
+/**
+ * Download the CSV export for the same filters the drafts list is showing.
+ *
+ * Takes `ListAiVariationsParams` so the export cannot drift from the list: the
+ * server reuses the list's own filter parsing and membership checks. Paging
+ * params are dropped — an export is never one page.
+ *
+ * The response is streamed and can be large, so this uses the long timeout
+ * rather than the shared client's 10s default.
+ */
+export async function exportVariationsCsv(
+  params: Omit<ListAiVariationsParams, 'page' | 'page_size'>
+): Promise<{ blob: Blob; filename: string }> {
+  const normalized: Record<string, string | number> = {};
+  Object.entries(params).forEach(([key, value]) => {
+    if (value === undefined || value === null || value === '') return;
+    normalized[key] = Array.isArray(value) ? value.join(',') : value;
+  });
+  const res = await api.get<Blob>(`${BASE}/export`, {
+    params: normalized,
+    responseType: 'blob',
+    timeout: LONG_REQUEST_TIMEOUT_MS,
+  });
+  return {
+    blob: res.data,
+    filename: filenameFromContentDisposition(
+      res.headers['content-disposition'] as string | undefined,
+      'variations.csv'
+    ),
+  };
 }

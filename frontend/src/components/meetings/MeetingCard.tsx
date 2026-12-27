@@ -25,7 +25,8 @@ function highlightTitle(title: string, query?: string): React.ReactNode {
 
 interface Props {
   meeting: MeetingListItem;
-  projectId: number | string;
+  projectId: number;
+  statusLabel?: string;
   searchQuery?: string;
 }
 
@@ -40,7 +41,7 @@ function formatScheduled(dateIso: string | null): string {
   });
 }
 
-export default function MeetingCard({ meeting, projectId, searchQuery }: Props) {
+export default function MeetingCard({ meeting, projectId, statusLabel, searchQuery }: Props) {
   const buildUrl = useBuildUrl();
   const decisions =
     meeting.generated_decisions_count ?? meeting.decision_count ?? 0;
@@ -59,7 +60,7 @@ export default function MeetingCard({ meeting, projectId, searchQuery }: Props) 
         <h3 className="line-clamp-1 text-[15px] font-semibold text-gray-900">
           {highlightTitle(meeting.title || 'Untitled meeting', meeting.snippet_source === 'title' ? searchQuery : undefined)}
         </h3>
-        <MeetingStatusPill status={meeting.status} />
+        <MeetingStatusPill status={meeting.status} label={statusLabel} />
       </div>
 
       <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500">

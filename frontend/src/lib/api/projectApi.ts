@@ -14,7 +14,7 @@ export interface ProjectOwner {
 }
 
 export interface ProjectData {
-  id: number | string;
+  id: number;
   slug?: string;
   name: string;
   description?: string | null;

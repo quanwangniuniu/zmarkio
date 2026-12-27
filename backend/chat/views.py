@@ -2287,6 +2287,7 @@ def search_messages(request):
       q            str   required, min 2 chars
       from_user    str   optional — username/email substring
       in_chat      int   optional — chat id
+      project_id   str   optional — project id or slug
       has          str   optional — 'file'
       date_after   str   optional — ISO date YYYY-MM-DD
       date_before  str   optional — ISO date YYYY-MM-DD
@@ -2405,6 +2406,16 @@ def search_messages(request):
     date_before = request.query_params.get('date_before', '').strip()
     if date_before:
         qs = qs.filter(created_at__date__lte=date_before)
+
+    project_id = request.query_params.get('project_id', '').strip()
+    if project_id:
+        pid = resolve_project_pk(project_id)
+        if pid is None:
+            return Response(
+                {'error': 'Invalid project_id'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        qs = qs.filter(chat__project_id=pid)
 
     qs = qs.select_related('sender', 'chat', 'chat__project').prefetch_related(
         'attachments',

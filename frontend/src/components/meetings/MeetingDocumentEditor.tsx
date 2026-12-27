@@ -11,7 +11,7 @@ import type { MeetingDocument } from '@/types/meeting';
 import { Button } from '@/components/ui/button';
 
 type Props = {
-  projectId: number | string;
+  projectId: number;
   meetingId: number | string;
 };
 

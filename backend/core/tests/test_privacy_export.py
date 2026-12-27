@@ -45,7 +45,7 @@ def _create_variation_table(schema):
         """).format(sql.Identifier(schema, VARIATION_TABLE)))
 
 
-def _insert_variation(schema, creator, row_id=91001, *, created_at=None, project_id=None, is_deleted=False):
+def _insert_variation(schema, creator, row_id=91001, *, created_at=None, project_id=None, is_deleted=False, **copy):
     created_at = created_at or timezone.now()
     values = {
         "id": row_id, "slug": f"export-variation-{row_id}",
@@ -56,7 +56,7 @@ def _insert_variation(schema, creator, row_id=91001, *, created_at=None, project
         "description": f"{schema} description", "cta": "Learn more",
         "instruction": "Export fixture", "model_name": "qwen3:4b",
         "prompt_version": "v1", "batch_id": None, "batch_position": None,
-        "status": "draft", "created_by_id": creator.id,
+        "status": "draft", "created_by_id": creator.id, **copy,
     }
     with connection.cursor() as cursor:
         cursor.execute(
@@ -71,11 +71,44 @@ def _insert_variation(schema, creator, row_id=91001, *, created_at=None, project
 
 
 @pytest.fixture
-def tenant_variation(user):
+def export_variations(user, user2):
+    copy_keys = ("hook", "headline", "description", "cta")
+    _create_variation_table("public")
+    legacy = _insert_variation("public", user)
+
     schema = slug_to_schema_name(user.organization.slug)
     _create_variation_table(schema)
-    row = _insert_variation(schema, user)
-    return {"id": row["id"], "hook": row["hook"], "source_schema": schema}
+    with connection.cursor() as cursor:
+        cursor.execute(sql.SQL("""
+            ALTER TABLE {} ADD COLUMN platform text NOT NULL DEFAULT 'meta', ADD COLUMN fields jsonb
+        """).format(sql.Identifier(schema, VARIATION_TABLE)))
+    meta = _insert_variation(schema, user, fields=json.dumps({"hook": "Stale JSON copy"}))
+    expected = {
+        ("public", legacy["id"]): ("meta", {key: legacy[key] for key in copy_keys}),
+        (schema, meta["id"]): ("meta", {key: meta[key] for key in copy_keys}),
+    }
+    empty_columns = dict.fromkeys(copy_keys, "")
+    for row_id, platform, fields in (
+        (91002, "tiktok", {"ad_text": '夏日, "新品"\nNew arrivals', "call_to_action": "LEARN_MORE"}),
+        (91003, "google_rsa", {"headlines": ["Third", "First", "Second"], "descriptions": ["Offer B", "Offer A"]}),
+    ):
+        _insert_variation(schema, user, row_id, platform=platform, fields=json.dumps(fields), **empty_columns)
+        expected[schema, row_id] = (platform, fields)
+    _insert_variation(
+        schema, user2, 91004, platform="tiktok",
+        fields=json.dumps({"ad_text": "Private copy", "call_to_action": "LEARN_MORE"}), **empty_columns,
+    )
+    return expected
+
+
+def _assert_exported_variations(rows, expected):
+    assert len(rows) == len(expected)
+    actual = {(row["source_schema"], int(row["id"])): row for row in rows}
+    assert actual.keys() == expected.keys()
+    for key, (platform, fields) in expected.items():
+        assert actual[key]["platform"] == platform
+        assert actual[key]["fields"] == fields
+        assert actual[key]["hook"] == fields.get("hook", "")
 
 
 @pytest.fixture
@@ -231,7 +264,7 @@ def test_personal_data_export_preserves_unscoped_project_ids(user, selected_tena
 
 @pytest.mark.django_db
 def test_data_export_zip_and_signed_download_expire_after_24_hours(
-    user, tenant_variation, selected_tenant_project, django_capture_on_commit_callbacks,
+    user, export_variations, selected_tenant_project, django_capture_on_commit_callbacks,
 ):
     client = APIClient()
     client.force_authenticate(user=user)
@@ -258,7 +291,7 @@ def test_data_export_zip_and_signed_download_expire_after_24_hours(
         assert [(row["id"], row["active_project"]) for row in account_section["rows"]] == [(user.id, expected_project)]
         section = json.loads(archive.read(f"data/{VARIATION_SECTION}.json"))
         assert "error" not in section
-        assert [{key: row[key] for key in tenant_variation} for row in section["rows"]] == [tenant_variation]
+        _assert_exported_variations(section["rows"], export_variations)
 
     detail_url = reverse("privacy-export-detail", kwargs={"export_id": export_request.id})
     detail_response = client.get(detail_url)
@@ -289,7 +322,7 @@ def test_data_export_zip_and_signed_download_expire_after_24_hours(
 
 
 @pytest.mark.django_db
-def test_data_export_zip_can_be_generated_as_csv(user, tenant_variation):
+def test_data_export_zip_can_be_generated_as_csv(user, export_variations):
     export_request = DataExportRequest.objects.create(
         user=user,
         export_format=DataExportRequest.ExportFormat.CSV,
@@ -307,6 +340,6 @@ def test_data_export_zip_can_be_generated_as_csv(user, tenant_variation):
         assert "manifest.json" not in names
         assert any(name.endswith(".csv") for name in names)
         rows = list(csv.DictReader(io.StringIO(archive.read(f"data/{VARIATION_SECTION}.csv").decode())))
-        assert [{key: row[key] for key in tenant_variation} for row in rows] == [
-            {key: str(value) for key, value in tenant_variation.items()}
-        ]
+        for row in rows:
+            row["fields"] = json.loads(row["fields"])
+        _assert_exported_variations(rows, export_variations)

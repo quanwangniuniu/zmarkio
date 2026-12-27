@@ -8,7 +8,8 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { AlertCircle, Loader2 } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Id } from '@/types/common';
 import {
   WorkspaceAPI,
@@ -17,6 +18,8 @@ import {
   type WorkspaceSpreadsheet,
 } from '@/lib/api/workspaceApi';
 import { nestedProjectPath } from '@/lib/projectNestedRoutes';
+import { DECISION_RISK } from '@/lib/decisions/decisionConfig';
+import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -833,7 +836,33 @@ function deriveOpsMetrics(
 
 interface Props { projectId: Id; }
 
+export function WorkspaceDashboardSkeleton() {
+  return (
+    <div>
+      <Skeleton className="mb-2 h-[15px] w-28" />
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))', gap: 10, marginBottom: 20 }}>
+        {[0, 1, 2, 3].map((i) => (
+          <Skeleton key={i} className="h-[118px] rounded-xl" />
+        ))}
+      </div>
+      <Skeleton className="mb-2 h-[15px] w-28" />
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 10, marginBottom: 12 }}>
+        {[0, 1, 2].map((i) => (
+          <Skeleton key={i} className="h-[415px] rounded-xl" />
+        ))}
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: 12, marginBottom: 12 }}>
+        {[0, 1].map((i) => (
+          <Skeleton key={i} className="h-[407px] rounded-xl" />
+        ))}
+      </div>
+      <Skeleton className="h-[283px] rounded-xl" />
+    </div>
+  );
+}
+
 export default function WorkspaceDashboard({ projectId }: Props) {
+  useOptionConfigVersion();
   const [workspace, setWorkspace] = useState<WorkspaceDashboardData | null>(null);
   const [summary, setSummary] = useState<DashboardSummaryData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -890,12 +919,7 @@ export default function WorkspaceDashboard({ projectId }: Props) {
   }, [trendDays]);
 
   if (loading) {
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', borderRadius: 16, border: '1px dashed #E5E7EB', background: '#fff', padding: 40 }}>
-        <Loader2 className="h-8 w-8 animate-spin text-[#3CCED7]" />
-        <p style={{ marginTop: 12, fontSize: 14, fontWeight: 500, color: TEXT_PRIMARY }}>Loading workspace…</p>
-      </div>
-    );
+    return <WorkspaceDashboardSkeleton />;
   }
   if (error) {
     return (
@@ -1017,14 +1041,14 @@ export default function WorkspaceDashboard({ projectId }: Props) {
           <Divider />
           <p style={{ fontSize: 10, color: '#aaa', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 5 }}>Risk distribution</p>
           <SegBar segments={[
-            { flex: dec.highRiskCount, color: RISK_COLOR.HIGH, title: `High ${pct(dec.highRiskCount, dec.activeCount)}%` },
-            { flex: dec.medRiskCount, color: RISK_COLOR.MEDIUM, title: `Medium ${pct(dec.medRiskCount, dec.activeCount)}%` },
-            { flex: dec.lowRiskCount, color: RISK_COLOR.LOW, title: `Low ${pct(dec.lowRiskCount, dec.activeCount)}%` },
+            { flex: dec.highRiskCount, color: DECISION_RISK.colors.HIGH ?? RISK_COLOR.HIGH, title: `${DECISION_RISK.labels.HIGH} ${pct(dec.highRiskCount, dec.activeCount)}%` },
+            { flex: dec.medRiskCount, color: DECISION_RISK.colors.MEDIUM ?? RISK_COLOR.MEDIUM, title: `${DECISION_RISK.labels.MEDIUM} ${pct(dec.medRiskCount, dec.activeCount)}%` },
+            { flex: dec.lowRiskCount, color: DECISION_RISK.colors.LOW ?? RISK_COLOR.LOW, title: `${DECISION_RISK.labels.LOW} ${pct(dec.lowRiskCount, dec.activeCount)}%` },
           ]} />
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 6 }}>
-            {dec.highRiskCount > 0 && <span style={{ fontSize: 10, color: '#888' }}>High {pct(dec.highRiskCount, dec.activeCount)}%</span>}
-            {dec.medRiskCount > 0 && <span style={{ fontSize: 10, color: '#888' }}>Medium {pct(dec.medRiskCount, dec.activeCount)}%</span>}
-            {dec.lowRiskCount > 0 && <span style={{ fontSize: 10, color: '#888' }}>Low {pct(dec.lowRiskCount, dec.activeCount)}%</span>}
+            {dec.highRiskCount > 0 && <span style={{ fontSize: 10, color: '#888' }}>{DECISION_RISK.labels.HIGH} {pct(dec.highRiskCount, dec.activeCount)}%</span>}
+            {dec.medRiskCount > 0 && <span style={{ fontSize: 10, color: '#888' }}>{DECISION_RISK.labels.MEDIUM} {pct(dec.medRiskCount, dec.activeCount)}%</span>}
+            {dec.lowRiskCount > 0 && <span style={{ fontSize: 10, color: '#888' }}>{DECISION_RISK.labels.LOW} {pct(dec.lowRiskCount, dec.activeCount)}%</span>}
           </div>
         </ZonePanel>
 

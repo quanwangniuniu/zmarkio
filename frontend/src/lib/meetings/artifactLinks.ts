@@ -24,7 +24,7 @@ export function isKnownMeetingArtifactKind(t: string): t is MeetingArtifactKind 
  * a numeric URL that the slug-only backend would 404).
  */
 export function meetingArtifactHref(
-  projectId: number | string,
+  projectId: number,
   artifactType: string,
   artifactId: number,
   index: MeetingArtifactResourceIndex,
