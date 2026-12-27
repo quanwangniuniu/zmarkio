@@ -33,7 +33,6 @@ export interface NavItem {
   children?: NavItem[];
 }
 
-/** Opens Agent side panel — not a routable path (deprecated /agent full page). */
 export const AGENT_PANEL_NAV_HREF = '#agent-panel';
 
 const entry = (
