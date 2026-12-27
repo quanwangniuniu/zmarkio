@@ -9,7 +9,7 @@ jest.mock('@/lib/authStore', () => ({ useAuthStore: (selector: any) => selector(
 jest.mock('@/lib/buildUrl', () => ({ useBuildUrl: () => (path: string) => path }));
 jest.mock('next/navigation', () => ({ useParams: () => ({ decisionId: '1' }), useRouter: () => ({ push: jest.fn(), replace: jest.fn() }) }));
 jest.mock('@/lib/useActiveProjectForFlatRoute', () => ({ useActiveProjectForFlatRoute: () => ({ projectId: 10, activeProject: { name: 'Project' } }) }));
-jest.mock('@/components/decisions/detail/hooks/useProjectRole', () => ({ useProjectRole: () => ({ canEdit: true, canApproveOrReview: false, members: [] }), resolveUserName: () => 'Owner' }));
+jest.mock('@/components/decisions/detail/hooks/useProjectRole', () => ({ useProjectRole: () => ({ canEdit: true, canApproveOrReview: false, members: [] }), resolveUserName: () => 'Owner', canDeleteDecision: () => false,}));
 jest.mock('@/components/dashboard/DashboardLayout', () => ({ __esModule: true, default: ({ children }: any) => <div>{children}</div> }));
 jest.mock('@/components/auth/ProtectedRoute', () => ({ ProtectedRoute: ({ children }: any) => <div>{children}</div> }));
 jest.mock('react-hot-toast', () => ({ __esModule: true, default: { error: jest.fn(), success: jest.fn() } }));
