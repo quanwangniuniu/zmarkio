@@ -299,7 +299,9 @@ public sealed class DecisionApiTests
         { "confidenceScore", """{"confidenceScore":0}""" },
         { "confidenceScore", """{"confidenceScore":6}""" },
         { "topic", $$"""{"topic":"{{new string('a', 65)}}"}""" },
+        { "options", """{"options":[{"text":" ","isSelected":true,"order":0}]}""" },
         { "options", $$"""{"options":[{"text":"{{new string('x', 1001)}}","isSelected":true,"order":0}]}""" },
+        { "options", """{"options":[{"text":"A","isSelected":true,"order":0},{"text":"B","isSelected":false,"order":0}]}""" },
     };
 
     public static TheoryData<string> ValidFieldValues => new()
@@ -311,7 +313,6 @@ public sealed class DecisionApiTests
         """{"topic":" Budget-Shift "}""",
         """{"topic":"budget shift"}""",
         $$"""{"options":[{"text":"{{new string('x', 1000)}}","isSelected":true,"order":0}]}""",
-        """{"options":[{"text":"","isSelected":false,"order":0}]}""",
     };
 
     [Theory]

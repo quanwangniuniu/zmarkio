@@ -104,6 +104,7 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
 
         try
         {
+            validator.ValidateTopic(topic);
             var label = await repository.UpsertTopicLabelAsync(projectId.Value, topic, title, cancellationToken);
             return label is null ? BadRequest(new { detail = "Topic label could not be saved." }) : Ok(label);
         }

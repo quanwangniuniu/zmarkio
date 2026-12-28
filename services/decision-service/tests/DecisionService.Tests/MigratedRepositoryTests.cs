@@ -817,6 +817,15 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
     }
 
     [Fact]
+    public async Task UpsertTopicLabel_turns_the_name_into_a_key()
+    {
+        var label = await repository.UpsertTopicLabelAsync(ProjectId, "Budget Shift", "Budget Shift", CancellationToken.None);
+
+        Assert.Equal("budget_shift", label?.Topic);
+        Assert.Equal("Budget Shift", label?.Title);
+    }
+
+    [Fact]
     public async Task DeleteTopicLabel_refuses_used_topics()
     {
         await repository.CreateAsync(ProjectId, UserId, Draft("Uses pricing"), CancellationToken.None);
