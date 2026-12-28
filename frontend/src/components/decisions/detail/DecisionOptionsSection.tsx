@@ -28,17 +28,18 @@ export default function DecisionOptionsSection({
 
   const commit = async (next: DecisionOptionDraft[]) => {
     setLocal(next);
-    if (!editable || next.some((o) => !(o.text || '').trim())) return;
+    if (!editable) return;
     setSaving(true);
     try {
-      await onSave(next);
+      const filled = next.filter((o) => (o.text || '').trim());
+      await onSave(filled.map((o, i) => ({ ...o, order: i })));
     } finally {
       setSaving(false);
     }
   };
 
   const addOption = () => {
-    commit([...local, { text: '', isSelected: false, order: local.length }]);
+    setLocal([...local, { text: '', isSelected: false, order: local.length }]);
   };
 
   const updateText = (index: number, text: string) => {

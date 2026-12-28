@@ -4,7 +4,7 @@ import DecisionOptionsSection from '@/components/decisions/detail/DecisionOption
 
 const saved = [{ text: 'A', isSelected: true, order: 0 }];
 
-it('saves a new option only after it has text', async () => {
+it('does not save a new option until it has text', async () => {
   const onSave = jest.fn();
   render(<DecisionOptionsSection value={saved} editable onSave={onSave} />);
 
@@ -21,15 +21,16 @@ it('saves a new option only after it has text', async () => {
   ]));
 });
 
-it('does not save an option cleared to blank', () => {
+it('saves edits to other options and drops the blank one', async () => {
   const onSave = jest.fn();
   render(<DecisionOptionsSection value={saved} editable onSave={onSave} />);
 
+  fireEvent.click(screen.getByRole('button', { name: 'Add option' }));
   const input = screen.getByPlaceholderText('Option 1');
-  fireEvent.change(input, { target: { value: '  ' } });
+  fireEvent.change(input, { target: { value: 'A edited' } });
   fireEvent.blur(input);
 
-  expect(onSave).not.toHaveBeenCalled();
+  await waitFor(() => expect(onSave).toHaveBeenCalledWith([{ text: 'A edited', isSelected: true, order: 0 }]));
 });
 
 it('limits option text to 1000 characters', () => {
