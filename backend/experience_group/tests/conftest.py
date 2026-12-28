@@ -9,7 +9,11 @@ from csm.services import ensure_system_fields
 @pytest.fixture
 def experience_group(project):
     from experience_group.models import ExperienceGroup
-    return ExperienceGroup.objects.create(project=project, name='VIP Support')
+    return ExperienceGroup.objects.create(
+        project=project,
+        organization=project.organization,
+        name='VIP Support',
+    )
 
 
 @pytest.fixture

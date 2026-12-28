@@ -186,7 +186,7 @@ def test_agent_create_needs_a_workspace_member_and_never_grants_admin(
 
 @pytest.mark.django_db
 def test_routing_rule_create_has_no_person_to_record(organization, project, queue):
-    group = ExperienceGroup.objects.create(project=project, name='VIP')
+    group = ExperienceGroup.objects.create(project=project, organization=project.organization, name='VIP')
     view = RoutingRuleResource.as_view({'post': 'create'})
 
     response = _call(view, 'post', {

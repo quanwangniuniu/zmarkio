@@ -14,13 +14,26 @@ class ExperienceGroup(SluggedResourceModelMixin, models.Model):
     class PublishStatus(models.TextChoices):
         DRAFT = 'DRAFT', 'Draft'        
         PUBLISHED = 'PUBLISHED', 'Published'
+
+    # Project ids repeat across organisation schemas, so project_id alone
+    # is ambiguous in this public table; queries must also filter by organization.
+    organization = models.ForeignKey(
+        'core.Organization',
+        on_delete=models.CASCADE,
+        related_name='experience_groups',
+        null=True,
+        blank=True,
+    )
+
     project = models.ForeignKey(                                                                                                                                  
-      'core.Project',                                                                                                                                        
-      on_delete=models.CASCADE,
-      related_name='experience_groups',  
-      null=True,
-      blank=True,
-  )                                                                                                                                                               
+        'core.Project',
+        on_delete=models.CASCADE,
+        related_name='experience_groups',
+        null=True,
+        blank=True,
+        # core.Project is tenant-scoped and this table is public.
+        db_constraint=False,
+    )
     name = models.CharField(max_length=100)
     description = models.TextField(blank=True, default='')                                                                                                         
                                                                                                                                                                  
@@ -48,8 +61,8 @@ class ExperienceGroup(SluggedResourceModelMixin, models.Model):
         ordering = ['-created_at']
         constraints = [
             models.UniqueConstraint(
-                fields=['project', 'name'],
-                name='experience_group_unique_name_per_project',
+                fields=['organization', 'project', 'name'],
+                name='experience_group_unique_name_per_org_project',
             ),
         ]      
                                                                                                                                                                    

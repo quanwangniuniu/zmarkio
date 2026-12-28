@@ -1,3 +1,5 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
+from core.models import Project
 from rest_framework import serializers
 
 from .models import (
@@ -105,17 +107,34 @@ class CustomerSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
-        experience_group = attrs.get('experience_group')
-        if experience_group is None and self.instance:
-            experience_group = self.instance.experience_group
-        project_id = self._project_id()
-        if experience_group is not None and project_id is not None:
-            if experience_group.project_id != project_id:
-                raise serializers.ValidationError(
-                    {'experience_group': 'Group must belong to the same project.'}
-                )
-        return attrs
 
+        experience_group = attrs.get('experience_group')
+        project_id = self._project_id()
+
+        if experience_group is not None:
+            if project_id is None:
+                raise serializers.ValidationError({
+                    'experience_group': 'A valid project is required.',
+                })
+
+            from csm.services.routing_rules import project_organization_id
+
+            try:
+                organization_id = project_organization_id(project_id)
+            except (DjangoValidationError, Project.DoesNotExist):
+                raise serializers.ValidationError({
+                    'experience_group': 'A valid workspace organisation is required.',
+                })
+
+            if (
+                experience_group.project_id != project_id
+                or experience_group.organization_id != organization_id
+            ):
+                raise serializers.ValidationError({
+                    'experience_group': 'Group must belong to the same project.',
+                })
+
+        return attrs
 
 class CustomerStatusLabelSerializer(serializers.ModelSerializer):
     class Meta:

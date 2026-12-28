@@ -175,7 +175,7 @@ class TestCreate:
     def test_experience_group_from_another_project_is_rejected(
         self, csm_admin_client, project, other_project, csm_queue,
     ):
-        foreign_group = ExperienceGroup.objects.create(project=other_project, name='Foreign')
+        foreign_group = ExperienceGroup.objects.create(project=other_project, organization=other_project.organization, name='Foreign')
         res = _create(csm_admin_client, project, foreign_group, csm_queue)
         assert res.status_code == status.HTTP_400_BAD_REQUEST
         assert 'experience_group' in res.data
@@ -190,7 +190,7 @@ class TestListUpdateDelete:
     def test_list_is_ordered_unpaginated_and_filtered_by_group(
         self, csm_admin_client, project, experience_group, csm_queue,
     ):
-        other_group = ExperienceGroup.objects.create(project=project, name='Standard')
+        other_group = ExperienceGroup.objects.create(project=project, organization=project.organization, name='Standard')
         _create(csm_admin_client, project, experience_group, csm_queue, name='A')
         _create(csm_admin_client, project, experience_group, csm_queue, name='B')
         _create(csm_admin_client, project, other_group, csm_queue, name='C')
@@ -219,7 +219,7 @@ class TestListUpdateDelete:
     def test_update_cannot_move_rule_between_groups(
         self, csm_admin_client, project, experience_group, csm_queue,
     ):
-        other_group = ExperienceGroup.objects.create(project=project, name='Standard')
+        other_group = ExperienceGroup.objects.create(project=project, organization=project.organization, name='Standard')
         rule_id = _create(csm_admin_client, project, experience_group, csm_queue).data['id']
         csm_admin_client.patch(_detail_url(rule_id), {'experience_group': other_group.id}, format='json')
         assert RoutingRule.objects.get(pk=rule_id).experience_group_id == experience_group.id
@@ -366,7 +366,7 @@ class TestOrganizationIsolation:
     def foreign(self, project, csm_queue):
         from core.models import Organization
         other_org = Organization.objects.create(name='Elsewhere', email_domain='elsewhere.test')
-        group = ExperienceGroup.objects.create(project=project, name='Their group')
+        group = ExperienceGroup.objects.create(project=project, organization=project.organization, name='Their group')
         rule = RoutingRule.objects.create(
             organization=other_org, project=project, experience_group=group, name='Theirs',
             position=0, target_queue=csm_queue,

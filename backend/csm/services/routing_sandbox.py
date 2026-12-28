@@ -20,7 +20,7 @@ from experience_group.models import ExperienceGroup
 
 
 def _resolve_experience_group(project_id, experience_group_id):
-    group = ExperienceGroup.objects.filter(pk=experience_group_id, project_id=project_id).first()
+    group = ExperienceGroup.objects.filter(pk=experience_group_id, project_id=project_id, organization_id=project_organization_id(project_id)).first()
     if group is None:
         raise ValidationError({'experience_group': 'Experience group not found in this workspace.'})
     return group

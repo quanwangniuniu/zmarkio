@@ -429,7 +429,7 @@ class SlugOnlyApiLookupExtraModulesTest(APITestCase):
         from csm.models import CustomerUser, Queue, TicketForm
 
         self.experience_group = ExperienceGroup.objects.create(
-            project=self.project, name="Slug Lookup Experience Group", created_by=self.user,
+            project=self.project, organization=self.project.organization, name="Slug Lookup Experience Group", created_by=self.user,
         )
         self.ticket_form = TicketForm.objects.create(
             project=self.project, name="Slug Lookup Ticket Form", created_by=self.user,

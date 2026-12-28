@@ -207,7 +207,7 @@ class TestValidation:
         other = Project.objects.create(
             name='Other', organization=organization, owner=user, objectives=['awareness'], kpis={},
         )
-        group = ExperienceGroup.objects.create(project=other, name='Elsewhere')
+        group = ExperienceGroup.objects.create(project=other, organization=other.organization, name='Elsewhere')
         res = _evaluate(csm_admin_client, project, group, ['Hi'])
         assert res.status_code == status.HTTP_400_BAD_REQUEST
         assert 'experience_group' in res.data

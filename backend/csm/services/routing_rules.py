@@ -240,8 +240,8 @@ def _validate_tags(tags):
         raise ValidationError({'add_tags': str(exc)})
 
 
-def _validate_experience_group(project_id, experience_group):
-    if experience_group is None or experience_group.project_id != project_id:
+def _validate_experience_group(organization_id, project_id, experience_group):
+    if experience_group is None or experience_group.organization_id != organization_id or experience_group.project_id != project_id:
         raise ValidationError({
             'experience_group': 'Experience group must belong to this workspace.',
         })
@@ -297,7 +297,7 @@ def create_rule(project_id, *, user, experience_group, name, target_queue,
                 conditions=None, match_mode=RoutingRule.MatchMode.ALL,
                 is_enabled=True, add_tags=None):
     organization_id = project_organization_id(project_id)
-    _validate_experience_group(project_id, experience_group)
+    _validate_experience_group(organization_id, project_id, experience_group)
     name = _validate_name(name)
     _assert_unique_name(organization_id, experience_group.id, name)
     _validate_target_queue(organization_id, project_id, target_queue)

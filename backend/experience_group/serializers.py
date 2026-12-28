@@ -40,11 +40,26 @@ class ExperienceGroupSerializer(serializers.ModelSerializer):
             return self.instance.project_id
         return self.context.get('project_id')
 
+    def _organization_id(self):
+        if self.instance is not None:
+            return self.instance.organization_id
+        return self.context.get('organization_id')
+
     def validate_name(self, value):
         project_id = self._project_id()
-        qs = ExperienceGroup.objects.filter(name__iexact=value)
-        if project_id is not None:
-            qs = qs.filter(project_id=project_id)
+        organization_id = self._organization_id()
+
+        if project_id is None or organization_id is None:
+            raise serializers.ValidationError(
+                'A valid organisation and project are required.'
+            )
+
+        qs = ExperienceGroup.objects.filter(
+            name__iexact=value,
+            organization_id=organization_id,
+            project_id=project_id,
+        )
+
         if self.instance:
             qs = qs.exclude(pk=self.instance.pk)
         if qs.exists():

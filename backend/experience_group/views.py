@@ -1,3 +1,6 @@
+from django.db.models import Q
+from core.models import Project
+from csm.services.routing_rules import project_organization_id
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -31,10 +34,19 @@ class ExperienceGroupViewSet(SlugLookupViewSetMixin, ProjectScopedViewSetMixin, 
     serializer_class = ExperienceGroupSerializer
     permission_classes = [IsAuthenticated, IsProjectMember]
 
+    def _project_scope(self):
+        project_id = self.get_required_project_id()
+        try:
+            return project_id, project_organization_id(project_id)
+        except DjangoValidationError as exc:
+            raise ValidationError(exc.message_dict)
+
     def get_serializer_context(self):
         context = super().get_serializer_context()
         if self.action in ('list', 'create'):
-            context['project_id'] = self.get_required_project_id()
+            project_id, organization_id = self._project_scope()
+            context['project_id'] = project_id
+            context['organization_id'] = organization_id
         return context
 
     def get_serializer_class(self):
@@ -44,15 +56,30 @@ class ExperienceGroupViewSet(SlugLookupViewSetMixin, ProjectScopedViewSetMixin, 
 
     def get_queryset(self):
         if self.action == 'list':
-            project_id = self.get_required_project_id()
-            return ExperienceGroup.objects.filter(project_id=project_id)
-        return self.filter_by_accessible_projects(ExperienceGroup.objects.all())
+            project_id, organization_id = self._project_scope()
+            return ExperienceGroup.objects.filter(
+                organization_id=organization_id,
+                project_id=project_id
+            )
+
+        scope = Q(pk__in=[])
+        for project_id, organization_id in Project.objects.filter(
+            pk__in=self._accessible_project_ids(),
+            organization_id__isnull=False,
+        ).values_list('id', 'organization_id'):
+            scope |= Q(
+                organization_id=organization_id,
+                project_id=project_id,
+            )
+
+        return ExperienceGroup.objects.filter(scope)
 
     def perform_create(self, serializer):
-        project_id = self.get_required_project_id()
+        project_id, organization_id = self._project_scope()
         serializer.save(
             created_by=self.request.user,
             project_id=project_id,
+            organization_id=organization_id,
         )
 
     def update(self, request, *args, **kwargs):

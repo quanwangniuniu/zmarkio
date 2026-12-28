@@ -23,6 +23,7 @@ UNCONSTRAINED = [
     ('csm_queueteam', 'team_id'),
     ('csm_csminvitation', 'team_id'),
     ('csm_routingrule', 'project_id'),
+    ('experience_group_experiencegroup', 'project_id'),
 ]
 
 
@@ -62,6 +63,24 @@ class TenantTeamAndProjectReferencesTest(TenantTestCase):
         assert CustomerUser.objects.select_related('team').get(pk=member.pk).team.name == 'Billing'
         assert QuickReplyTemplate.objects.select_related('team').get(pk=template.pk).team == self.team
         assert QueueTeam.objects.filter(team__name='Billing').count() == 1
+
+    def test_experience_group_saves_with_a_tenant_project(self):
+        assert not self._exists_in_public(
+            'core_project', self.project.pk,
+        )
+
+        group = ExperienceGroup.objects.create(
+            organization=self.test_org,
+            project=self.project,
+            name='VIP Support',
+        )
+
+        saved_group = ExperienceGroup.objects.select_related(
+            'project',
+        ).get(pk=group.pk)
+
+        assert saved_group.project == self.project
+        assert saved_group.organization_id == self.test_org.id
 
     def test_routing_rule_saves_with_a_tenant_project(self):
         group = ExperienceGroup.objects.create(name='VIP')
