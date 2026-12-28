@@ -1,11 +1,10 @@
 import { POST as generate } from '@/app/api/ad_copy_variation/variations/generate/route';
-import { GET as latestBatch } from '@/app/api/ad_copy_variation/variations/latest_batch/route';
 import { POST as createVariation } from '@/app/api/ad_copy_variation/variations/route';
 import { prisma } from '@/lib/prisma';
 import { findVariationById } from '@/lib/variationStore';
 import { callOllamaJson } from '@/src/ai/providers/ollama';
 
-import { finishedBatch } from './support/generation';
+import { batchStatus, finishedBatch, readLatestBatch } from './support/generation';
 import { readJson, studioRequest } from './support/requests';
 import {
   countInSchema,
@@ -85,12 +84,11 @@ describe('tenant schema isolation', () => {
     });
 
     // The same project number in B must still resolve B's historical draft.
-    const latest = await latestBatch(studioRequest(
-      `/api/ad_copy_variation/variations/latest_batch/?project_id=${fixture.projectB}`,
-      { token: await accessToken(fixture.multiOrgUserId) },
-    ));
-    expect(latest.status).toBe(200);
-    expect(await readJson(latest)).toMatchObject({ count: 1, results: [{ slug: fixture.draftBSlug }] });
+    const tokenB = await accessToken(fixture.multiOrgUserId);
+    const latest = await readLatestBatch(tokenB, fixture.projectB);
+    expect(latest).toMatchObject({ count: 1, results: [{ slug: fixture.draftBSlug }] });
+    const status = await batchStatus(String(body.batch_id), tokenB, fixture.projectB);
+    expect(status.status).toBe(404);
   });
 });
 

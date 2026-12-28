@@ -173,6 +173,7 @@ describe('generation progress', () => {
       expect(await readJson(retry)).toEqual({ batch_id: id });
       expect(ollamaMock).toHaveBeenCalledTimes(3);
       const progress = await batchStatus(id, token, fixture.projectA);
+      expect(progress.status).toBe(200);
       expect(await readJson(progress)).toEqual({
         batch_id: id, platform: 'meta', status: 'running', count_requested: 3, count_completed: 2,
         items: [

@@ -124,7 +124,7 @@ describe('generation status', () => {
     const response = await batchStatus(batchId.toUpperCase(), token, fixture.projectA);
     expect(response.status).toBe(200);
     expect(await readJson(response)).toMatchObject({
-      batch_id: batchId, status: 'completed', count_requested: null, count_succeeded: null,
+      batch_id: batchId, status: 'completed', count_requested: null, count_completed: null, count_succeeded: null,
       count_failed: null, failed_indices: null,
       results: [positionZero, positionOne, positionTwo].map(row => ({ id: Number(row.id) })),
     });
@@ -152,7 +152,7 @@ describe('generation status', () => {
     expect(await readLatestBatch(token, fixture.projectA)).toMatchObject({ batch_id: id, count: 1, results: [{ id: Number(row.id) }] });
     expect(await readJson(status)).toMatchObject({
       batch_id: id, status: 'completed', platform: 'meta', results: [],
-      count_requested: null, count_succeeded: null, count_failed: null, failed_indices: null,
+      count_requested: null, count_completed: null, count_succeeded: null, count_failed: null, failed_indices: null,
     });
   });
 });

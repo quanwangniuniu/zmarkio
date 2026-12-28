@@ -25,6 +25,7 @@ export function useVariationBatch(
   onError: (error: unknown) => void,
 ) {
   const active = useRef<AbortController | null>(null);
+  const submitting = useRef<Submission | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [retry, setRetry] = useState<Submission | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
@@ -35,6 +36,7 @@ export function useVariationBatch(
   function clear() {
     active.current?.abort();
     active.current = null;
+    submitting.current = null;
     setPendingId(null);
     setRetry(null);
     setProgress(null);
@@ -85,16 +87,17 @@ export function useVariationBatch(
     if (active.current) return;
     const { request, append } = submission;
     const signal = begin(request.batch_id);
-    let sent = false;
     try {
       await initializeStudio(request.project_id);
       if (signal.aborted) return;
-      sent = true;
+      submitting.current = submission;
       const result = await generateVariation(request);
       if (signal.aborted) return;
+      submitting.current = null;
       watch(request.project_id, result.batch_id, append, signal);
     } catch (error) {
       if (signal.aborted) return;
+      const sent = submitting.current !== null;
       clear();
       // A lost or unreadable receipt does not mean the server rejected the request.
       const status = axios.isAxiosError(error) ? error.response?.status : undefined;
@@ -109,10 +112,11 @@ export function useVariationBatch(
     pendingId, progress, reconnecting, clear,
     generate: (request: GenerateVariationRequest, append: boolean) =>
       submit({ request: { ...request, batch_id: newBatchId() }, append }),
-    retryId: retry?.request.batch_id ?? null,
+    isUnconfirmed: (id: string) => (submitting.current ?? retry)?.request.batch_id === id,
     retry: retry ? () => submit(retry) : null,
     resume: (projectId: number | string, batchId: string) => {
-      const append = retry?.request.batch_id === batchId && retry.append;
+      const original = submitting.current ?? retry;
+      const append = original?.request.batch_id === batchId && original.append;
       watch(projectId, batchId, append, begin(batchId));
     },
   };

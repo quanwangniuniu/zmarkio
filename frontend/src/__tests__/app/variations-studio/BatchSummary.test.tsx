@@ -5,6 +5,11 @@ import VariationsStudioPage from '@/app/(project)/variations-studio/page';
 import api from '@/lib/api';
 import type { GenerateVariationRequest, StudioPlatformSpec } from '@/types/adCopyVariation';
 
+let mockStudioSearch = '';
+jest.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(mockStudioSearch),
+}));
+
 jest.mock('@/components/auth/ProtectedRoute', () => ({
   ProtectedRoute: ({ children }: React.PropsWithChildren) => children,
 }));
@@ -13,8 +18,6 @@ jest.mock('@/components/dashboard/DashboardLayout', () => ({
   default: ({ children }: React.PropsWithChildren) => children,
 }));
 jest.mock('@/lib/buildUrl', () => ({ useBuildUrl: () => (path: string) => path }));
-let mockSearch = '';
-jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(mockSearch) }));
 let mockProjectId = 1;
 jest.mock('@/lib/projectStore', () => ({
   useProjectStore: (select: (state: { activeProject: { id: number }; hasHydrated: boolean }) => unknown) =>
@@ -115,7 +118,6 @@ async function generate(batch: BatchResult) {
 }
 
 beforeEach(() => {
-  mockSearch = '';
   mockProjectId = 1;
   jest.spyOn(api, 'get').mockImplementation(async url => {
     if (url === platformsUrl) return { data: { platforms } };
@@ -125,6 +127,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  mockStudioSearch = '';
+  jest.useRealTimers();
   jest.restoreAllMocks();
   jest.clearAllMocks();
 });
@@ -142,6 +146,7 @@ it('keeps out-of-order previews read-only until saved drafts replace them', asyn
   render(<VariationsStudioPage />);
   await screen.findByRole('textbox', { name: 'Headline' });
   fireEvent.change(screen.getByLabelText('Custom count'), { target: { value: '3' } });
+  jest.useFakeTimers();
   fireEvent.click(screen.getByRole('button', { name: 'Generate 3 variations' }));
 
   expect(await screen.findByText(/2 of 3 completed/)).toBeVisible();
@@ -151,7 +156,8 @@ it('keeps out-of-order previews read-only until saved drafts replace them', asyn
   expect(screen.queryByRole('button', { name: /Edit variation|Review selected/ })).not.toBeInTheDocument();
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
 
-  expect(await screen.findByText('Saved headline', {}, { timeout: 3000 })).toBeVisible();
+  await act(async () => { jest.advanceTimersByTime(2000); });
+  expect(screen.getByText('Saved headline')).toBeVisible();
   expect(screen.queryByText('Third preview')).not.toBeInTheDocument();
   expect(screen.queryByText(/2 of 3 completed/)).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Edit variation 1' })).toBeEnabled();
@@ -190,7 +196,7 @@ it.each(['timeout', 'invalid receipt', 502, 504])('reuses the ID after %s and gi
   expect(attempts[2].base_copy).toEqual({ headline: 'Changed' });
 });
 
-it('keeps the original submission when the platform changes before retry', async () => {
+it.each(['platform', 'source'])('keeps the original submission when the %s changes before retry', async change => {
   const post = jest.spyOn(api, 'post').mockImplementation(async (url, body) => {
     if (url === '/api/ad_copy_variation/initialize/') return { data: {} };
     return acceptDraft(body, metaDraft);
@@ -201,7 +207,14 @@ it('keeps the original submission when the platform changes before retry', async
   fireEvent.change(screen.getByLabelText('Custom count'), { target: { value: '1' } });
   fireEvent.click(screen.getByRole('button', { name: 'Generate 1 variation' }));
   await screen.findByRole('button', { name: 'Retry submission' });
-  fireEvent.change(screen.getByLabelText('Platform'), { target: { value: 'text_only' } });
+  if (change === 'platform') {
+    fireEvent.change(screen.getByLabelText('Platform'), { target: { value: 'text_only' } });
+  } else {
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'External URL' }));
+    const source = within(screen.getByRole('tabpanel', { name: 'External URL' }));
+    fireEvent.change(source.getByRole('textbox'), { target: { value: 'https://example.com/ad' } });
+  }
+  expect(screen.getByRole('button', { name: 'Retry submission' })).toBeVisible();
   expect(screen.getByRole('button', { name: 'Generate 1 variation' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Retry submission' }));
   await screen.findByText('Saved headline');
@@ -224,12 +237,34 @@ it('allows a new submission after a 400 without offering a retry', async () => {
   expect(generate).toBeEnabled();
 });
 
-it.each(['completed', 'failed'])('varies reconnect and polling delays and stops when %s', async status => {
+it('stops polling and allows a new submission when the status GET returns 404', async () => {
+  const post = jest.spyOn(api, 'post').mockImplementation(async (url, body) => {
+    if (url.endsWith('/initialize/')) return { data: {} };
+    return { status: 202, data: { batch_id: (body as GenerateVariationRequest).batch_id } };
+  });
+  render(<VariationsStudioPage />);
+  await screen.findByRole('textbox', { name: 'Headline' });
+  const generate = screen.getByRole('button', { name: 'Generate 10 variations' });
+  jest.mocked(api.get).mockRejectedValueOnce({ isAxiosError: true, response: { status: 404 } });
+  jest.useFakeTimers();
+  await act(async () => { fireEvent.click(generate); });
+  expect(toast.error).toHaveBeenCalledWith('This batch is no longer available.');
+  expect(generate).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Retry submission' })).not.toBeInTheDocument();
+  await act(async () => { jest.advanceTimersByTime(2000); });
+  expect(jest.mocked(api.get).mock.calls.filter(([url]) => url.endsWith('/status/'))).toHaveLength(1);
+  expect(post.mock.calls.filter(([url]) => url.endsWith('/generate/'))).toHaveLength(1);
+});
+
+it.each([
+  { status: 'completed', error: { message: 'Offline' } },
+  { status: 'failed', error: { response: { status: 503 } } },
+])('varies reconnect and polling delays and stops when $status', async ({ status, error }) => {
   const post = jest.spyOn(api, 'post').mockImplementation(async (url, body) => {
     if (url === '/api/ad_copy_variation/initialize/') return { data: {} };
     const { batch_id, platform } = body as GenerateVariationRequest;
     jest.mocked(api.get)
-      .mockRejectedValueOnce({ isAxiosError: true, message: 'Offline' })
+      .mockRejectedValueOnce({ isAxiosError: true, ...error })
       .mockResolvedValueOnce({ data: {
         batch_id, platform, status: 'running', count_requested: 1, count_completed: 0, items: [null],
       } });
@@ -244,26 +279,22 @@ it.each(['completed', 'failed'])('varies reconnect and polling delays and stops 
   const polls = () => jest.mocked(api.get).mock.calls.map(([url]) => url).filter(url => url.endsWith('/status/'));
   const advance = (ms: number) => act(async () => { jest.advanceTimersByTime(ms); });
   jest.useFakeTimers();
-  try {
-    const random = jest.spyOn(Math, 'random').mockReturnValue(0);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Generate 1 variation' })); });
-    expect(screen.getByText(/Connection interrupted/)).toBeVisible();
-    random.mockReturnValue(0.9999);
-    await advance(1199);
-    expect(polls()).toHaveLength(1);
-    await advance(1);
-    expect(polls()).toHaveLength(2);
-    await advance(1799);
-    expect(polls()).toHaveLength(2);
-    await advance(1);
-    expect(screen.getByText(status === 'failed' ? 'Fetch failed' : 'Saved headline')).toBeVisible();
-    await advance(2000);
-    const [url] = polls();
-    expect(polls()).toEqual([url, url, url]);
-    expect(post.mock.calls.filter(([url]) => url.endsWith('/generate/'))).toHaveLength(1);
-  } finally {
-    jest.useRealTimers();
-  }
+  const random = jest.spyOn(Math, 'random').mockReturnValue(0);
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Generate 1 variation' })); });
+  expect(screen.getByText(/Connection interrupted/)).toBeVisible();
+  random.mockReturnValue(0.9999);
+  await advance(1199);
+  expect(polls()).toHaveLength(1);
+  await advance(1);
+  expect(polls()).toHaveLength(2);
+  await advance(1799);
+  expect(polls()).toHaveLength(2);
+  await advance(1);
+  expect(screen.getByText(status === 'failed' ? 'Fetch failed' : 'Saved headline')).toBeVisible();
+  await advance(2000);
+  const [url] = polls();
+  expect(polls()).toEqual([url, url, url]);
+  expect(post.mock.calls.filter(([url]) => url.endsWith('/generate/'))).toHaveLength(1);
 });
 
 it.each(['clear', 'source', 'project', 'unmount'])('ignores a late response after %s', async action => {
@@ -301,7 +332,7 @@ it.each(['clear', 'source', 'project', 'unmount'])('ignores a late response afte
 });
 
 it('keeps the loaded creative and its poll when the sidebar removes the query parameter', async () => {
-  mockSearch = 'creative=creative-a';
+  mockStudioSearch = 'creative=creative-a';
   const get = jest.mocked(api.get);
   jest.spyOn(api, 'post').mockImplementation(async (url, body) => {
     if (url === '/api/ad_copy_variation/initialize/') return { data: {} };
@@ -316,23 +347,19 @@ it('keeps the loaded creative and its poll when the sidebar removes the query pa
   await screen.findByText('Creative A');
   fireEvent.change(screen.getByLabelText('Custom count'), { target: { value: '3' } });
   jest.useFakeTimers();
-  try {
-    fireEvent.click(screen.getByRole('button', { name: 'Generate 3 variations' }));
-    await screen.findByText('Third preview');
-    expect(api.post).toHaveBeenCalledWith(`${draftsUrl}generate/`, expect.objectContaining({
-      project_id: 1, source_mode: 'existing', creative_id: 42,
-    }), expect.anything());
-    const signal = get.mock.calls.at(-1)![1]?.signal;
-    mockSearch = '';
-    view.rerender(<VariationsStudioPage />);
-    expect(screen.getByText('Creative A')).toBeVisible();
-    expect(screen.getByText('Third preview')).toBeVisible();
-    expect(signal?.aborted).toBe(false);
-    await screen.findByText('Saved headline', {}, { timeout: 3000 });
-    expect(get.mock.calls.at(-1)![1]?.signal).toBe(signal);
-  } finally {
-    jest.useRealTimers();
-  }
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 3 variations' }));
+  await screen.findByText('Third preview');
+  expect(api.post).toHaveBeenCalledWith(`${draftsUrl}generate/`, expect.objectContaining({
+    project_id: 1, source_mode: 'existing', creative_id: 42,
+  }), expect.anything());
+  const signal = get.mock.calls.at(-1)![1]?.signal;
+  mockStudioSearch = '';
+  view.rerender(<VariationsStudioPage />);
+  expect(screen.getByText('Creative A')).toBeVisible();
+  expect(screen.getByText('Third preview')).toBeVisible();
+  expect(signal?.aborted).toBe(false);
+  await screen.findByText('Saved headline', {}, { timeout: 3000 });
+  expect(get.mock.calls.at(-1)![1]?.signal).toBe(signal);
 });
 
 it('shows the original failed item number beside a saved card on partial success', async () => {
@@ -674,20 +701,28 @@ async function editFirstCard() {
   return count;
 }
 
-it.each(['completion', '504'])('keeps the append when Latest arrives after %s', async outcome => {
+it.each([
+  { first: 'completion', post: 202, saved: false },
+  { first: 'POST', post: 504, saved: false },
+  { first: 'Latest', post: 504, saved: false },
+  { first: 'Latest', post: 504, saved: true },
+  { first: 'Latest', post: 202, saved: false },
+])('keeps the append with $first first (POST $post, saved: $saved)', async ({ first, post, saved }) => {
   const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
   const get = jest.mocked(api.get);
   const attempts: GenerateVariationRequest[] = [];
-  let rejectPost!: () => void;
+  let releasePost!: () => void;
   jest.spyOn(api, 'post').mockImplementation(async (url, body) => {
     if (url === '/api/ad_copy_variation/initialize/') return { data: {} };
     const request = body as GenerateVariationRequest;
     attempts.push(request);
     if (attempts.length === 1) return acceptDraft(body, metaDraft);
-    if (outcome === '504') return new Promise((_, reject) => {
-      rejectPost = () => reject({ isAxiosError: true, response: { status: 504 } });
-    });
     const { batch_id, platform } = request;
+    if (first !== 'completion') return new Promise((resolve, reject) => {
+      releasePost = () => post === 504
+        ? reject({ isAxiosError: true, response: { status: 504 } })
+        : resolve({ status: 202, data: { batch_id } });
+    });
     get.mockResolvedValueOnce({ data: {
       batch_id, platform, status: 'running', count_requested: 1, count_completed: 0, items: [null],
     } });
@@ -695,32 +730,40 @@ it.each(['completion', '504'])('keeps the append when Latest arrives after %s', 
   });
   await editFirstCard();
   jest.useFakeTimers();
-  try {
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Generate 1 more' })); });
-    const latest = await openDraftList();
-    const { batch_id } = attempts[1];
-    let releaseLatest!: () => void;
-    get.mockImplementationOnce(() => new Promise(resolve => {
-      releaseLatest = () => resolve({ data: { batch_id, results: [], count: 0 } });
-    }));
-    fireEvent.click(latest);
-    acceptDraft(attempts[1], {
-      ...metaDraft, id: 8, slug: 'appended', fields: { ...metaCopy, headline: 'Appended headline' },
-    });
-    if (outcome === '504') await act(async () => rejectPost());
-    else await act(async () => { jest.advanceTimersByTime(2000); });
-    await act(async () => releaseLatest());
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Generate 1 more' })); });
+  const latest = await openDraftList();
+  const batch_id = attempts[1].batch_id!;
+  const appended = {
+    ...metaDraft, id: 8, batch_id, slug: 'appended', fields: { ...metaCopy, headline: 'Appended headline' },
+  };
+  const results = saved ? [appended] : [];
+  let releaseLatest!: () => void;
+  get.mockImplementationOnce(() => new Promise(resolve => {
+    releaseLatest = () => resolve({ data: { batch_id, results, count: results.length } });
+  }));
+  fireEvent.click(latest);
+  acceptDraft(attempts[1], appended);
+  if (saved) get.mockResolvedValueOnce({ data: { results, count: results.length } });
 
-    expect(confirm).not.toHaveBeenCalled();
-    expect(screen.getByDisplayValue('Unsaved edit')).toBeVisible();
-    expect(screen.getByText('Appended headline')).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Retry submission' })).not.toBeInTheDocument();
-    expect(get.mock.calls.filter(([url]) => url === `${draftsUrl}batch/${batch_id}/status/`))
-      .toHaveLength(outcome === '504' ? 1 : 2);
-    expect(attempts).toHaveLength(2);
-  } finally {
-    jest.useRealTimers();
+  if (first === 'completion') await act(async () => { jest.advanceTimersByTime(2000); });
+  if (first === 'POST') await act(async () => releasePost());
+  await act(async () => releaseLatest());
+  const polls = () => get.mock.calls.filter(([url]) => url === `${draftsUrl}batch/${batch_id}/status/`);
+  if (first === 'Latest') {
+    expect(polls()).toHaveLength(1);
+    await act(async () => releasePost());
   }
+  if (saved) {
+    expect(screen.getByRole('button', { name: 'AI Drafts' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByText('Appended headline')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
+  }
+  expect(confirm).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Retry submission' })).not.toBeInTheDocument();
+  expect(screen.getByDisplayValue('Unsaved edit')).toBeVisible();
+  expect(screen.getByText('Appended headline')).toBeVisible();
+  expect(polls()).toHaveLength(first === 'completion' ? 2 : 1);
+  expect(attempts).toHaveLength(2);
 });
 
 it('keeps the edited card and the original poll when Latest batch finds the active append', async () => {
@@ -742,30 +785,26 @@ it('keeps the edited card and the original poll when Latest batch finds the acti
   const count = await editFirstCard();
 
   jest.useFakeTimers();
-  try {
-    fireEvent.change(count, { target: { value: '3' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Generate 3 more' }));
-    await screen.findByText('Third preview');
-    const [statusUrl, config] = get.mock.calls.at(-1)!;
-    const polls = () => get.mock.calls.filter(([url]) => url === statusUrl);
-    fireEvent.click(screen.getByRole('button', { name: 'AI Drafts' }));
-    await screen.findByText('Saved headline');
-    fireEvent.click(screen.getByRole('button', { name: 'Latest batch' }));
-    expect(await screen.findByText('Third preview')).toBeVisible();
-    expect(screen.getByDisplayValue('Unsaved edit')).toBeVisible();
-    expect(confirm).not.toHaveBeenCalled();
-    expect(config?.signal?.aborted).toBe(false);
-    expect(polls()).toHaveLength(1);
+  fireEvent.change(count, { target: { value: '3' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 3 more' }));
+  await screen.findByText('Third preview');
+  const [statusUrl, config] = get.mock.calls.at(-1)!;
+  const polls = () => get.mock.calls.filter(([url]) => url === statusUrl);
+  fireEvent.click(screen.getByRole('button', { name: 'AI Drafts' }));
+  await screen.findByText('Saved headline');
+  fireEvent.click(screen.getByRole('button', { name: 'Latest batch' }));
+  expect(await screen.findByText('Third preview')).toBeVisible();
+  expect(screen.getByDisplayValue('Unsaved edit')).toBeVisible();
+  expect(confirm).not.toHaveBeenCalled();
+  expect(config?.signal?.aborted).toBe(false);
+  expect(polls()).toHaveLength(1);
 
-    await screen.findByText('Appended headline', {}, { timeout: 3000 });
-    expect(screen.getAllByRole('article')).toHaveLength(2);
-    expect(screen.getByDisplayValue('Unsaved edit')).toBeVisible();
-    expect(polls()).toHaveLength(2);
-    expect(polls()[1][1]?.signal).toBe(config?.signal);
-    expect(post.mock.calls.filter(([url]) => url === `${draftsUrl}generate/`)).toHaveLength(2);
-  } finally {
-    jest.useRealTimers();
-  }
+  await screen.findByText('Appended headline', {}, { timeout: 3000 });
+  expect(screen.getAllByRole('article')).toHaveLength(2);
+  expect(screen.getByDisplayValue('Unsaved edit')).toBeVisible();
+  expect(polls()).toHaveLength(2);
+  expect(polls()[1][1]?.signal).toBe(config?.signal);
+  expect(post.mock.calls.filter(([url]) => url === `${draftsUrl}generate/`)).toHaveLength(2);
 });
 
 it.each([
@@ -1045,7 +1084,7 @@ describe('Existing source deep links', () => {
   const detail = (...rows: object[]) => ({ data: { data: { ad_drafts: rows, ad_groups: [] } } });
 
   beforeEach(() => {
-    mockSearch = `tiktok_draft=${draftId}`;
+    mockStudioSearch = `tiktok_draft=${draftId}`;
     jest.mocked(api.get).mockResolvedValue({ data: { platforms: [platforms[0], tiktok] } });
   });
 
@@ -1134,12 +1173,12 @@ describe('Existing source deep links', () => {
     fireEvent.change(screen.getByLabelText('Custom count'), { target: { value: '2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Generate 2 variations' }));
     await waitFor(() => expect(poll?.aborted).toBe(false));
-    mockSearch = `tiktok_draft=${slowId}`;
+    mockStudioSearch = `tiktok_draft=${slowId}`;
     rerender(<VariationsStudioPage />);
     expect(poll?.aborted).toBe(true);
     expect(screen.queryByText(draftId)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Generate 10 variations' })).toBeDisabled();
-    mockSearch = `tiktok_draft=${otherId}`;
+    mockStudioSearch = `tiktok_draft=${otherId}`;
     rerender(<VariationsStudioPage />);
     expect(await screen.findByText('Dynamic')).toBeVisible();
     await act(async () => { resolveSlow(); });
@@ -1150,7 +1189,7 @@ describe('Existing source deep links', () => {
   });
 
   it('retains the Meta creative link when TikTok is selected as output', async () => {
-    mockSearch = 'creative=42';
+    mockStudioSearch = 'creative=42';
     jest.mocked(api.get).mockImplementation(async url => {
       if (url === platformsUrl) return { data: { platforms: [platforms[0], tiktok] } };
       if (url === '/api/meta_ads/creatives/42/') return { data: { id: 42, title: 'Meta source headline' } };
@@ -1174,7 +1213,7 @@ describe('Existing source deep links', () => {
   });
 
   it('labels only Existing rows with no Meta creative and a complete TikTok reference', async () => {
-    mockSearch = '';
+    mockStudioSearch = '';
     jest.spyOn(api, 'post').mockResolvedValue({ data: {} });
     const source_ref = `tiktok_draft:${draftId}`;
     const row = { ...generated, source_ref, created_at: '2026-01-01T00:00:00Z' };

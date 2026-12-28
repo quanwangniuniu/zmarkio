@@ -563,7 +563,7 @@ function VariationsStudioContent({ projectId, initialCreativeId, tikTokDraftId }
           <Tabs
             value={mode}
             onValueChange={(value) => {
-              batch.clear();
+              if (isGenerating) batch.clear();
               setMode(value as AdCopyVariationSourceMode);
             }}
           >
@@ -905,18 +905,19 @@ function VariationsStudioContent({ projectId, initialCreativeId, tikTokDraftId }
                 projectId={projectId}
                 pendingBatchId={batch.pendingId}
                 onLatestBatch={(id, hasDrafts, rowChanged, pendingAtClick) => {
-                  if (!projectId || (hasDrafts && id !== batch.retryId)) return;
+                  const confirmsSubmission = batch.isUnconfirmed(id);
+                  if (!projectId || (hasDrafts && !confirmsSubmission)) return;
                   // The original poll may have finished while Latest was in flight.
                   const alreadyTracked = id === batch.pendingId || (id === pendingAtClick && id === activeBatchId);
-                  const replaceCards = !alreadyTracked && id !== batch.retryId;
+                  const replaceCards = !alreadyTracked && !confirmsSubmission;
                   const discardCardEdits = replaceCards && cards.some((card) =>
                     card.editing && hasCopyChanges(card.copy, card.draft)
                   );
                   if (!hasDrafts && (rowChanged || discardCardEdits) &&
                       !window.confirm("You have unsaved changes that will be lost if you continue. Continue anyway?")) return;
 
-                  // A matching retry ID confirms a lost receipt. Resume with GET only.
-                  if (!alreadyTracked) {
+                  // Latest can confirm a submission before the POST settles.
+                  if (confirmsSubmission || !alreadyTracked) {
                     if (replaceCards) handleClearAll();
                     batch.resume(projectId, id);
                   }
