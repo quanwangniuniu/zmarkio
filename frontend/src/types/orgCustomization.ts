@@ -132,6 +132,7 @@ export interface SystemConfig {
   navigation: Omit<OptionModuleConfig, 'can_edit'>;
   tasks: Omit<OptionModuleConfig, 'can_edit'>;
   meetings: Omit<OptionModuleConfig, 'can_edit'>;
+  notifications: Omit<OptionModuleConfig, 'can_edit'>;
   messages: Omit<MessagesConfig, 'can_edit'>;
   can_edit: boolean;
 }
@@ -145,5 +146,6 @@ export interface SystemConfigUpdate {
   navigation?: { options: OptionConfig[] };
   tasks?: { options: OptionConfig[] };
   meetings?: { options: OptionConfig[] };
+  notifications?: { options: OptionConfig[] };
   messages?: MessagesConfigUpdate;
 }

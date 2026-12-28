@@ -8,12 +8,14 @@ import AlertCard from './AlertCard';
 import { notificationsApi } from '@/lib/api/notificationsApi';
 import { useNotificationStore } from '@/lib/notificationStore';
 import { useNotificationDrawer } from '@/components/notifications/NotificationDrawerProvider';
+import { isNotificationsPanelEnabled, openNotificationInNewWindow, useNotificationsOptions, visibleNotificationTabs } from '@/lib/notifications/notificationsModuleConfig';
 import { formatRelativeTime } from '@/lib/formatRelativeTime';
 import type { NotificationItem, NotificationTab } from '@/types/notifications';
 import { NOTIFICATION_EVENT } from '@/types/notifications';
 import type { AlertData, AlertStatus } from '@/lib/mock/dashboardMock';
 import CsmAPI from '@/lib/api/csmApi';
 import type { CsmNotification } from '@/types/csm';
+import type { OptionConfig } from '@/types/orgCustomization';
 import {
   getDecisionPublishedSVODescription,
   getDecisionReviewSVODescription,
@@ -224,7 +226,14 @@ interface NotificationBellProps {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export default function NotificationBell({ alerts = [] }: NotificationBellProps) {
+export default function NotificationBell(props: NotificationBellProps) {
+  const options = useNotificationsOptions();
+  if (!isNotificationsPanelEnabled(options, 'header_dropdown')) return null;
+  return <NotificationBellPanel {...props} options={options} />;
+}
+
+function NotificationBellPanel({ alerts = [], options }: NotificationBellProps & { options?: OptionConfig[] }) {
+  const tabs = visibleNotificationTabs(TABS, options);
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<TabKey>('all');
   const [items, setItems] = useState<NotificationItem[]>([]);
@@ -353,7 +362,8 @@ export default function NotificationBell({ alerts = [] }: NotificationBellProps)
 
   const handleNotifClick = (item: NotificationItem) => {
     setOpen(false);
-    openDrawer(item);
+    if (isNotificationsPanelEnabled(options, 'drawer')) openDrawer(item);
+    else openNotificationInNewWindow(item);
   };
 
   const handleCsmAccept = async (id: number) => {
@@ -446,7 +456,7 @@ export default function NotificationBell({ alerts = [] }: NotificationBellProps)
 
           {/* ── Tab filters ── */}
           <div className="flex items-center gap-1 px-3 py-2 border-b border-gray-100">
-            {TABS.map((t) => {
+            {tabs.map((t) => {
               const active = tab === t.value;
               return (
                 <button
