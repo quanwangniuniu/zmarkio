@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
-import { generateVariation, getVariationBatchStatus, initializeStudio } from '@/lib/api/adCopyVariationApi';
+import { generateVariation, getVariationBatchStatus, initializeStudio, retryVariationBatch } from '@/lib/api/adCopyVariationApi';
 import type { GenerateVariationRequest, VariationBatchStatus } from '@/types/adCopyVariation';
 
 type Submission = { request: GenerateVariationRequest & { batch_id: string }; append: boolean };
-type Progress = Extract<VariationBatchStatus, { status: 'running' }>;
-type Result = Exclude<VariationBatchStatus, Progress>;
+type Interrupted = Extract<VariationBatchStatus, { status: 'interrupted' }> & {
+  projectId: number | string;
+  append: boolean;
+};
+type Progress = Extract<VariationBatchStatus, { status: 'running' }> | Interrupted;
+type Result = Extract<VariationBatchStatus, { status: 'completed' | 'failed' }>;
 
 const POLL_INTERVAL_MS = 1500;
 
@@ -33,18 +37,27 @@ export function useVariationBatch(
 
   useEffect(() => () => active.current?.abort(), []);
 
-  function clear() {
+  const interrupted = !pendingId && progress?.status === 'interrupted' ? progress : null;
+  useEffect(() => {
+    if (!interrupted?.retry_until) return;
+    const timer = setTimeout(() => {
+      setProgress(current => current === interrupted ? { ...interrupted, retry_until: null } : current);
+    }, interrupted.retry_until - Date.now());
+    return () => clearTimeout(timer);
+  }, [interrupted]);
+
+  function reset(snapshot: Interrupted | null = null) {
     active.current?.abort();
     active.current = null;
     submitting.current = null;
     setPendingId(null);
     setRetry(null);
-    setProgress(null);
+    setProgress(snapshot);
     setReconnecting(false);
   }
 
   function begin(batchId: string) {
-    clear();
+    reset(interrupted?.batch_id === batchId ? interrupted : null);
     const controller = new AbortController();
     active.current = controller;
     setPendingId(batchId);
@@ -59,8 +72,12 @@ export function useVariationBatch(
       try {
         const batch = await getVariationBatchStatus(projectId, id, signal);
         if (signal.aborted) return;
+        if (batch.status === 'interrupted') {
+          reset({ ...batch, projectId, append });
+          return;
+        }
         if (batch.status !== 'running') {
-          clear();
+          reset();
           onResult(batch, append);
           return;
         }
@@ -70,7 +87,7 @@ export function useVariationBatch(
         if (signal.aborted) return;
         const status = axios.isAxiosError(error) ? error.response?.status : undefined;
         if (!axios.isAxiosError(error) || (status && status < 500)) {
-          clear();
+          reset();
           onError(status === 404 ? new Error('This batch is no longer available.') : error);
           return;
         }
@@ -98,7 +115,7 @@ export function useVariationBatch(
     } catch (error) {
       if (signal.aborted) return;
       const sent = submitting.current !== null;
-      clear();
+      reset();
       // A lost or unreadable receipt does not mean the server rejected the request.
       const status = axios.isAxiosError(error) ? error.response?.status : undefined;
       if (sent ? !status || status >= 500 : retry !== null) {
@@ -108,16 +125,40 @@ export function useVariationBatch(
     }
   }
 
+  async function resume() {
+    if (active.current || !interrupted?.retry_until || interrupted.retry_until <= Date.now()) return;
+    const { projectId, batch_id, retry_until, append } = interrupted;
+    const signal = begin(batch_id);
+    try {
+      await retryVariationBatch(projectId, batch_id, retry_until);
+    } catch (error) {
+      if (signal.aborted) return;
+      const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+      if (status && status < 500) {
+        reset(status === 403 || status === 404 ? { ...interrupted, retry_until: null } : interrupted);
+        onError(error);
+        return;
+      }
+      // A missing receipt can only be reconciled by checking the original batch.
+    }
+    if (!signal.aborted) watch(projectId, batch_id, append, signal);
+  }
+
+  function originalAppend(id: string) {
+    const original = submitting.current ?? retry;
+    if (original?.request.batch_id === id) return original.append;
+    if (interrupted?.batch_id === id) return interrupted.append;
+  }
+
   return {
-    pendingId, progress, reconnecting, clear,
+    pendingId, progress, reconnecting, clear: () => reset(),
     generate: (request: GenerateVariationRequest, append: boolean) =>
       submit({ request: { ...request, batch_id: newBatchId() }, append }),
-    isUnconfirmed: (id: string) => (submitting.current ?? retry)?.request.batch_id === id,
     retry: retry ? () => submit(retry) : null,
-    resume: (projectId: number | string, batchId: string) => {
-      const original = submitting.current ?? retry;
-      const append = original?.request.batch_id === batchId && original.append;
-      watch(projectId, batchId, append, begin(batchId));
+    resume: interrupted?.retry_until ? resume : null,
+    needsStatus: (id: string) => originalAppend(id) !== undefined,
+    track: (projectId: number | string, batchId: string) => {
+      watch(projectId, batchId, originalAppend(batchId) ?? false, begin(batchId));
     },
   };
 }

@@ -892,6 +892,138 @@ async function openDraftList() {
   return screen.getByRole('button', { name: 'Latest batch' });
 }
 
+async function findInterruptedBatch(retry_until: number | null) {
+  const post = jest.spyOn(api, 'post').mockResolvedValue({ data: {} });
+  render(<VariationsStudioPage />);
+  await screen.findByRole('textbox', { name: 'Headline' });
+  const latest = await openDraftList();
+  const batch = { ...runningBatch, ...latestEmpty, platform: 'meta', status: 'interrupted', retry_until };
+  jest.mocked(api.get).mockResolvedValueOnce({ data: latestEmpty }).mockResolvedValueOnce({ data: batch });
+  post.mockClear();
+  await act(async () => { fireEvent.click(latest); });
+  expect(screen.getByText('Generation was interrupted.')).toBeVisible();
+  expect(screen.getByText(/1 of 3 ready/)).toBeVisible();
+  expect(screen.getByText('Third preview')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Edit variation/ })).not.toBeInTheDocument();
+  expect(post).not.toHaveBeenCalled();
+  return { batch, post };
+}
+
+it('stops polling on interruption and lets Generate start a new batch without resuming the old one', async () => {
+  jest.useFakeTimers();
+  const { batch, post } = await findInterruptedBatch(Date.now() + 60_000);
+  const get = jest.mocked(api.get);
+  const [, config] = get.mock.calls.at(-1)!;
+  expect(config?.signal?.aborted).toBe(true);
+  await act(async () => { jest.advanceTimersByTime(4000); });
+  expect(get.mock.calls.filter(([url]) => url.endsWith('/status/'))).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'Resume batch' })).toBeEnabled();
+  post.mockResolvedValueOnce({ data: {} }).mockImplementationOnce(async (_, body) => acceptDraft(body, metaDraft));
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 10 variations' }));
+  expect(await screen.findByText('Saved headline')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Resume batch' })).not.toBeInTheDocument();
+  expect(post.mock.calls[1][0]).toBe(`${draftsUrl}generate/`);
+  expect((post.mock.calls[1][1] as GenerateVariationRequest).batch_id).not.toBe(batch.batch_id);
+  expect(post).toHaveBeenCalledTimes(2);
+});
+
+it.each(['another member', 'expiry'])('keeps previews but hides Resume batch for %s', async reason => {
+  jest.useFakeTimers();
+  const expiry = Date.now() + 5000;
+  const { post } = await findInterruptedBatch(reason === 'expiry' ? expiry : null);
+  if (reason === 'expiry') {
+    expect(screen.getByRole('button', { name: 'Resume batch' })).toBeEnabled();
+    await act(async () => { jest.advanceTimersByTime(5000); });
+  }
+  expect(screen.queryByRole('button', { name: 'Resume batch' })).not.toBeInTheDocument();
+  expect(screen.getByText('Third preview')).toBeVisible();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it('requires a new click after another interruption, even with every preview ready', async () => {
+  jest.useFakeTimers();
+  const { batch, post } = await findInterruptedBatch(Date.now() + 30_000);
+  const { batch_id } = batch;
+  const retry_until = Date.now() + 60_000;
+  const ready = {
+    ...batch, retry_until, count_completed: 3, items: Array(3).fill(batch.items[2]),
+  };
+  const get = jest.mocked(api.get);
+  post.mockResolvedValue({ status: 202, data: { batch_id } });
+  get.mockResolvedValueOnce({ data: { ...batch, error: 'Page fetch failed' } })
+    .mockResolvedValueOnce({ data: ready });
+  const resume = () => fireEvent.click(screen.getByRole('button', { name: 'Resume batch' }));
+  await act(async () => { resume(); });
+  expect(screen.getByText('Page fetch failed')).toBeVisible();
+  expect(screen.getByText('Third preview')).toBeVisible();
+  await act(async () => { resume(); });
+  await act(async () => { jest.advanceTimersByTime(30_000); });
+  expect(screen.getByText(/3 of 3 ready/)).toBeVisible();
+  expect(post).toHaveBeenCalledTimes(2);
+  acceptBatch(batch, {
+    count_requested: 3, count_succeeded: 3, count_failed: 0, failed_indices: [],
+    results: [metaDraft, { ...metaDraft, id: 8 }, { ...metaDraft, id: 9 }],
+  });
+  await act(async () => { resume(); });
+  expect(post.mock.calls[2][1]).toEqual({ project_id: 1, retry_until });
+  expect(screen.getAllByText('Saved headline')).toHaveLength(3);
+  expect(screen.queryByRole('button', { name: 'Resume batch' })).not.toBeInTheDocument();
+});
+
+it.each([403, 404])('reports a refused resume (%s) without resubmitting', async status => {
+  const { post } = await findInterruptedBatch(Date.now() + 30_000);
+  const detail = status === 403 ? 'Permission denied' : 'Batch expired';
+  post.mockRejectedValueOnce({ isAxiosError: true, response: { status, data: { detail } } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Resume batch' })); });
+  expect(toast.error).toHaveBeenCalledWith(detail);
+  expect(screen.queryByRole('button', { name: /Resume batch|Retry submission/ })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Generate 10 variations' })).toBeEnabled();
+  expect(post).toHaveBeenCalledTimes(1);
+});
+
+it('preserves the edit and append through Latest, a double click and a lost resume receipt', async () => {
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+  const get = jest.mocked(api.get);
+  const post = jest.spyOn(api, 'post').mockResolvedValue({ data: {} })
+    .mockResolvedValueOnce({ data: {} }).mockImplementationOnce(async (_, body) => acceptDraft(body, metaDraft));
+  const count = await editFirstCard();
+  fireEvent.change(count, { target: { value: '3' } });
+  const retry_until = Date.now() + 60_000;
+  let batch_id!: string;
+  post.mockResolvedValueOnce({ data: {} }).mockImplementationOnce(async (_, body) => {
+    batch_id = (body as GenerateVariationRequest).batch_id!;
+    get.mockResolvedValueOnce({ data: { ...runningBatch, batch_id, platform: 'meta', status: 'interrupted', retry_until } });
+    return { status: 202, data: { batch_id } };
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Generate 3 more' }));
+  await screen.findByText('Third preview');
+  expect(screen.getByRole('button', { name: 'Generate 3 more' })).toBeEnabled();
+  const latest = await openDraftList();
+  const batch = { ...runningBatch, batch_id, platform: 'meta' };
+  get.mockResolvedValueOnce({ data: { ...latestEmpty, batch_id } })
+    .mockResolvedValueOnce({ data: { ...batch, status: 'interrupted', retry_until } });
+  fireEvent.click(latest);
+  const resume = await screen.findByRole('button', { name: 'Resume batch' });
+  expect(confirm).not.toHaveBeenCalled();
+  expect(screen.getByDisplayValue('Unsaved edit')).toBeVisible();
+  post.mockClear().mockRejectedValueOnce({ isAxiosError: true, code: 'ECONNABORTED' });
+  get.mockResolvedValueOnce({ data: batch });
+  acceptBatch(batch, {
+    count_requested: 3, count_succeeded: 1, count_failed: 2, failed_indices: [0, 1],
+    results: [{ ...metaDraft, id: 8, slug: 'appended', fields: { ...metaCopy, headline: 'Appended headline' } }],
+  });
+  jest.useFakeTimers();
+  await act(async () => { fireEvent.click(resume); fireEvent.click(resume); });
+  expect(screen.getByText('Third preview')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Resume batch|Retry submission/ })).not.toBeInTheDocument();
+  await act(async () => { jest.advanceTimersByTime(2000); });
+  expect(screen.getByText('Appended headline')).toBeVisible();
+  expect(screen.getByDisplayValue('Unsaved edit')).toBeVisible();
+  expect(screen.queryByText('Third preview')).not.toBeInTheDocument();
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(post.mock.calls[0].slice(0, 2)).toEqual([`${draftsUrl}batch/${batch_id}/retry/`, { project_id: 1, retry_until }]);
+});
+
 it('recovers the first Generate after a lost receipt without another submission', async () => {
   const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
   const post = jest.spyOn(api, 'post').mockImplementation(async url => {

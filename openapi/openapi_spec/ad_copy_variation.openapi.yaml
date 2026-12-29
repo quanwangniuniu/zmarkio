@@ -408,9 +408,10 @@ paths:
         retry with the same ID. After checking project membership, Studio returns
         the existing ID for a batch known in this organization and project,
         even if the caller or payload changed. It skips source loading and
-        generation on replay. An in-memory record or any stored variation with
+        generation on replay. A shared Redis record or any stored variation with
         that ID identifies the batch. If neither exists, Studio validates the
-        full request as a new submission.
+        full request as a new submission. Replaying Generate never resumes an
+        interrupted batch. Only the explicit retry endpoint can do that.
 
         The following source and platform checks apply to new submissions.
 
@@ -465,32 +466,107 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '503':
-          $ref: '#/components/responses/StudioNotReady'
+          $ref: '#/components/responses/GenerationUnavailable'
         '404':
           $ref: '#/components/responses/NotFound'
+
+  /ad_copy_variation/variations/batch/{batch_id}/retry/:
+    post:
+      tags: [Generate]
+      summary: Manually resume an interrupted batch
+      description: |
+        Only the original requester can resume generation. Studio rechecks
+        project membership and access to the original source. Send the current
+        `retry_until` from status. Clients cannot replace the source or choose
+        which items to generate. Closing the page does not trigger a retry.
+
+        The first accepted retry keeps successful previews and regenerates
+        only missing or failed items. If all previews are ready, Studio saves
+        them without fetching a page or calling the model. Otherwise external
+        URL fetching follows acceptance. A failed fetch with previews returns
+        the batch to interrupted with an error. With none, the batch fails.
+
+        Repeated requests, stale deadlines and batches already running or
+        finished return the same ID without starting another run. Check status
+        again, including when the retry receipt is lost. A new interruption
+        needs a new user action. A normal partial or total failure cannot be
+        resumed. If neither the record nor saved drafts remain, retry returns 404.
+      parameters:
+        - $ref: '#/components/parameters/BatchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [project_id, retry_until]
+              properties:
+                project_id:
+                  oneOf:
+                    - { type: integer, format: int64 }
+                    - { type: string }
+                retry_until:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                  maximum: 9007199254740991
+                  description: Exact Unix timestamp in milliseconds from the interrupted status.
+      responses:
+        '202':
+          description: Recovery accepted or existing batch recognized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchReceipt'
+        '400':
+          description: Invalid project, batch UUID, deadline, request fields or source parameters
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/ErrorBody'
+                  - $ref: '#/components/schemas/DetailError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Organization, project membership or original requester check failed
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/ErrorBody'
+                  - $ref: '#/components/schemas/DetailError'
+        '404':
+          description: Project, batch or original source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+        '503':
+          $ref: '#/components/responses/GenerationUnavailable'
 
   /ad_copy_variation/variations/batch/{batch_id}/status/:
     get:
       tags: [Generate]
       summary: Check generation progress and retrieve saved drafts
       description: |
-        Active project members can poll until `completed` or `failed`. HTTP 200
+        Active project members can poll while the batch is `running`. HTTP 200
         means the lookup succeeded, including when generation failed.
         Previews are read-only. An item over a platform limit is retried once.
         A second violation appears in `field_failures` at the original index.
 
-        Progress and failure details live in the Studio process. A terminal
-        summary expires after 10 minutes. After expiry or restart, stored
-        variations still identify the batch, but the original counts and
-        failed indices are unknown. A batch with no record or rows returns 404.
+        Studio instances share progress in Redis. If the execution lease
+        expires before saving, the batch becomes interrupted. Stop polling
+        and wait for a manual retry. Reading status does not extend the
+        recovery window. An ordinary restart does not erase Redis records.
+
+        A terminal summary expires after 10 minutes. If only stored variations
+        remain, including after a lost commit receipt, the original counts
+        and failed indices are unknown. No record and no rows returns 404.
       parameters:
         - $ref: '#/components/parameters/ProjectIdQueryRequired'
-        - name: batch_id
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
+        - $ref: '#/components/parameters/BatchId'
       responses:
         '200':
           description: Current progress or terminal result
@@ -499,6 +575,7 @@ paths:
               schema:
                 oneOf:
                   - $ref: '#/components/schemas/RunningBatch'
+                  - $ref: '#/components/schemas/InterruptedBatch'
                   - $ref: '#/components/schemas/FinishedBatch'
         '400':
           description: Missing project ID or invalid batch UUID
@@ -519,17 +596,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/DetailError'
         '503':
-          $ref: '#/components/responses/StudioNotReady'
+          $ref: '#/components/responses/GenerationUnavailable'
 
   /ad_copy_variation/variations/latest_batch/:
     get:
       tags: [Batch review]
       summary: Latest batch for a project
       description: |
-        Returns the most recently accepted batch still in memory for this project.
-        A running batch or a failed batch with no saved rows has a non-null ID
-        and empty results. Use that ID to check status. With no in-memory
-        records, Studio falls back to the most recently saved batch row.
+        Returns the most recently accepted batch still in Redis for this project.
+        A retry does not change acceptance order. Running, interrupted and
+        failed batches without saved rows return a non-null ID and empty results.
+        Use that ID to check status. Only if Redis has no active records does
+        Studio fall back to the most recently saved batch row.
       parameters:
         - $ref: '#/components/parameters/ProjectIdQueryRequired'
       responses:
@@ -548,7 +626,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '503':
-          $ref: '#/components/responses/StudioNotReady'
+          $ref: '#/components/responses/GenerationUnavailable'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -844,6 +922,11 @@ components:
       description: 'Django SimpleJWT access token (`Authorization: Bearer <token>`).'
 
   parameters:
+    BatchId:
+      name: batch_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     VariationSlug:
       name: slug
       in: path
@@ -907,6 +990,12 @@ components:
             projectMembershipRequired:
               value:
                 error: You are not a member of this project.
+    GenerationUnavailable:
+      description: Studio storage is not ready or shared batch state is unavailable
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/DetailError'
     StudioNotReady:
       description: Tenant variation table, migration ledger, or required Studio migration is missing
       content:
@@ -1304,12 +1393,35 @@ components:
           format: uuid
 
     RunningBatch:
+      allOf:
+        - $ref: '#/components/schemas/BatchProgress'
+        - type: object
+          required: [status]
+          properties:
+            status: { type: string, enum: [running] }
+
+    InterruptedBatch:
+      allOf:
+        - $ref: '#/components/schemas/BatchProgress'
+        - type: object
+          required: [status, retry_until]
+          properties:
+            status: { type: string, enum: [interrupted] }
+            retry_until:
+              type: integer
+              format: int64
+              nullable: true
+              description: Recovery deadline in Unix milliseconds for the requester, null for other members.
+            error:
+              type: string
+              description: Reason a page fetch failed while recovering saved previews.
+
+    BatchProgress:
       type: object
-      required: [batch_id, platform, status, count_requested, count_completed, items, results]
+      required: [batch_id, platform, count_requested, count_completed, items, results]
       properties:
         batch_id: { type: string, format: uuid }
         platform: { type: string }
-        status: { type: string, enum: [running] }
         count_requested: { type: integer, minimum: 1, maximum: 50 }
         count_completed:
           type: integer

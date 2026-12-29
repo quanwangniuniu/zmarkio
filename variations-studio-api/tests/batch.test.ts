@@ -6,6 +6,7 @@ import { POST as createVariation } from '@/app/api/ad_copy_variation/variations/
 import { callOllamaJson, getOllamaErrorMessage, } from '@/src/ai/providers/ollama';
 import type { CopyJson } from '@/src/ai/types';
 import { prisma } from '@/lib/prisma';
+import { withStudioRedis } from '@/lib/redis';
 import { tenantTable } from '@/lib/tenant';
 import {
   countVariations,
@@ -16,12 +17,13 @@ import {
 
 import {
   addMember,
+  createTestVariation,
   createTikTokDraft,
   setupStudioFixture,
   teardownStudioFixture,
   type StudioFixture,
 } from './support/fixtures';
-import { batchStatus, finishedBatch, readLatestBatch } from './support/generation';
+import { batchStatus, finishedBatch, interruptBatch, readLatestBatch, retryBatch } from './support/generation';
 import { readJson, studioRequest } from './support/requests';
 import { accessToken } from './support/tokens';
 
@@ -171,10 +173,15 @@ describe('generation progress', () => {
       const retry = await generateBatch(1, { batch_id: ` ${id.toUpperCase()} `, base_copy: copy('Changed') });
       expect(retry.status).toBe(202);
       expect(await readJson(retry)).toEqual({ batch_id: id });
+      const deadline = Date.now() + 5_000;
+      let progress;
+      do {
+        const status = await batchStatus(id, token, fixture.projectA);
+        expect(status.status).toBe(200);
+        progress = await readJson(status);
+      } while (progress.count_completed !== 2 && Date.now() < deadline);
       expect(ollamaMock).toHaveBeenCalledTimes(3);
-      const progress = await batchStatus(id, token, fixture.projectA);
-      expect(progress.status).toBe(200);
-      expect(await readJson(progress)).toEqual({
+      expect(progress).toEqual({
         batch_id: id, platform: 'meta', status: 'running', count_requested: 3, count_completed: 2,
         items: [
           null,
@@ -232,6 +239,34 @@ describe('generation progress', () => {
     expect(ollamaMock).toHaveBeenCalledTimes(2);
   });
 
+  it('recovers committed rows without replaying the save when the transaction receipt is lost', async () => {
+    const id = randomUUID();
+    const rows = () => findBatchVariations(fixture.schema, fixture.projectA, id);
+    const transaction = prisma.$transaction.bind(prisma);
+    let injected = false;
+    jest.spyOn(prisma, '$transaction').mockImplementation(async (run, options) => {
+      const result = await transaction(run, options);
+      if (!injected && (await rows()).length) {
+        injected = true;
+        throw new Error('Connection lost after commit');
+      }
+      return result;
+    });
+    ollamaMock.mockResolvedValue(copy('Committed'));
+
+    const done = await finishedBatch(await generateBatch(1, { batch_id: id }), token, fixture.projectA);
+    expect(injected).toBe(true);
+    expect(done).toMatchObject({
+      status: 'completed', count_requested: null, count_completed: null,
+      count_succeeded: null, count_failed: null, failed_indices: null,
+      results: [{ batch_id: id, headline: 'Committed headline' }],
+    });
+    const replay = await generateBatch(1, { batch_id: id });
+    expect(await finishedBatch(replay, token, fixture.projectA)).toEqual(done);
+    expect(ollamaMock).toHaveBeenCalledTimes(1);
+    expect(await rows()).toHaveLength(1);
+  });
+
   it('ends the batch on invalid concurrency before starting a model call', async () => {
     jest.replaceProperty(process, 'env', { ...process.env, OLLAMA_CONCURRENCY: '0' });
     const done = await finishedBatch(await generateBatch(2), token, fixture.projectA);
@@ -239,6 +274,97 @@ describe('generation progress', () => {
       status: 'failed', error: 'OLLAMA_CONCURRENCY must be a positive integer.',
       failed_indices: [0, 1], results: [],
     });
+    expect(ollamaMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('manual batch recovery', () => {
+  const source = () => ({
+    userId: fixture.memberUserId, source_mode: 'custom', instruction: 'Focus on value', base_copy: copy('Base'),
+  });
+  const preview = (index: number) => ({ status: 'preview' as const, fields: copy(`Saved ${index}`) });
+  const failed = { status: 'failed', error: 'Busy' } as const;
+
+  it('resumes 3 failures and 27 missing items once, preserving 20 interleaved previews', async () => {
+    const items = Array.from({ length: 50 }, (_, i) => {
+      if (i < 40 && i % 2 === 0) return preview(i);
+      return i < 6 ? failed : null;
+    });
+    const { batchId, data, resume } = await interruptBatch(fixture, token, source(), items);
+    ollamaMock.mockResolvedValue(copy('Recovered'));
+    const [accepted, duplicate] = await Promise.all([resume(), resume()]);
+    expect(duplicate.status).toBe(202);
+    expect(await readJson(duplicate)).toEqual({ batch_id: batchId });
+    const done = await finishedBatch(accepted, token, fixture.projectA);
+    expect(done).toMatchObject({
+      batch_id: batchId, status: 'completed', count_requested: 50, count_succeeded: 50, failed_indices: [],
+      results: items.map((item, index) => ({
+        batch_position: index, fields: item?.status === 'preview' ? item.fields : copy('Recovered'),
+      })),
+    });
+    expect(ollamaMock.mock.calls[0][1]).toContain('Base headline');
+    expect(ollamaMock.mock.calls[0][1]).toContain('Focus on value');
+    expect(await finishedBatch(await resume(), token, fixture.projectA)).toEqual(done);
+    await withStudioRedis(client => client.del(data));
+    expect(await finishedBatch(await resume(), token, fixture.projectA)).toMatchObject({
+      batch_id: batchId, count_succeeded: null, results: done.results,
+    });
+    expect(ollamaMock).toHaveBeenCalledTimes(30);
+  });
+
+  it('reports new failures at original indices and compacts only saved positions', async () => {
+    const { resume } = await interruptBatch(fixture, token, source(), [preview(0), failed, preview(2)]);
+    ollamaMock.mockResolvedValue({ ...copy('Long'), headline: 'x'.repeat(41) });
+    const done = await finishedBatch(await resume(), token, fixture.projectA);
+    expect(done).toMatchObject({
+      status: 'completed', count_succeeded: 2, count_failed: 1, failed_indices: [1],
+      field_failures: [{ index: 1, violations: [{ field: 'headline', actual: 41 }] }],
+      results: [{ batch_position: 0, fields: copy('Saved 0') }, { batch_position: 1, fields: copy('Saved 2') }],
+    });
+    expect(ollamaMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('recovers a draft added after interruption even if the original source is now gone', async () => {
+    const { batchId, resume } = await interruptBatch(fixture, token, {
+      userId: fixture.memberUserId, source_mode: 'existing', instruction: '', tiktok_draft_id: randomUUID(),
+    }, [preview(0), null]);
+    const row = await createTestVariation({
+      schema: fixture.schema, projectId: fixture.projectA, userId: fixture.memberUserId, status: 'draft', batchId,
+    });
+    expect(await finishedBatch(await resume(), token, fixture.projectA)).toMatchObject({
+      batch_id: batchId, status: 'completed', count_requested: null, count_succeeded: null,
+      count_failed: null, failed_indices: null, results: [{ id: Number(row.id) }],
+    });
+    expect(ollamaMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects client overrides, inaccessible projects and expired records without starting a batch', async () => {
+    const { batchId, resume, status, before, data } = await interruptBatch(fixture, token, source(), [null]);
+    const request = { project_id: String(fixture.projectA), retry_until: before.retry_until };
+    expect((await retryBatch(batchId, '', request)).status).toBe(401);
+    expect((await retryBatch('not-a-uuid', token, request)).status).toBe(400);
+    for (const body of [
+      { base_copy: copy('Replaced') }, { items: [preview(0)] }, { retry_until: undefined },
+      { retry_until: String(before.retry_until) }, { retry_until: 1.5 }, { project_id: undefined },
+    ]) {
+      expect((await resume(body)).status).toBe(400);
+    }
+    expect((await resume({ project_id: String(fixture.projectB) })).status).toBe(403);
+    const replay = await generateBatch(1, { batch_id: batchId });
+    expect(replay.status).toBe(202);
+    expect(await status()).toEqual(before);
+    await withStudioRedis(client => client.del(data));
+    expect((await resume()).status).toBe(404);
+    expect(ollamaMock).not.toHaveBeenCalled();
+  });
+
+  it('shares previews with other project members but denies recovery even with the exact deadline', async () => {
+    const other = { ...source(), userId: fixture.inactiveUserId };
+    const { resume, status, before, data } = await interruptBatch(fixture, token, other, [preview(0), null]);
+    expect(before.retry_until).toBeNull();
+    const deadline = await withStudioRedis(client => client.pExpireTime(data));
+    expect((await resume({ retry_until: deadline })).status).toBe(403);
+    expect(await status()).toEqual(before);
     expect(ollamaMock).not.toHaveBeenCalled();
   });
 });
@@ -337,6 +463,18 @@ describe('TikTok drafts and Meta creatives as existing sources', () => {
       expect(Object.values(await readJson(response))).toContain(
         'This source draft is unavailable. Open one of your TikTok drafts and select Generate variations.'
       );
+    }
+    expect(ollamaMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps the interruption unchanged if draft authorship or creative access fails on resume', async () => {
+    const other = await createDraft(fixture.inactiveUserId, sourceText, sourceCta);
+    for (const source of [{ tiktok_draft_id: other }, { creative_id: String(fixture.creativeB) }]) {
+      const { resume, status, before } = await interruptBatch(fixture, token, {
+        userId: fixture.memberUserId, source_mode: 'existing', instruction: '', ...source,
+      }, [{ status: 'preview', fields: copy('Ready') }]);
+      expect((await resume()).status).toBe(404);
+      expect(await status()).toEqual(before);
     }
     expect(ollamaMock).not.toHaveBeenCalled();
   });
@@ -514,6 +652,10 @@ describe('batch generate failure handling', () => {
     expect(await readLatestBatch(token, fixture.projectA)).toEqual({ batch_id: id, count: 0, results: [] });
     const replay = await generateBatch(3, { batch_id: id });
     expect(await finishedBatch(replay, token, fixture.projectA)).toEqual(body);
+    const resume = await retryBatch(id, token, {
+      project_id: String(fixture.projectA), retry_until: Date.now() + 60_000,
+    });
+    expect(await finishedBatch(resume, token, fixture.projectA)).toEqual(body);
     expect(ollamaMock).toHaveBeenCalledTimes(3);
 
     const after = await countVariations(fixture.schema, {

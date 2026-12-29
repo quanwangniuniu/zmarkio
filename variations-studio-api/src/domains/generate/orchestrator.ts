@@ -11,7 +11,7 @@ import {
   type CopyJson,
 } from '@/src/ai';
 import { buildRetryPrompt, buildSystemPrompt } from '@/src/ai/prompts';
-import { ApiError, projectIdParam } from '@/src/platform/http';
+import { ApiError, isUuid, projectIdParam } from '@/src/platform/http';
 import type { PlatformSpec } from '@/src/platforms';
 import { applyCtaPolicy } from '@/src/platforms/cta';
 import { UnsupportedCopyRulesError, validateCopy, type CopyViolation } from '@/src/platforms/validateCopy';
@@ -21,15 +21,18 @@ import { assertSafeUrl, BrowserlessError, parseExternalUrl } from '@/lib/urlFetc
 import { makeSlug, readSlugSource } from '@/lib/slugs';
 import { completeDraftFields } from '@/lib/variationCopy';
 import { optionalBatchId } from '@/lib/variationCreate';
-import { findBatchVariations, insertVariations, type VariationInsert, type VariationRow } from '@/src/repo';
+import type { VariationInsert, VariationRow } from '@/src/repo';
 import { serializeVariation } from '@/lib/variations';
 
-import { acceptGenerationBatch, registerGenerationBatch, type BatchItem } from './batchStore';
+import { BatchUnavailable } from './batchRedis';
+import { acceptGenerationBatch, readBatchRecovery, registerGenerationBatch, takeOverInterruptedBatch } from './batchStore';
 import { isEarlyReturn } from './types';
 import { sourceModeRegistry } from './modes';
 
 type FieldFailure = { index: number; violations: CopyViolation[] };
-type RecordItem = (index: number, item: BatchItem) => void;
+type Progress = Pick<Awaited<ReturnType<typeof registerGenerationBatch>>, 'record' | 'check'> & {
+  previews?: (CopyJson | null)[];
+};
 
 export type GenerateBatchResponse = {
   batch_id: string | null;
@@ -56,7 +59,7 @@ export async function generateCopies(
   userPrompt: string,
   count: number,
   generator: CopyGenerator,
-  record?: RecordItem
+  progress?: Progress
 ): Promise<{
   copies: CopyJson[];
   failedIndices: number[];
@@ -64,24 +67,25 @@ export async function generateCopies(
   providerError?: string;
 }> {
   const systemPrompt = buildSystemPrompt(spec);
-  const ordered: Array<CopyJson | null> = Array.from({ length: count }, () => null);
+  const ordered: Array<CopyJson | null> = progress?.previews?.slice() ?? Array.from({ length: count }, () => null);
   const failedIndices: number[] = [];
   const fieldFailures: FieldFailure[] = [];
   let providerError: string | undefined;
   let next = 0;
 
   async function requestCopy(index: number, prompt: string): Promise<CopyJson | null> {
+    if (progress) await progress.check();
     try {
       return await generator.generateCopy(systemPrompt, prompt, spec);
     } catch (err) {
       let message = generator.getErrorMessage(err);
       // Shared batch progress must not include the upstream response body.
-      if (record && err instanceof OllamaError && err.code === 'request_failed' && message !== AI_QUOTA_MESSAGE) {
+      if (progress && err instanceof OllamaError && err.code === 'request_failed' && message !== AI_QUOTA_MESSAGE) {
         message = err.status ? `Ollama request failed with HTTP ${err.status}.` : 'Ollama request failed.';
       }
       if (!providerError && message) providerError = message;
       failedIndices.push(index);
-      record?.(index, { status: 'failed', error: message ?? undefined });
+      if (progress) await progress.record(index, { status: 'failed', error: message ?? undefined });
       return null;
     }
   }
@@ -91,13 +95,14 @@ export async function generateCopies(
       const index = next;
       next += 1;
       if (index >= count) return;
+      if (ordered[index]) continue;
       const first = await requestCopy(index, userPrompt);
       if (!first) continue;
       // Keep validateCopy outside requestCopy so an invalid platform spec stops the batch before saving.
       const violations = validateCopy(spec, first);
       if (violations.length === 0) {
         ordered[index] = first;
-        record?.(index, { status: 'preview', fields: draftFields(spec, first) });
+        if (progress) await progress.record(index, { status: 'preview', fields: draftFields(spec, first) });
         continue;
       }
 
@@ -107,15 +112,15 @@ export async function generateCopies(
       if (finalViolations.length > 0) {
         failedIndices.push(index);
         fieldFailures.push({ index, violations: finalViolations });
-        record?.(index, { status: 'failed', violations: finalViolations });
+        if (progress) await progress.record(index, { status: 'failed', violations: finalViolations });
       } else {
         ordered[index] = retry;
-        record?.(index, { status: 'preview', fields: draftFields(spec, retry) });
+        if (progress) await progress.record(index, { status: 'preview', fields: draftFields(spec, retry) });
       }
     }
   }
 
-  const workers = Math.min(getOllamaConcurrency(), count);
+  const workers = ordered.every(Boolean) ? 0 : Math.min(getOllamaConcurrency(), count);
   await Promise.all(Array.from({ length: workers }, () => worker()));
   failedIndices.sort((a, b) => a - b);
   fieldFailures.sort((a, b) => a.index - b.index);
@@ -170,7 +175,7 @@ export async function generateDrafts(args: {
   generator: CopyGenerator;
   batchId: string | null;
   source: DraftSource;
-  record?: RecordItem;
+  progress?: Progress;
   save: (rows: VariationInsert[]) => Promise<VariationRow[]>;
 }): Promise<GenerateBatchResponse> {
   const { copies, failedIndices, fieldFailures, providerError } = await generateCopies(
@@ -178,7 +183,7 @@ export async function generateDrafts(args: {
     args.userPrompt,
     args.count,
     args.generator,
-    args.record
+    args.progress
   );
 
   const rows = draftRows(args.spec, copies, args.source, args.batchId, args.generator.modelName);
@@ -218,7 +223,7 @@ type GenerateArgs = {
   generator?: CopyGenerator;
 };
 
-export async function runCustomGenerate(args: GenerateArgs): Promise<GenerateResponse> {
+async function generationProject(args: GenerateArgs) {
   const project = await requireProjectForUser(
     args.schema,
     args.userId,
@@ -228,19 +233,42 @@ export async function runCustomGenerate(args: GenerateArgs): Promise<GenerateRes
     throw new ApiError(project.status, project.error, project.field);
   }
 
-  const { projectId } = project;
-  const clientId = optionalBatchId(args.body.batch_id);
-  if (!clientId) return startGeneration(args, projectId, randomUUID());
-  const batchId = clientId.toLowerCase();
-  return acceptGenerationBatch({ organizationId: args.organizationId, projectId, batchId }, async () => {
-    // Even a soft-deleted row proves this ID was already used.
-    const rows = await findBatchVariations(args.schema, projectId, batchId);
-    if (rows.length) return { batch_id: batchId };
-    return startGeneration(args, projectId, batchId);
+  return project.projectId;
+}
+
+export async function runCustomGenerate(args: GenerateArgs): Promise<GenerateResponse> {
+  const projectId = await generationProject(args);
+  const batchId = optionalBatchId(args.body.batch_id)?.toLowerCase() ?? randomUUID();
+  const key = { schema: args.schema, organizationId: args.organizationId, projectId, batchId };
+  return acceptGenerationBatch(key, token => startGeneration(args, projectId, batchId, { token }));
+}
+
+export async function retryGeneration(args: GenerateArgs, rawId: string): Promise<GenerateResponse> {
+  const projectId = await generationProject(args);
+  const batchId = rawId.toLowerCase();
+  if (!isUuid(batchId)) throw new ApiError(400, 'Invalid batch_id.', 'detail');
+  const retryUntil = args.body.retry_until;
+  if (typeof retryUntil !== 'number' || !Number.isSafeInteger(retryUntil) || retryUntil <= 0) {
+    throw new ApiError(400, 'retry_until must be a positive integer.');
+  }
+  if (Object.keys(args.body).some(key => key !== 'project_id' && key !== 'retry_until')) {
+    throw new ApiError(400, 'Only project_id and retry_until are allowed.');
+  }
+  const key = { schema: args.schema, organizationId: args.organizationId, projectId, batchId };
+  const recovery = await readBatchRecovery(key, args.userId, retryUntil);
+  if (!recovery) return { batch_id: batchId };
+
+  return startGeneration({ ...args, body: recovery.body }, projectId, batchId, {
+    retryUntil, previews: recovery.previews,
   });
 }
 
-async function startGeneration(args: GenerateArgs, projectId: bigint, batchId: string): Promise<GenerateResponse> {
+async function startGeneration(
+  args: GenerateArgs,
+  projectId: bigint,
+  batchId: string,
+  admission: { token: string } | { retryUntil: number; previews: (CopyJson | null)[] }
+): Promise<GenerateResponse> {
   const generator = args.generator ?? defaultCopyGenerator;
   const count = readCount(args.body.count);
 
@@ -270,32 +298,50 @@ async function startGeneration(args: GenerateArgs, projectId: bigint, batchId: s
   // Keep local URL rejections on the POST. DNS and page requests wait for acceptance.
   const prepared = sourceMode === 'external_url' ? null : await resolveSource();
   let urlFailure: string | undefined;
+  let url: string | undefined;
   if (!prepared) {
     try {
-      assertSafeUrl(parseExternalUrl(args.body.url));
+      const parsed = parseExternalUrl(args.body.url);
+      assertSafeUrl(parsed);
+      url = parsed;
     } catch (error) {
       if (!(error instanceof BrowserlessError)) throw error;
       urlFailure = error.message;
     }
   }
 
-  const batch = registerGenerationBatch({
-    organizationId: args.organizationId, projectId, batchId, platform: spec.id, count,
-  });
+  const key = { schema: args.schema, organizationId: args.organizationId, projectId, batchId };
+  const resolved = prepared && !isEarlyReturn(prepared) ? prepared : undefined;
+  const batch = 'retryUntil' in admission
+    ? await takeOverInterruptedBatch(key, args.userId, admission.retryUntil)
+    : await registerGenerationBatch({ ...key, platform: spec.id, count }, admission.token, {
+        userId: args.userId, source_mode: sourceMode, instruction, url,
+        base_copy: sourceMode === 'custom' ? resolved?.baseCopy : undefined,
+        creative_id: resolved?.creativeId?.toString(),
+        tiktok_draft_id: sourceMode === 'existing' && typeof args.body.tiktok_draft_id === 'string'
+          ? args.body.tiktok_draft_id.trim().toLowerCase() : undefined,
+      });
   if (!batch) return { batch_id: batchId };
 
+  const previews = 'previews' in admission ? admission.previews : undefined;
+  const fetchFailed = previews?.some(Boolean) ? batch.interrupt : batch.fail;
+
   const run = async () => {
-    if (urlFailure) return batch.fail(urlFailure);
+    if (urlFailure) return fetchFailed(urlFailure);
     let modeResult = prepared;
+    // The URL is the only source metadata needed to save an already complete batch.
+    if (url && previews?.every(Boolean)) {
+      modeResult = { sourceRef: url, creativeId: null, userPrompt: '' };
+    }
     if (!modeResult) {
       try {
         modeResult = await resolveSource();
       } catch (error) {
-        if (error instanceof ApiError) return batch.fail(error.message);
+        if (error instanceof ApiError) return fetchFailed(error.message);
         throw error;
       }
     }
-    if (isEarlyReturn(modeResult)) return batch.fail(modeResult.response.error ?? 'Browserless fetch failed');
+    if (isEarlyReturn(modeResult)) return fetchFailed(modeResult.response.error ?? 'Browserless fetch failed');
 
     const result = await generateDrafts({
       spec,
@@ -303,7 +349,7 @@ async function startGeneration(args: GenerateArgs, projectId: bigint, batchId: s
       count,
       generator,
       batchId,
-      record: batch.record,
+      progress: { ...batch, previews },
       source: {
         sourceMode,
         sourceRef: modeResult.sourceRef,
@@ -313,14 +359,14 @@ async function startGeneration(args: GenerateArgs, projectId: bigint, batchId: s
         createdById: BigInt(args.userId),
         baseCopy: modeResult.baseCopy ?? null,
       },
-      // insertVariations opens the transaction itself when no client is passed.
-      save: (rows) => insertVariations(args.schema, rows),
+      save: batch.save,
     });
-    batch.finish(result);
+    await batch.finish(result);
   };
 
-  void run().catch((error: unknown) => {
-    batch.fail(error instanceof OllamaError ? error.message : 'Batch generation failed.');
+  void run().catch(async (error: unknown) => {
+    // A lost Redis reply can follow a successful database commit. Reconcile on the next read.
+    if (error instanceof BatchUnavailable) return;
     const sqlState = error instanceof Prisma.PrismaClientKnownRequestError ? error.meta?.code : undefined;
     console.error('Studio batch generation failed', {
       batchId, platform: spec.id,
@@ -329,6 +375,9 @@ async function startGeneration(args: GenerateArgs, projectId: bigint, batchId: s
       code: error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : undefined,
       sqlState: typeof sqlState === 'string' && /^[0-9A-Z]{5}$/.test(sqlState) ? sqlState : undefined,
     });
-  });
+    await batch.fail(error instanceof OllamaError ? error.message : 'Batch generation failed.');
+  }).catch(() => {
+    // The store logs unavailable writes. Let the lease expire if failure reporting also failed.
+  }).finally(batch.stop);
   return { batch_id: batchId };
 }

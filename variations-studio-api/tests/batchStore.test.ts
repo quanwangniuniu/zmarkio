@@ -1,117 +1,238 @@
-import { getGenerationBatch, getLatestGenerationBatch, registerGenerationBatch } from '@/src/domains/generate/batchStore';
+import { randomUUID } from 'crypto';
+
+import { withStudioRedis } from '@/lib/redis';
+import * as store from '@/src/domains/generate/batchRedis';
+import { getGenerationBatch, getLatestGenerationBatch, registerGenerationBatch, takeOverInterruptedBatch } from '@/src/domains/generate/batchStore';
+import { findBatchVariations, insertVariations, type VariationRow } from '@/src/repo';
+
+jest.mock('@/lib/prisma', () => ({ prisma: { $transaction: (run: (tx: object) => unknown) => run({}) } }));
+jest.mock('@/src/repo', () => ({
+  lockBatch: jest.fn(), findBatchVariations: jest.fn(async () => []), insertVariations: jest.fn(),
+}));
 
 const input = {
-  organizationId: BigInt(3), projectId: BigInt(1), platform: 'meta', count: 3,
-  batchId: 'aabbccdd-1111-4222-8333-444455556666',
+  schema: 'tenant', organizationId: BigInt('9007199254740993'), projectId: BigInt(1),
+  platform: 'meta', count: 3, batchId: 'aabbccdd-1111-4222-8333-444455556666',
 };
 const preview = { status: 'preview', fields: { headline: 'First draft' } } as const;
 const success = { count_succeeded: 3, count_failed: 0, failed_indices: [] };
+const request = { userId: 7, source_mode: 'custom', instruction: 'Focus on value' };
 
-describe('in-process generation batches', () => {
-  beforeEach(() => {
-    jest.useFakeTimers();
-  });
+const owners: Awaited<ReturnType<typeof registerGenerationBatch>>[] = [];
+async function start(key = input, token = randomUUID()) {
+  expect(await store.reserve(key, token)).toBe('reserved');
+  const owner = await registerGenerationBatch(key, token, request);
+  owners.push(owner);
+  return owner;
+}
 
-  afterEach(() => {
-    jest.runOnlyPendingTimers();
-    jest.useRealTimers();
-  });
+beforeEach(() => { input.projectId += BigInt(2); });
+afterEach(() => {
+  for (const owner of owners.splice(0)) owner.stop();
+  jest.clearAllMocks();
+});
 
-  it('shares a single registration across module loads and UUID casing', () => {
-    const owner = registerGenerationBatch(input)!;
+it('shares a registration across connections and UUID casing, excluding expired admissions', async () => {
+  const key = store.batchKeys(input);
+  const stale = randomUUID();
+  expect(await store.reserve(input, stale)).toBe('reserved');
+  expect(await getLatestGenerationBatch(input)).toBeUndefined();
+  const other = await withStudioRedis(client => client.duplicate().connect());
+  try {
+    await other.pExpire(key.admission, 0);
+    const current = randomUUID();
+    expect(await store.reserve(input, current)).toBe('reserved');
+    await store.release(input, stale);
+    await expect(registerGenerationBatch(input, stale, request)).rejects.toMatchObject({ status: 503 });
+    const owner = await registerGenerationBatch(input, current, request);
+    owners.push(owner);
+    expect(await other.get(key.lease)).toBe(current);
     const retry = { ...input, batchId: input.batchId.toUpperCase() };
-    jest.isolateModules(() => {
-      const otherRoute = jest.requireActual<typeof import('@/src/domains/generate/batchStore')>(
-        '@/src/domains/generate/batchStore'
-      );
-      expect(otherRoute.registerGenerationBatch(retry)).toBeUndefined();
-      expect(otherRoute.getGenerationBatch(retry)).toEqual({
-        ...input, acceptedAt: Date.now(), state: { status: 'running', items: [null, null, null] },
-      });
+    expect(await store.reserve(retry, stale)).toBe('known');
+    expect(await getGenerationBatch(retry)).toEqual({
+      ...input, state: { status: 'running', items: [null, null, null] },
     });
-    owner.finish(success);
+    await owner.finish(success);
+  } finally {
+    other.destroy();
+  }
+});
+
+it('keeps the same UUID independent across tenants and projects, including large IDs', async () => {
+  const otherTenant = { ...input, organizationId: input.organizationId - BigInt(1) };
+  const otherProject = { ...input, projectId: input.projectId + BigInt(1) };
+  const owner = await start();
+  expect(await getGenerationBatch(otherTenant)).toBeUndefined();
+  expect(await getGenerationBatch(otherProject)).toBeUndefined();
+  const second = await start(otherTenant);
+  const third = await start(otherProject);
+  await owner.fail('Save failed');
+  await second.finish(success);
+  for (const [key, expected] of [[input, 'failed'], [otherTenant, 'completed'], [otherProject, 'running']] as const) {
+    expect((await getGenerationBatch(key))?.state.status).toBe(expected);
+    expect((await getLatestGenerationBatch(key))?.state.status).toBe(expected);
+  }
+  await third.finish(success);
+});
+
+it('orders by acceptance rather than UUID and skips expired members', async () => {
+  const latest = () => getLatestGenerationBatch(input);
+  const first = await start();
+  const other = { ...input, batchId: '11111111-2222-3333-4444-555555555555' };
+  const second = await start(other);
+  expect((await latest())?.batchId).toBe(other.batchId);
+  await second.fail('No drafts');
+  expect((await latest())?.batchId).toBe(other.batchId);
+  await withStudioRedis(client => client.pExpire(store.batchKeys(other).data, 0));
+  expect((await latest())?.batchId).toBe(input.batchId);
+  await first.finish(success);
+  await withStudioRedis(client => client.pExpire(store.batchKeys(input).data, 0));
+  expect(await latest()).toBeUndefined();
+  expect(await withStudioRedis(client => client.zCard(store.batchKeys(input).latest))).toBe(0);
+});
+
+it('prunes expired older IDs on admission while a newer batch stays live', async () => {
+  const first = await start();
+  await first.finish(success);
+  await start({ ...input, batchId: randomUUID() });
+  const { data, latest } = store.batchKeys(input);
+  await withStudioRedis(client => client.pExpire(data, 0));
+  await start({ ...input, batchId: randomUUID() });
+  expect(await withStudioRedis(client => client.zCard(latest))).toBe(2);
+});
+
+it('keeps original positions and releases request and preview data after partial success', async () => {
+  const owner = await start();
+  const violations = [{ field: 'headline', rule: 'max_chars' as const, limit: 30, actual: 31 }];
+  const failure = { status: 'failed' as const, violations };
+  await Promise.all([owner.record(2, preview), owner.record(1, failure)]);
+  await owner.record(1, preview);
+  expect((await getGenerationBatch(input))?.state).toEqual({ status: 'running', items: [null, failure, preview] });
+  await owner.record(0, preview);
+  expect((await getGenerationBatch(input))?.state.status).toBe('running');
+
+  const result = {
+    count_succeeded: 2, count_failed: 1, failed_indices: [1], field_failures: [{ index: 1, violations }],
+  };
+  const response = { ...result, results: [{ fields: preview.fields }] };
+  await owner.finish(response);
+  await expect(owner.record(1, preview)).rejects.toBeInstanceOf(store.BatchUnavailable);
+  await owner.fail('Late error');
+  expect((await getGenerationBatch(input))?.state).toEqual({ status: 'completed', ...result });
+  const raw = await store.snapshot(input);
+  expect(raw?.fields.request).toBeUndefined();
+  expect(JSON.stringify(raw)).not.toContain(preview.fields.headline);
+});
+
+it('clears previews on a fatal error and ignores late results', async () => {
+  const owner = await start();
+  await owner.record(0, preview);
+  await owner.fail('Save failed');
+  await expect(owner.record(2, preview)).rejects.toBeInstanceOf(store.BatchUnavailable);
+  await owner.finish(success);
+  expect((await getGenerationBatch(input))?.state).toEqual({
+    status: 'failed', count_succeeded: 0, count_failed: 3, failed_indices: [0, 1, 2], error: 'Save failed',
   });
+});
 
-  it('keeps the same UUID independent across tenants and projects', () => {
-    const otherTenant = { ...input, organizationId: BigInt(4) };
-    const otherProject = { ...input, projectId: BigInt(2) };
-    const owner = registerGenerationBatch(input)!;
-    expect(getGenerationBatch(otherTenant)).toBeUndefined();
-    expect(getGenerationBatch(otherProject)).toBeUndefined();
-    const second = registerGenerationBatch(otherTenant)!;
-    const third = registerGenerationBatch(otherProject)!;
-    owner.fail('Save failed');
-    second.finish(success);
-    expect(getGenerationBatch(input)?.state.status).toBe('failed');
-    expect(getGenerationBatch(otherTenant)?.state.status).toBe('completed');
-    expect(getGenerationBatch(otherProject)?.state.status).toBe('running');
-    expect(getLatestGenerationBatch(input.organizationId, input.projectId)?.state.status).toBe('failed');
-    expect(getLatestGenerationBatch(otherTenant.organizationId, input.projectId)?.state.status).toBe('completed');
-    expect(getLatestGenerationBatch(input.organizationId, otherProject.projectId)?.state.status).toBe('running');
-    third.finish(success);
+it('renews while running and isolates a reused ID from expired callbacks', async () => {
+  const token = randomUUID();
+  const owner = await start(input, token);
+  const { data, lease } = store.batchKeys(input);
+  const ttl = () => withStudioRedis(client => client.pTTL(data));
+  await withStudioRedis(client => client.pExpire(data, 5000));
+  expect(await store.renew(input, token)).toBe(true);
+  expect(await ttl()).toBeGreaterThan(600_000);
+  expect(await withStudioRedis(client => client.pTTL(lease))).toBeGreaterThan(0);
+  await owner.finish(success);
+  expect(await ttl()).toBeLessThanOrEqual(600_000);
+  expect((await getGenerationBatch(input))?.state.status).toBe('completed');
+  await withStudioRedis(client => client.pExpire(data, 0));
+  expect(await getGenerationBatch(input)).toBeUndefined();
+
+  const next = await start();
+  await expect(owner.record(0, preview)).rejects.toBeInstanceOf(store.BatchUnavailable);
+  await owner.fail('Obsolete');
+  expect((await getGenerationBatch(input))?.state).toEqual({ status: 'running', items: [null, null, null] });
+  await next.finish(success);
+});
+
+it('keeps confirmed previews after lease loss without extending the recovery window', async () => {
+  const token = randomUUID();
+  const owner = await start(input, token);
+  await owner.record(2, preview);
+  const { data, lease } = store.batchKeys(input);
+  const until = await withStudioRedis(client => client.pExpireTime(data));
+  await withStudioRedis(client => client.del(lease));
+  expect(await store.renew(input, token)).toBe(false);
+  const interrupted = await getLatestGenerationBatch(input);
+  expect(interrupted).toMatchObject({
+    userId: 7, retryUntil: until, state: { status: 'interrupted', items: [null, null, preview] },
   });
+  await expect(owner.save([])).rejects.toBeInstanceOf(store.BatchUnavailable);
+  expect(insertVariations).not.toHaveBeenCalled();
+  await owner.fail('Stale failure');
+  expect(await getGenerationBatch(input)).toEqual(interrupted);
+  await withStudioRedis(client => client.del(data));
+  expect(await getGenerationBatch(input)).toBeUndefined();
+});
 
-  it('breaks same-millisecond ties by acceptance and falls back when the newer batch expires', () => {
-    const latest = () => getLatestGenerationBatch(input.organizationId, input.projectId);
-    const first = registerGenerationBatch(input)!;
-    const secondId = '11111111-2222-3333-4444-555555555555';
-    const second = registerGenerationBatch({ ...input, batchId: secondId })!;
-    expect(latest()?.batchId).toBe(secondId);
-    second.fail('No drafts');
-    expect(latest()?.batchId).toBe(secondId);
-    jest.advanceTimersByTime(10 * 60 * 1000);
-    expect(latest()?.batchId).toBe(input.batchId);
-    first.finish(success);
-    jest.advanceTimersByTime(10 * 60 * 1000);
-    expect(latest()).toBeUndefined();
+it('reconciles a committed row before reporting an interruption, even with no batch position', async () => {
+  const owner = await start();
+  await withStudioRedis(client => client.del(store.batchKeys(input).lease));
+  jest.mocked(findBatchVariations).mockResolvedValueOnce([{ batchPosition: null } as VariationRow]);
+  expect((await getGenerationBatch(input))?.state).toEqual({ status: 'stored' });
+  await owner.fail('Not a rollback');
+  expect((await getGenerationBatch(input))?.state).toEqual({ status: 'stored' });
+});
+
+it('grants a single takeover without losing successful previews or changing acceptance order', async () => {
+  const original = await start();
+  await original.record(2, preview);
+  await original.record(0, { status: 'failed', error: 'busy' });
+  const newer = { ...input, batchId: randomUUID() };
+  await start(newer);
+  const { data, lease } = store.batchKeys(input);
+  await withStudioRedis(client => client.pExpire(data, 5000));
+  await withStudioRedis(client => client.del(lease));
+  const until = (await getGenerationBatch(input))!.retryUntil!;
+  const resume = () => takeOverInterruptedBatch(input, 7, until);
+  await expect(takeOverInterruptedBatch(input, 8, until)).rejects.toMatchObject({ status: 403 });
+  const [a, b] = await Promise.all([resume(), resume()]);
+  if (a) owners.push(a);
+  if (b) owners.push(b);
+  expect([a, b].filter(Boolean)).toHaveLength(1);
+  await expect(original.check()).rejects.toBeInstanceOf(store.BatchUnavailable);
+  expect((await getGenerationBatch(input))?.state).toEqual({ status: 'running', items: [null, null, preview] });
+  expect((await getLatestGenerationBatch(input))?.batchId).toBe(newer.batchId);
+  await withStudioRedis(client => client.del(lease));
+  const nextUntil = (await getGenerationBatch(input))!.retryUntil!;
+  expect(nextUntil).toBeGreaterThan(until);
+  expect(await resume()).toBeUndefined();
+  jest.mocked(findBatchVariations).mockResolvedValueOnce([{ batchPosition: null } as VariationRow]);
+  expect(await takeOverInterruptedBatch(input, 7, nextUntil)).toBeUndefined();
+});
+
+it('rejects a retry that expires between checking saved rows and taking over', async () => {
+  const owner = await start();
+  await owner.record(0, preview);
+  await owner.interrupt('Fetch failed');
+  const { data } = store.batchKeys(input);
+  const until = await withStudioRedis(client => client.pExpireTime(data));
+  jest.mocked(findBatchVariations).mockImplementationOnce(async () => {
+    await withStudioRedis(client => client.pExpire(data, 0));
+    return [];
   });
+  await expect(takeOverInterruptedBatch(input, request.userId, until)).rejects.toMatchObject({ status: 404 });
+  expect(await getGenerationBatch(input)).toBeUndefined();
+});
 
-  it('keeps original positions until save and retains only the summary after partial success', () => {
-    const owner = registerGenerationBatch(input)!;
-    const violations = [{ field: 'headline', rule: 'max_chars' as const, limit: 30, actual: 31 }];
-    const failure = { status: 'failed' as const, violations };
-    owner.record(2, preview);
-    owner.record(1, failure);
-    owner.record(1, preview);
-    expect(getGenerationBatch(input)?.state).toEqual({ status: 'running', items: [null, failure, preview] });
-    owner.record(0, preview);
-    expect(getGenerationBatch(input)?.state.status).toBe('running');
-
-    const result = {
-      count_succeeded: 2, count_failed: 1, failed_indices: [1], field_failures: [{ index: 1, violations }],
-    };
-    const response = { ...result, results: [{ fields: preview.fields }] };
-    owner.finish(response);
-    owner.record(1, preview);
-    owner.fail('Late error');
-    expect(getGenerationBatch(input)?.state).toEqual({ status: 'completed', ...result });
+it('rejects a transaction if the lease disappears during insertion', async () => {
+  const owner = await start();
+  jest.mocked(insertVariations).mockImplementationOnce(async () => {
+    await withStudioRedis(client => client.del(store.batchKeys(input).lease));
+    return [];
   });
-
-  it('clears previews on a fatal error and ignores late worker results', () => {
-    const owner = registerGenerationBatch(input)!;
-    owner.record(0, preview);
-    owner.fail('Save failed');
-    owner.record(2, preview);
-    owner.finish(success);
-    expect(getGenerationBatch(input)?.state).toEqual({
-      status: 'failed', count_succeeded: 0, count_failed: 3, failed_indices: [0, 1, 2], error: 'Save failed',
-    });
-  });
-
-  it('expires only terminal records and isolates a reused ID from old callbacks', () => {
-    const owner = registerGenerationBatch(input)!;
-    jest.advanceTimersByTime(60 * 60 * 1000);
-    expect(getGenerationBatch(input)?.state.status).toBe('running');
-    owner.finish(success);
-    jest.advanceTimersByTime(10 * 60 * 1000 - 1);
-    expect(getGenerationBatch(input)?.state.status).toBe('completed');
-    jest.advanceTimersByTime(1);
-    expect(getGenerationBatch(input)).toBeUndefined();
-
-    const next = registerGenerationBatch(input)!;
-    owner.record(0, preview);
-    owner.fail('Obsolete');
-    expect(getGenerationBatch(input)?.state).toEqual({ status: 'running', items: [null, null, null] });
-    next.finish(success);
-  });
+  await expect(owner.save([])).rejects.toBeInstanceOf(store.BatchUnavailable);
+  expect((await getGenerationBatch(input))?.state.status).toBe('interrupted');
 });

@@ -94,8 +94,7 @@ export type VariationBatchStatus = {
   batch_id: string;
   platform: string;
 } & (
-  | {
-      status: 'running';
+  | ({
       count_requested: number;
       count_completed: number;
       items: (
@@ -103,10 +102,13 @@ export type VariationBatchStatus = {
         | { status: 'preview'; fields: AdCopyVariationCopy }
         | { status: 'failed'; error?: string; violations?: BatchFieldFailure['violations'] }
       )[];
-    }
+    } & (
+      | { status: 'running' }
+      | { status: 'interrupted'; retry_until: number | null; error?: string }
+    ))
   | {
       status: 'completed' | 'failed';
-      // Once the in-memory summary expires only the saved drafts are known.
+      // Once the summary expires only the saved drafts are known.
       count_requested: number | null;
       count_completed: number | null;
       count_succeeded: number | null;
@@ -117,6 +119,8 @@ export type VariationBatchStatus = {
       error?: string;
     }
 );
+
+export type VariationBatchProgress = Extract<VariationBatchStatus, { status: 'running' | 'interrupted' }>;
 
 export interface SaveVariationRequest extends LegacyMetaCopy {
   project?: number | string | null;

@@ -35,7 +35,7 @@ import type {
   AdCopyVariationStatus,
   BatchFieldFailure,
   StudioPlatformSpec,
-  VariationBatchStatus,
+  VariationBatchProgress,
 } from "@/types/adCopyVariation";
 
 const externalUrlSchema = yup
@@ -783,9 +783,11 @@ function VariationsStudioContent({ projectId, initialCreativeId, tikTokDraftId }
           </div>
         )}
 
-        {isGenerating && (
+        {(isGenerating || batch.progress) && (
           <BatchProgress
             progress={batch.progress}
+            pending={isGenerating}
+            onResume={batch.resume}
             reconnecting={batch.reconnecting}
             platforms={platforms}
             onClear={cards.length ? undefined : handleClearAll}
@@ -905,21 +907,21 @@ function VariationsStudioContent({ projectId, initialCreativeId, tikTokDraftId }
                 projectId={projectId}
                 pendingBatchId={batch.pendingId}
                 onLatestBatch={(id, hasDrafts, rowChanged, pendingAtClick) => {
-                  const confirmsSubmission = batch.isUnconfirmed(id);
-                  if (!projectId || (hasDrafts && !confirmsSubmission)) return;
+                  const needsStatus = batch.needsStatus(id);
+                  if (!projectId || (hasDrafts && !needsStatus)) return;
                   // The original poll may have finished while Latest was in flight.
                   const alreadyTracked = id === batch.pendingId || (id === pendingAtClick && id === activeBatchId);
-                  const replaceCards = !alreadyTracked && !confirmsSubmission;
+                  const replaceCards = !alreadyTracked && !needsStatus;
                   const discardCardEdits = replaceCards && cards.some((card) =>
                     card.editing && hasCopyChanges(card.copy, card.draft)
                   );
                   if (!hasDrafts && (rowChanged || discardCardEdits) &&
                       !window.confirm("You have unsaved changes that will be lost if you continue. Continue anyway?")) return;
 
-                  // Latest can confirm a submission before the POST settles.
-                  if (confirmsSubmission || !alreadyTracked) {
+                  // Latest can confirm a submission or refresh an interrupted batch.
+                  if (needsStatus || !alreadyTracked) {
                     if (replaceCards) handleClearAll();
-                    batch.resume(projectId, id);
+                    batch.track(projectId, id);
                   }
                   if (!hasDrafts) setStudioTab("generate");
                 }}
@@ -1081,27 +1083,48 @@ function CopyFields({ spec, copy }: { spec: StudioPlatformSpec; copy: AdCopyVari
   );
 }
 
-function BatchProgress({ progress, reconnecting, platforms, onClear }: {
-  progress: Extract<VariationBatchStatus, { status: "running" }> | null;
+function BatchProgress({ progress, pending, reconnecting, platforms, onResume, onClear }: {
+  progress: VariationBatchProgress | null;
+  pending: boolean;
+  onResume: (() => void) | null;
   reconnecting: boolean;
   platforms: StudioPlatformSpec[] | null;
   onClear?: () => void;
 }) {
   const spec = platforms?.find((platform) => platform.id === progress?.platform);
+  const interrupted = !pending && progress?.status === "interrupted" ? progress : null;
+  const ready = interrupted?.items.filter((item) => item?.status === "preview").length;
   return (
     <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
       <div className="flex items-start justify-between gap-3">
         <div role="status">
-          <h2 className="text-[15px] font-semibold text-slate-900">
-            {progress ? `${progress.count_completed} of ${progress.count_requested} completed` : "Checking batch…"}
-          </h2>
-          <p className="mt-1 text-sm text-slate-600">
-            {reconnecting ? "Connection interrupted. Retrying…" :
-              progress && progress.count_completed === progress.count_requested
-                ? "Finishing batch…"
-                : "Larger batches can take a minute or more."}
-          </p>
+          {interrupted ? (
+            <>
+              <h2 className="text-[15px] font-semibold text-amber-900">Generation was interrupted.</h2>
+              <p className="mt-1 text-sm text-slate-600">
+                {ready} of {interrupted.count_requested} ready. Previews haven’t been saved.
+              </p>
+              {interrupted.error && <p className="mt-1 text-sm text-amber-900">{interrupted.error}</p>}
+            </>
+          ) : (
+            <>
+              <h2 className="text-[15px] font-semibold text-slate-900">
+                {progress?.status === "running" ? `${progress.count_completed} of ${progress.count_requested} completed` : "Checking batch…"}
+              </h2>
+              <p className="mt-1 text-sm text-slate-600">
+                {reconnecting ? "Connection interrupted. Retrying…" :
+                  progress?.status === "running" && progress.count_completed === progress.count_requested
+                    ? "Finishing batch…"
+                    : "Larger batches can take a minute or more."}
+              </p>
+            </>
+          )}
         </div>
+        {onResume && (
+          <button type="button" onClick={onResume} className="ml-auto shrink-0 rounded-lg bg-[#168B91] px-3 py-2 text-sm font-semibold text-white hover:bg-[#11777D]">
+            Resume batch
+          </button>
+        )}
         {onClear && (
           <button type="button" onClick={onClear} className="rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100">
             Clear all
@@ -1110,7 +1133,7 @@ function BatchProgress({ progress, reconnecting, platforms, onClear }: {
       </div>
       {progress && (
         <>
-          <progress aria-label="Batch progress" value={progress.count_completed} max={progress.count_requested}
+          <progress aria-label="Batch progress" value={ready ?? progress.count_completed} max={progress.count_requested}
             className="block h-2 w-full overflow-hidden rounded-full accent-teal-600" />
           <div className="grid gap-4 lg:grid-cols-2">
             {progress.items.map((item, index) => item && (

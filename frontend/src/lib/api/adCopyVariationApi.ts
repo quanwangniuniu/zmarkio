@@ -10,6 +10,7 @@ import type {
   GenerateVariationRequest,
   SaveVariationRequest,
   StudioPlatformSpec,
+  VariationBatchProgress,
   VariationBatchStatus,
 } from '@/types/adCopyVariation';
 
@@ -59,7 +60,11 @@ function parseBatchGenerateResponse(data: unknown): BatchGenerateResponse | null
   };
 }
 
-function isValidProgress(batch: Extract<VariationBatchStatus, { status: 'running' }>): boolean {
+function isValidProgress(batch: VariationBatchProgress): boolean {
+  if (batch.status === 'interrupted') {
+    if (batch.retry_until !== null && (!Number.isSafeInteger(batch.retry_until) || batch.retry_until <= 0)) return false;
+    if (batch.error !== undefined && typeof batch.error !== 'string') return false;
+  }
   if (!Number.isInteger(batch.count_requested) || batch.count_requested < 1) return false;
   if (!Array.isArray(batch.items) || batch.items.length !== batch.count_requested) return false;
   if (batch.count_completed !== batch.items.filter(item => item !== null).length) return false;
@@ -85,17 +90,20 @@ export async function initializeStudio(projectId: number | string): Promise<void
   await api.post('/api/ad_copy_variation/initialize/', { project_id: projectId });
 }
 
-export async function generateVariation(
-  req: GenerateVariationRequest & { batch_id: string }
-): Promise<{ batch_id: string }> {
-  const body = { ...req, count: req.count ?? 1 };
-  const { status, data } = await api.post(`${BASE}/generate/`, body, {
-    timeout: GENERATE_TIMEOUT_MS,
-  });
-  if (status !== 202 || data?.batch_id !== req.batch_id.toLowerCase()) {
-    throw new Error('Generate did not return a matching batch receipt.');
+async function submitBatch(url: string, body: object, batchId: string): Promise<{ batch_id: string }> {
+  const { status, data } = await api.post(url, body, { timeout: GENERATE_TIMEOUT_MS });
+  if (status !== 202 || data?.batch_id !== batchId.toLowerCase()) {
+    throw new Error('Studio did not return a matching batch receipt.');
   }
   return { batch_id: data.batch_id };
+}
+
+export function generateVariation(req: GenerateVariationRequest & { batch_id: string }) {
+  return submitBatch(`${BASE}/generate/`, { ...req, count: req.count ?? 1 }, req.batch_id);
+}
+
+export function retryVariationBatch(projectId: number | string, batchId: string, retryUntil: number) {
+  return submitBatch(`${BASE}/batch/${batchId}/retry/`, { project_id: projectId, retry_until: retryUntil }, batchId);
 }
 
 export async function getVariationBatchStatus(
@@ -107,7 +115,7 @@ export async function getVariationBatchStatus(
   if (data?.batch_id !== batchId.toLowerCase() || typeof data.platform !== 'string' || !data.platform) {
     throw new Error('Batch status did not match the requested batch.');
   }
-  if (data.status === 'running' && isValidProgress(data)) return data;
+  if ((data.status === 'running' || data.status === 'interrupted') && isValidProgress(data)) return data;
   if (data.status === 'completed' || data.status === 'failed') {
     if (data.status === 'completed' && data.count_requested === null && data.count_completed === null &&
       data.count_succeeded === null && data.count_failed === null && data.failed_indices === null &&

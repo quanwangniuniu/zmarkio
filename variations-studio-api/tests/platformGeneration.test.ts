@@ -21,21 +21,26 @@ jest.mock('@/src/platforms', () => ({
   getPlatformSpec: jest.fn(),
   listPlatformIds: jest.fn(),
 }));
-jest.mock('@/src/repo', () => ({ insertVariation: jest.fn(), insertVariations: jest.fn() }));
+jest.mock('@/lib/prisma', () => ({ prisma: { $transaction: (run: (tx: object) => unknown) => run(mockTx) } }));
+jest.mock('@/src/repo', () => ({
+  lockBatch: jest.fn(), findBatchVariations: jest.fn(async () => []),
+  insertVariation: jest.fn(), insertVariations: jest.fn(),
+}));
 
-function generationBatch(batchId: string | null) {
+const mockTx = {};
+
+async function waitForState(batchId: string | null, until: 'terminal' | 'first item' = 'terminal') {
   if (!batchId) throw new Error('Expected an accepted generation');
-  const batch = getGenerationBatch({ organizationId: BigInt(3), projectId: BigInt(12), batchId });
-  if (!batch) throw new Error('Missing generation record');
-  return batch;
-}
-
-async function terminalState(batchId: string | null) {
-  const batch = generationBatch(batchId);
+  const key = { schema: 'test_tenant', organizationId: BigInt(3), projectId: BigInt(12), batchId };
   const deadline = Date.now() + 5_000;
-  while (batch.state.status === 'running' && Date.now() < deadline) await setImmediate();
-  expect(batch.state.status).not.toBe('running');
-  return batch.state;
+  do {
+    const batch = await getGenerationBatch(key);
+    if (!batch) throw new Error('Missing generation record');
+    const { state } = batch;
+    if (state.status !== 'running' || (until === 'first item' && state.items[0])) return state;
+    await setImmediate();
+  } while (Date.now() < deadline);
+  throw new Error(`Batch ${batchId} did not reach ${until}`);
 }
 
 describe('platform configuration in generation and creation', () => {
@@ -74,7 +79,7 @@ describe('platform configuration in generation and creation', () => {
       generator,
     });
 
-    const result = await terminalState(accepted.batch_id);
+    const result = await waitForState(accepted.batch_id);
     expect(getPlatformSpec).toHaveBeenCalledWith('meta');
     expect(generateCopy).toHaveBeenCalledWith(
       buildSystemPrompt(spec), buildUserPrompt(baseCopy, 'Focus on value', spec), spec
@@ -82,7 +87,7 @@ describe('platform configuration in generation and creation', () => {
     expect(result.status).toBe('completed');
     expect(insertVariations).toHaveBeenLastCalledWith('test_tenant', [expect.objectContaining({
       fields: expect.objectContaining({ cta: 'SKIP' }), promptVersion: 'alternate-v2', slug: 'hook-for-the-slug',
-    })]);
+    })], mockTx);
   });
 
   it('uses the requested platform for custom source fields, retry feedback and the saved draft', async () => {
@@ -98,7 +103,7 @@ describe('platform configuration in generation and creation', () => {
       generator: { modelName: 'test-model', generateCopy, getErrorMessage: () => null },
     });
 
-    const result = await terminalState(accepted.batch_id);
+    const result = await waitForState(accepted.batch_id);
     expect(result.status).toBe('completed');
     const [system, prompt, spec] = generateCopy.mock.calls[0];
     expect(spec).toEqual(testTextSpec);
@@ -111,7 +116,7 @@ describe('platform configuration in generation and creation', () => {
     expect(insertVariations).toHaveBeenLastCalledWith('test_tenant', [expect.objectContaining({
       platform: testTextSpec.id, slug: 'a-shorter-offer', promptVersion: testTextSpec.promptVersion,
       fields: { ad_text: 'A shorter offer', action: 'SKIP', tagline: '' },
-    })]);
+    })], mockTx);
   });
 
   it('fails the entire batch before saving any item for unsupported validation rules', async () => {
@@ -135,7 +140,7 @@ describe('platform configuration in generation and creation', () => {
       body: { project_id: '12', source_mode: 'custom', count: 2, base_copy: copy },
       generator: { modelName: 'test-model', generateCopy, getErrorMessage },
     });
-    const result = await terminalState(accepted.batch_id);
+    const result = await waitForState(accepted.batch_id);
     expect(result).toMatchObject({
       status: 'failed', count_succeeded: 0, failed_indices: [0, 1], error: 'Batch generation failed.',
     });
@@ -165,12 +170,10 @@ describe('platform configuration in generation and creation', () => {
       body: { project_id: '12', source_mode: 'custom', count: 2, base_copy: copy },
       generator: { modelName: 'test-model', generateCopy, getErrorMessage: getOllamaErrorMessage },
     });
-    await setImmediate();
-    expect(generationBatch(batch_id).state).toEqual({
-      status: 'running', items: [{ status: 'failed', error: expected }, null],
-    });
-    rejectSecond(error);
-    expect(await terminalState(batch_id)).toMatchObject({ status: 'failed', error: expected });
+    const progress = await waitForState(batch_id, 'first item').finally(() => rejectSecond(error));
+    const result = await waitForState(batch_id);
+    expect(progress).toEqual({ status: 'running', items: [{ status: 'failed', error: expected }, null] });
+    expect(result).toMatchObject({ status: 'failed', error: expected });
   });
 
   it.each([
@@ -195,12 +198,14 @@ describe('platform configuration in generation and creation', () => {
       generator: { modelName: 'test-model', generateCopy: async () => copy, getErrorMessage: () => null },
     });
     await started;
-    expect(generationBatch(batch_id).state).toEqual({ status: 'running', items: [{ status: 'preview', fields: copy }] });
-    rollback(new Prisma.PrismaClientKnownRequestError('Private database detail', {
+    const failure = new Prisma.PrismaClientKnownRequestError('Private database detail', {
       code: 'P2010', clientVersion: Prisma.prismaVersion.client,
       meta: { code: dbCode, message: 'Private SQL detail' },
-    }));
-    expect(await terminalState(batch_id)).toEqual({
+    });
+    const progress = await waitForState(batch_id, 'first item').finally(() => rollback(failure));
+    const result = await waitForState(batch_id);
+    expect(progress).toEqual({ status: 'running', items: [{ status: 'preview', fields: copy }] });
+    expect(result).toEqual({
       status: 'failed', count_succeeded: 0, count_failed: 1, failed_indices: [0],
       error: 'Batch generation failed.',
     });

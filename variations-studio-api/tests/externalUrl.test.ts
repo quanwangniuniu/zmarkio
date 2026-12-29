@@ -12,7 +12,7 @@ import {
   teardownStudioFixture,
   type StudioFixture,
 } from './support/fixtures';
-import { batchStatus, finishedBatch } from './support/generation';
+import { batchStatus, finishedBatch, interruptBatch } from './support/generation';
 import { readJson, studioRequest } from './support/requests';
 import { accessToken } from './support/tokens';
 
@@ -81,6 +81,59 @@ function generateExternal(overrides: Record<string, unknown> = {}) {
     })
   );
 }
+
+describe('resuming an external URL batch', () => {
+  const url = 'https://example.com/original';
+  const source = () => ({ userId: fixture.memberUserId, source_mode: 'external_url', instruction: '', url });
+  const preview = {
+    status: 'preview', fields: { hook: 'Saved', headline: 'Ready', description: 'Original', cta: 'LEARN_MORE' },
+  } as const;
+
+  it('preserves previews after a blocked fetch and requires a fresh retry for the next interruption', async () => {
+    const { batchId, resume, before, status } = await interruptBatch(fixture, token, source(), [null, preview]);
+    const error = 'URL host resolves to a non-public address';
+    fetchMock.mockRejectedValueOnce(new ApiError(400, error));
+    const stopped = await finishedBatch(await resume(), token, fixture.projectA, ['interrupted']);
+    expect(stopped).toEqual({ ...before, error, retry_until: expect.any(Number) });
+    expect(stopped.retry_until).not.toBe(before.retry_until);
+    expect(await findBatchVariations(fixture.schema, fixture.projectA, batchId)).toHaveLength(0);
+    expect(ollamaMock).not.toHaveBeenCalled();
+
+    const stale = await resume();
+    expect(stale.status).toBe(202);
+    expect(await readJson(stale)).toEqual({ batch_id: batchId });
+    expect(await status()).toEqual(stopped);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const resumed = await resume({ retry_until: stopped.retry_until });
+    const done = await finishedBatch(resumed, token, fixture.projectA);
+    expect(done).toMatchObject({
+      status: 'completed', count_succeeded: 2, results: [{ headline: 'URL headline' }, { fields: preview.fields }],
+    });
+    expect(done).not.toHaveProperty('error');
+    expect(fetchMock.mock.calls).toEqual([[url], [url]]);
+    expect(ollamaMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails normally if fetching fails with no previews to retain', async () => {
+    const { batchId, resume } = await interruptBatch(fixture, token, source(), [null]);
+    fetchMock.mockRejectedValueOnce(new BrowserlessError('Fetch failed'));
+    const failed = await finishedBatch(await resume(), token, fixture.projectA);
+    expect(failed).toMatchObject({ status: 'failed', error: 'Fetch failed', failed_indices: [0], results: [] });
+    expect(await findBatchVariations(fixture.schema, fixture.projectA, batchId)).toHaveLength(0);
+    expect(ollamaMock).not.toHaveBeenCalled();
+  });
+
+  it('saves all-ready previews with the original URL without fetching or generating', async () => {
+    const { resume } = await interruptBatch(fixture, token, source(), [preview]);
+    const done = await finishedBatch(await resume(), token, fixture.projectA);
+    expect(done).toMatchObject({
+      status: 'completed', results: [{ source_mode: 'external_url', source_ref: url, fields: preview.fields }],
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(ollamaMock).not.toHaveBeenCalled();
+  });
+});
 
 describe('generate with source_mode=external_url', () => {
   it('persists a draft carrying the url as source_ref', async () => {

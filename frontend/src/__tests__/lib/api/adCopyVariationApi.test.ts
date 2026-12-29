@@ -1,6 +1,6 @@
 import api, { LLM_BATCH_TIMEOUT_MS } from '@/lib/api';
 import {
-  generateVariation, getVariationBatchStatus, listAiVariations, listPlatforms, updateVariation,
+  generateVariation, getVariationBatchStatus, listAiVariations, listPlatforms, retryVariationBatch, updateVariation,
 } from '@/lib/api/adCopyVariationApi';
 import type { StudioPlatformSpec } from '@/types/adCopyVariation';
 
@@ -76,6 +76,18 @@ describe('generateVariation', () => {
   });
 });
 
+it('resumes only the original project, batch and interruption and checks the receipt', async () => {
+  const retryUntil = Date.now() + 60_000;
+  mockApi.post.mockResolvedValueOnce({ status: 202, data: { batch_id: batchId } })
+    .mockResolvedValueOnce({ status: 202, data: { batch_id: otherId } });
+  await expect(retryVariationBatch('7', batchId, retryUntil)).resolves.toEqual({ batch_id: batchId });
+  expect(mockApi.post).toHaveBeenLastCalledWith(
+    `/api/ad_copy_variation/variations/batch/${batchId}/retry/`,
+    { project_id: '7', retry_until: retryUntil }, { timeout: LLM_BATCH_TIMEOUT_MS }
+  );
+  await expect(retryVariationBatch('7', batchId, retryUntil)).rejects.toThrow(/receipt/i);
+});
+
 describe('getVariationBatchStatus', () => {
   const batch = { batch_id: batchId, platform: 'text', results: [] };
   const draft = { id: 27, slug: 'offer', status: 'draft', platform: 'text', fields: { ad_text: 'Offer' } };
@@ -109,6 +121,9 @@ describe('getVariationBatchStatus', () => {
 
   it.each([
     { ...progress, batch_id: otherId },
+    { ...progress, status: 'interrupted' },
+    { ...progress, status: 'interrupted', retry_until: 'later' },
+    { ...progress, status: 'interrupted', retry_until: null, error: {} },
     { ...progress, items: [null, { status: 'preview' }, null], count_completed: 1 },
     { ...completed, results: [{ status: 'draft' }] },
     { ...completed, results: [{ ...draft, fields: null }] },
