@@ -885,9 +885,9 @@ public sealed class PostgresDecisionRepository(
 
     public async Task<DecisionTopicLabelResponse?> UpsertTopicLabelAsync(int projectId, string topic, string title, CancellationToken ct)
     {
-        var normalizedTopic = TopicFormatter.Format(topic);
+        var normalizedTopic = KeyFormatter.Format(topic);
         var trimmedTitle = title.Trim();
-        if (string.IsNullOrWhiteSpace(trimmedTitle) || trimmedTitle.Length > 80)
+        if (string.IsNullOrWhiteSpace(trimmedTitle) || trimmedTitle.Length > 80 || normalizedTopic.Length > 64)
         {
             return null;
         }

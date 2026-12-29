@@ -146,9 +146,9 @@ public sealed record CreateDecisionDraftRequest(
     IReadOnlyList<DecisionOptionInput>? Options,
     IReadOnlyList<int>? ParentDecisionIds,
     [property: JsonPropertyName("origin_meeting_id")] int? OriginMeetingId = null
-);
+) : IDecisionDraftRequest;
 
-public sealed record UpdateDecisionDraftRequest
+public sealed record UpdateDecisionDraftRequest : IDecisionDraftRequest
 {
     [JsonConstructor]
     public UpdateDecisionDraftRequest() { }

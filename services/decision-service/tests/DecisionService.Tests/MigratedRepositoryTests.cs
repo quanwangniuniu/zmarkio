@@ -826,6 +826,12 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
     }
 
     [Fact]
+    public async Task UpsertTopicLabel_returns_null_for_a_key_over_64_characters()
+    {
+        Assert.Null(await repository.UpsertTopicLabelAsync(ProjectId, new string('a', 65), "Long name", CancellationToken.None));
+    }
+
+    [Fact]
     public async Task DeleteTopicLabel_refuses_used_topics()
     {
         await repository.CreateAsync(ProjectId, UserId, Draft("Uses pricing"), CancellationToken.None);

@@ -406,22 +406,6 @@ public sealed class DecisionApiTests
         Assert.Equal("Budget Shift", label.Title);
     }
 
-    [Fact]
-    public async Task Topic_label_create_rejects_a_key_over_64_characters()
-    {
-        await using var factory = new DecisionApiFactory(authenticated: true);
-        using var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
-        client.DefaultRequestHeaders.Add("x-project-id", "12");
-
-        var response = await client.PostAsync($"/api/decisions/topic-labels/{new string('a', 65)}",
-            new StringContent("""{"title":"Long name"}""", System.Text.Encoding.UTF8, "application/json"));
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        Assert.True(body.RootElement.TryGetProperty("topic", out _));
-    }
-
     private sealed class DecisionApiFactory(bool authenticated) : WebApplicationFactory<Program>
     {
         protected override IHost CreateHost(IHostBuilder builder)

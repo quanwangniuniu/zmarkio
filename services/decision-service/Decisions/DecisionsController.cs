@@ -102,16 +102,8 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
 
-        try
-        {
-            validator.ValidateTopic(topic);
-            var label = await repository.UpsertTopicLabelAsync(projectId.Value, topic, title, cancellationToken);
-            return label is null ? BadRequest(new { detail = "Topic label could not be saved." }) : Ok(label);
-        }
-        catch (DecisionValidationException ex)
-        {
-            return BadRequest(new Dictionary<string, string[]> { [ex.Field] = new[] { ex.Message } });
-        }
+        var label = await repository.UpsertTopicLabelAsync(projectId.Value, topic, title, cancellationToken);
+        return label is null ? BadRequest(new { detail = "Topic label could not be saved." }) : Ok(label);
     }
 
     [HttpDelete("topic-labels/{topic}")]
@@ -161,7 +153,7 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
 
         try
         {
-            validator.ValidateDecision(request.Title, request.ConfidenceScore, request.Options, request.Topic);
+            validator.ValidateDecision(request);
             var decision = await repository.UpdateDraftAsync(lookup, access.UserId, request, cancellationToken);
             return decision is null ? BadRequest(new { detail = "Decision cannot be updated in its current state." }) : Ok(decision);
         }
