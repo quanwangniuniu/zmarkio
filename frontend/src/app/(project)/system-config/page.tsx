@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { CheckSquare, GitBranch, Headset, LayoutList, ListFilter, Megaphone, MessageSquare, PanelLeft, Users, type LucideIcon } from 'lucide-react';
+import { Bell, CheckSquare, GitBranch, Headset, LayoutList, ListFilter, Megaphone, MessageSquare, PanelLeft, Users, type LucideIcon } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useDispatch, useSelector } from 'react-redux';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
@@ -32,7 +32,7 @@ const sectionTitle = 'text-lg font-semibold text-gray-900 dark:text-gray-100';
 type ConfigListKey = 'task_types' | 'task_statuses' | 'task_priorities';
 type MessagesConfigListKey = 'nav_items' | 'search_filters' | 'panels';
 
-type ModuleKey = 'csm' | 'decisions' | 'campaigns' | 'navigation' | 'tasks' | 'meetings';
+type ModuleKey = 'csm' | 'decisions' | 'campaigns' | 'navigation' | 'tasks' | 'meetings' | 'notifications';
 
 const MODULE_SECTIONS: Record<ModuleKey, { title: string; fields: Record<string, string> }> = {
   csm: { title: 'CSM', fields: { ticket_priority: 'Ticket Priorities' } },
@@ -68,6 +68,10 @@ const MODULE_SECTIONS: Record<ModuleKey, { title: string; fields: Record<string,
   meetings: {
     title: 'Meetings Page',
     fields: { filter: 'Advanced Filters', panel: 'Detail Panels', section: 'Detail Sections' },
+  },
+  notifications: {
+    title: 'Notifications',
+    fields: { tab: 'Tabs', panel: 'Panels' },
   },
 };
 
@@ -127,6 +131,7 @@ const PAGE_ICONS: Record<ConfigPage, LucideIcon> = {
   navigation: PanelLeft,
   tasks: ListFilter,
   meetings: ListFilter,
+  notifications: Bell,
   messages: MessageSquare,
 };
 
@@ -313,7 +318,7 @@ export default function SystemConfigPage() {
   const [messagesConfig, setMessagesConfig] = useState<MessagesConfig | null>(null);
   const [optionRows, setOptionRows] = useState<OptionRow[]>([]);
   const [optionType, setOptionType] = useState('');
-  const [moduleOptions, setModuleOptions] = useState<Record<ModuleKey, OptionConfig[]>>({ csm: [], decisions: [], campaigns: [], navigation: [], tasks: [], meetings: [] });
+  const [moduleOptions, setModuleOptions] = useState<Record<ModuleKey, OptionConfig[]>>({ csm: [], decisions: [], campaigns: [], navigation: [], tasks: [], meetings: [], notifications: [] });
   const [meetingTypes, setMeetingTypeRows] = useState<MeetingTypeConfig[]>([]);
   const [meetingStatuses, setMeetingStatusRows] = useState<MeetingStatusConfig[]>([]);
   const [activePage, setActivePage] = useState<ConfigPage | 'all'>('all');
@@ -356,7 +361,7 @@ export default function SystemConfigPage() {
     setOptionRows(buildOptionRows(next.task.task_field_options));
     setMeetingTypeRows(next.meeting.meeting_types);
     setMeetingStatusRows(next.meeting.meeting_statuses);
-    setModuleOptions({ csm: next.csm.options, decisions: next.decisions.options, campaigns: next.campaigns.options, navigation: next.navigation.options, tasks: next.tasks.options, meetings: next.meetings.options });
+    setModuleOptions({ csm: next.csm.options, decisions: next.decisions.options, campaigns: next.campaigns.options, navigation: next.navigation.options, tasks: next.tasks.options, meetings: next.meetings.options, notifications: next.notifications.options });
   };
 
   const dispatch = useDispatch<AppDispatch>();
@@ -451,6 +456,7 @@ export default function SystemConfigPage() {
           navigation: { options: moduleOptions.navigation },
           tasks: { options: moduleOptions.tasks },
           meetings: { options: moduleOptions.meetings },
+          notifications: { options: moduleOptions.notifications },
           messages: {
             nav_items: messagesConfig.nav_items,
             search_filters: messagesConfig.search_filters,

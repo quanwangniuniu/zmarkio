@@ -23,6 +23,7 @@ jest.mock('@/components/decisions/detail/DecisionCommitChecklistAside', () => ({
 jest.mock('@/components/decisions/detail/DecisionOptionsSection', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/decisions/detail/DecisionSignalsSection', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/decisions/detail/DecisionReviewsSection', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/components/decisions/detail/DecisionHistorySection', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/decisions/detail/DecisionExecutionSummarySection', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/decisions/detail/DecisionLinkedTasksSection', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/decisions/detail/DecisionOriginMeetingBlock', () => ({ __esModule: true, default: () => null }));
