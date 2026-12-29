@@ -24,6 +24,34 @@ class TaskTypeConfig(models.Model):
         ]
 
 
+class MeetingTypeConfig(models.Model):
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE)
+    project = project_field()
+    key = models.CharField(max_length=80)
+    label = models.CharField(max_length=100, null=True, blank=True)
+    enabled = models.BooleanField(default=True)
+    order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = 'config"."meeting_type'
+        constraints = [
+            models.UniqueConstraint(fields=['organization', 'project', 'key'], name='uniq_config_meeting_type_project_key'),
+        ]
+
+
+class MeetingStatusConfig(models.Model):
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE)
+    project = project_field()
+    key = models.CharField(max_length=32)
+    label = models.CharField(max_length=100, null=True, blank=True)
+
+    class Meta:
+        db_table = 'config"."meeting_status'
+        constraints = [
+            models.UniqueConstraint(fields=['organization', 'project', 'key'], name='uniq_config_meeting_status_project_key'),
+        ]
+
+
 class TaskStatusConfig(models.Model):
     organization = models.ForeignKey(Organization, on_delete=models.CASCADE)
     project = project_field()

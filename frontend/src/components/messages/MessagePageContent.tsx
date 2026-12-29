@@ -57,7 +57,7 @@ export default function MessagePageContent() {
   const chatSelectedProjectId = useChatStore((state) => state.selectedProjectId);
   const setSelectedProjectId = useChatStore((state) => state.setSelectedProjectId);
   const systemConfig = useSelector((state: RootState) =>
-    selectSystemConfig(state, activeProject?.id)
+    activeProject?.id ? selectSystemConfig(state, activeProject.id) : undefined
   );
 
   const projectSelectorEnabled = isMessagesPanelEnabled(
@@ -103,7 +103,7 @@ export default function MessagePageContent() {
   const searchProjectId = Number(selectedProject?.id);
 
   const messagesConfig = useSelector((state: RootState) =>
-    selectSystemConfig(state, messagesConfigProjectId)
+    messagesConfigProjectId ? selectSystemConfig(state, messagesConfigProjectId) : undefined
   )?.messages;
   useEffect(() => {
     if (

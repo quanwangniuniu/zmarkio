@@ -25,6 +25,7 @@ from rest_framework.filters import OrderingFilter
 from django_filters.rest_framework import DjangoFilterBackend
 
 from core.models import Project, ProjectMember
+from org_customization.services import get_enabled_meeting_types
 from meetings.lifecycle import execute_transition, get_available_transitions
 from meetings.models import (
     Meeting,
@@ -252,6 +253,11 @@ class MeetingViewSet(SlugLookupViewSetMixin, viewsets.ModelViewSet):
 
         serializer = self.get_serializer(qs, many=True)
         return Response(serializer.data)
+
+    @action(detail=False, methods=["get"], url_path="types")
+    def types(self, request, project_id=None):
+        """Meeting types offered in this project: enabled built-in types, then custom ones."""
+        return Response({"meeting_types": get_enabled_meeting_types(self.get_project())})
 
     @action(detail=True, methods=["get", "post"], url_path="decisions")
     def decisions(self, request, project_id=None, pk=None):

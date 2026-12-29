@@ -28,6 +28,7 @@ const defaultProps = {
   meetingId: 2,
   currentStatus: 'draft' as const,
   availableTransitions: ['planned'],
+  statusLabels: {},
   preCheck: jest.fn().mockReturnValue(null),
   onTransitioned: jest.fn(),
 };
@@ -86,6 +87,15 @@ describe('MeetingFSMActionBar', () => {
       expect(defaultProps.onTransitioned).toHaveBeenCalledWith('planned', ['in_progress', 'draft'])
     );
     expect(mockToastSuccess).toHaveBeenCalledWith('Meeting moved to planned');
+  });
+
+  test('success toast uses the status label configured for the project', async () => {
+    mockExecuteTransition.mockResolvedValueOnce({ status: 'planned', available_transitions: [] });
+
+    render(<MeetingFSMActionBar {...defaultProps} statusLabels={{ planned: 'Scheduled' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /plan meeting/i }));
+
+    await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith('Meeting moved to Scheduled'));
   });
 
   test('preCheck reason disables button with tooltip; executeTransition not called', () => {

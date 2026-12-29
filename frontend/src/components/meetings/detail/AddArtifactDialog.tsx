@@ -20,7 +20,7 @@ interface PickerRow {
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  projectId: number | string;
+  projectId: number;
   meetingId: number;
   existingArtifacts: { artifact_type: string; artifact_id: number }[];
   generatedDecisionIds?: number[];

@@ -15,7 +15,8 @@ interface Props {
   onIncomingSortChange: (key: MeetingSortKey) => void;
   completedSort: MeetingSortKey;
   onCompletedSortChange: (key: MeetingSortKey) => void;
-  projectId: number | string;
+  projectId: number;
+  statusLabels: Record<string, string>;
   onCreate: () => void;
   searchQuery?: string;
 }
@@ -32,6 +33,7 @@ export default function MeetingsHubColumns({
   completedSort,
   onCompletedSortChange,
   projectId,
+  statusLabels,
   onCreate,
   searchQuery,
 }: Props) {
@@ -46,6 +48,7 @@ export default function MeetingsHubColumns({
         sortKey={incomingSort}
         onSortChange={onIncomingSortChange}
         projectId={projectId}
+        statusLabels={statusLabels}
         onCreate={onCreate}
         searchQuery={searchQuery}
       />
@@ -58,6 +61,7 @@ export default function MeetingsHubColumns({
         sortKey={completedSort}
         onSortChange={onCompletedSortChange}
         projectId={projectId}
+        statusLabels={statusLabels}
         searchQuery={searchQuery}
       />
     </div>

@@ -65,7 +65,7 @@ function PanelSection({
 }
 
 export interface MeetingSummaryPanelProps {
-  projectId: Id;
+  projectId: number;
   meetingId: Id;
   onClose: () => void;
   /** Called after meeting fields are saved so parent can refresh list cards. */

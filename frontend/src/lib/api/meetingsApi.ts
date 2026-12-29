@@ -17,6 +17,7 @@ import type {
   ArtifactLinkCreateRequest,
   MeetingListQueryParams,
   MeetingListItem,
+  MeetingTypeOption,
   MeetingListParticipant,
   MeetingListTag,
   KnowledgeNavigationLink,
@@ -32,7 +33,7 @@ import type {
 } from '@/types/meeting';
 import type { TaskData } from '@/types/task';
 
-const basePath = (projectId: number | string) => `/api/projects/${projectId}/meetings`;
+const basePath = (projectId: number) => `/api/projects/${projectId}/meetings`;
 
 type MeetingTemplate = {
   id: string;
@@ -284,11 +285,17 @@ function normalizeMeetingListItem(raw: Record<string, unknown>): MeetingListItem
 }
 
 export const MeetingsAPI = {
+  /** Meeting types the backend allows for this project (disabled built-in types already removed). */
+  async listMeetingTypes(projectId: number): Promise<MeetingTypeOption[]> {
+    const response = await api.get<{ meeting_types: MeetingTypeOption[] }>(`${basePath(projectId)}/types/`);
+    return response.data.meeting_types;
+  },
+
   /**
    * Paginated knowledge-discovery list (strict filters). Prefer for meetings hub list UI.
    */
   async listMeetingsPaginated(
-    projectId: number | string,
+    projectId: number,
     params?: MeetingListQueryParams,
   ): Promise<PaginatedMeetingsList> {
     const response = await api.get(`${basePath(projectId)}/`, {
@@ -371,18 +378,18 @@ export const MeetingsAPI = {
     };
   },
 
-  async createMeeting(projectId: number | string, payload: MeetingCreateRequest): Promise<Meeting> {
+  async createMeeting(projectId: number, payload: MeetingCreateRequest): Promise<Meeting> {
     const response = await api.post<Meeting>(`${basePath(projectId)}/`, payload);
     return withMeetingKnowledgeFields(response.data);
   },
 
-  async getMeeting(projectId: number | string, meetingId: number | string): Promise<Meeting> {
+  async getMeeting(projectId: number, meetingId: number | string): Promise<Meeting> {
     const response = await api.get<Meeting>(`${basePath(projectId)}/${meetingId}/`);
     return withMeetingKnowledgeFields(response.data);
   },
 
   async updateMeeting(
-    projectId: number | string,
+    projectId: number,
     meetingId: number | string,
     payload: MeetingUpdateRequest,
   ): Promise<Meeting> {
@@ -391,7 +398,7 @@ export const MeetingsAPI = {
   },
 
   async patchMeeting(
-    projectId: number | string,
+    projectId: number,
     meetingId: number | string,
     payload: MeetingPartialUpdateRequest,
   ): Promise<Meeting> {
@@ -399,12 +406,12 @@ export const MeetingsAPI = {
     return withMeetingKnowledgeFields(response.data);
   },
 
-  async deleteMeeting(projectId: number | string, meetingId: number | string): Promise<void> {
+  async deleteMeeting(projectId: number, meetingId: number | string): Promise<void> {
     await api.delete(`${basePath(projectId)}/${meetingId}/`);
   },
 
   async listAgendaItems(
-    projectId: number | string,
+    projectId: number,
     meetingId: number | string,
   ): Promise<AgendaItem[]> {
     const response = await api.get(
@@ -417,7 +424,7 @@ export const MeetingsAPI = {
   },
 
   async createAgendaItem(
-    projectId: number | string,
+    projectId: number,
     meetingId: number | string,
     payload: AgendaItemCreateRequest,
   ): Promise<AgendaItem> {
@@ -429,9 +436,9 @@ export const MeetingsAPI = {
   },
 
   async updateAgendaItem(
-    projectId: number | string,
+    projectId: number,
     meetingId: number | string,
-    agendaItemId: number | string,
+    agendaItemId: number,
     payload: AgendaItemUpdateRequest,
   ): Promise<AgendaItem> {
     const response = await api.put<AgendaItem>(
@@ -442,9 +449,9 @@ export const MeetingsAPI = {
   },
 
   async patchAgendaItem(
-    projectId: number | string,
+    projectId: number,
     meetingId: number | string,
-    agendaItemId: number | string,
+    agendaItemId: number,
     payload: AgendaItemPartialUpdateRequest,
   ): Promise<AgendaItem> {
     const response = await api.patch<AgendaItem>(
@@ -455,9 +462,9 @@ export const MeetingsAPI = {
   },
 
   async deleteAgendaItem(
-    projectId: number | string,
+    projectId: number,
     meetingId: number | string,
-    agendaItemId: number | string,
+    agendaItemId: number,
   ): Promise<void> {
     await api.delete(
       `${basePath(projectId)}/${meetingId}/agenda-items/${agendaItemId}/`,
@@ -465,7 +472,7 @@ export const MeetingsAPI = {
   },
 
   async reorderAgendaItems(
-    projectId: number | string,
+    projectId: number,
     meetingId: number | string,
     payload: AgendaItemsReorderRequest,
   ): Promise<AgendaItem[]> {
@@ -477,7 +484,7 @@ export const MeetingsAPI = {
   },
 
   async listParticipants(
-    projectId: number | string,
+    projectId: number,
     meetingId: number | string,
   ): Promise<ParticipantLink[]> {
     const response = await api.get(
@@ -490,7 +497,7 @@ export const MeetingsAPI = {
   },
 
   async addParticipant(
-    projectId: number | string,
+    projectId: number,
     meetingId: number | string,
     payload: ParticipantLinkCreateRequest,
   ): Promise<ParticipantLink> {
@@ -502,9 +509,9 @@ export const MeetingsAPI = {
   },
 
   async patchParticipant(
-    projectId: number | string,
+    projectId: number,
     meetingId: number | string,
-    participantLinkId: number | string,
+    participantLinkId: number,
     payload: ParticipantLinkPartialUpdateRequest,
   ): Promise<ParticipantLink> {
     const response = await api.patch<ParticipantLink>(
@@ -515,9 +522,9 @@ export const MeetingsAPI = {
   },
 
   async removeParticipant(
-    projectId: number | string,
+    projectId: number,
     meetingId: number | string,
-    participantLinkId: number | string,
+    participantLinkId: number,
   ): Promise<void> {
     await api.delete(
       `${basePath(projectId)}/${meetingId}/participants/${participantLinkId}/`,
@@ -525,7 +532,7 @@ export const MeetingsAPI = {
   },
 
   async listArtifacts(
-    projectId: number | string,
+    projectId: number,
     meetingId: number | string,
   ): Promise<ArtifactLink[]> {
     const response = await api.get(
@@ -538,7 +545,7 @@ export const MeetingsAPI = {
   },
 
   async addArtifact(
-    projectId: number | string,
+    projectId: number,
     meetingId: number | string,
     payload: ArtifactLinkCreateRequest,
   ): Promise<ArtifactLink> {
@@ -550,9 +557,9 @@ export const MeetingsAPI = {
   },
 
   async removeArtifact(
-    projectId: number | string,
+    projectId: number,
     meetingId: number | string,
-    artifactLinkId: number | string,
+    artifactLinkId: number,
   ): Promise<void> {
     await api.delete(
       `${basePath(projectId)}/${meetingId}/artifacts/${artifactLinkId}/`,
@@ -580,11 +587,11 @@ export const MeetingsAPI = {
     await api.delete(`/api/meetings/templates/${templateId}/`);
   },
 
-  async saveMeetingLayout(projectId: number | string, meetingId: number | string, layout_config: unknown): Promise<void> {
+  async saveMeetingLayout(projectId: number, meetingId: number | string, layout_config: unknown): Promise<void> {
     await api.patch(`${basePath(projectId)}/${meetingId}/`, { layout_config });
   },
 
-  async getMeetingDocument(projectId: number | string, meetingId: number | string): Promise<MeetingDocument> {
+  async getMeetingDocument(projectId: number, meetingId: number | string): Promise<MeetingDocument> {
     const response = await api.get<MeetingDocument>(
       `${basePath(projectId)}/${meetingId}/document/`,
     );
@@ -592,7 +599,7 @@ export const MeetingsAPI = {
   },
 
   async saveMeetingDocument(
-    projectId: number | string,
+    projectId: number,
     meetingId: number | string,
     payload: { content: string; yjs_state?: string },
   ): Promise<MeetingDocument> {
@@ -603,7 +610,7 @@ export const MeetingsAPI = {
     return response.data;
   },
   async getLifecycle(
-  projectId: number | string,
+  projectId: number,
   meetingId: number | string,
 ): Promise<{ status: string; available_transitions: string[] }> {
   const response = await api.get(
@@ -613,7 +620,7 @@ export const MeetingsAPI = {
 },
 
 async executeTransition(
-  projectId: number | string,
+  projectId: number,
   meetingId: number | string,
   toState: string,
 ): Promise<{ status: string; available_transitions: string[] }> {
@@ -626,7 +633,7 @@ async executeTransition(
 
   /** SMP-489: meeting follow-up action items (before task conversion). */
   async listMeetingActionItems(
-    projectId: number | string,
+    projectId: number,
     meetingId: number | string,
   ): Promise<MeetingActionItem[]> {
     const response = await api.get(
@@ -636,7 +643,7 @@ async executeTransition(
   },
 
   async createMeetingActionItem(
-    projectId: number | string,
+    projectId: number,
     meetingId: number | string,
     payload: MeetingActionItemCreateRequest,
   ): Promise<MeetingActionItem> {
@@ -648,9 +655,9 @@ async executeTransition(
   },
 
   async patchMeetingActionItem(
-    projectId: number | string,
+    projectId: number,
     meetingId: number | string,
-    actionItemId: number | string,
+    actionItemId: number,
     payload: MeetingActionItemPartialUpdateRequest,
   ): Promise<MeetingActionItem> {
     const response = await api.patch<MeetingActionItem>(
@@ -661,9 +668,9 @@ async executeTransition(
   },
 
   async deleteMeetingActionItem(
-    projectId: number | string,
+    projectId: number,
     meetingId: number | string,
-    actionItemId: number | string,
+    actionItemId: number,
   ): Promise<void> {
     await api.delete(
       `${basePath(projectId)}/${meetingId}/action-items/${actionItemId}/`,
@@ -671,9 +678,9 @@ async executeTransition(
   },
 
   async convertMeetingActionItemToTask(
-    projectId: number | string,
+    projectId: number,
     meetingId: number | string,
-    actionItemId: number | string,
+    actionItemId: number,
     payload: ConvertActionItemToTaskRequest,
   ): Promise<TaskData> {
     const response = await api.post<TaskData>(
@@ -684,7 +691,7 @@ async executeTransition(
   },
 
   async bulkConvertMeetingActionItemsToTasks(
-    projectId: number | string,
+    projectId: number,
     meetingId: number | string,
     payload: BulkConvertActionItemsRequest,
   ): Promise<TaskData[]> {
@@ -696,7 +703,7 @@ async executeTransition(
   },
 
   /** Tasks with ``MeetingTaskOrigin`` for this meeting (paginated on server). */
-  async listMeetingTasks(projectId: number | string, meetingId: number | string): Promise<TaskData[]> {
+  async listMeetingTasks(projectId: number, meetingId: number | string): Promise<TaskData[]> {
     const response = await api.get(`${basePath(projectId)}/${meetingId}/tasks/`);
     return normalizeMeetingTasksResponse(response.data);
   },

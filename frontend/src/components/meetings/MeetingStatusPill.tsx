@@ -4,6 +4,7 @@ import type { MeetingStatus } from '@/types/meeting';
 
 interface Props {
   status: MeetingStatus;
+  label?: string;
   className?: string;
 }
 
@@ -30,13 +31,13 @@ const STATUS_STYLES: Record<MeetingStatus, { label: string; classes: string }> =
   },
 };
 
-export default function MeetingStatusPill({ status, className = '' }: Props) {
+export default function MeetingStatusPill({ status, label, className = '' }: Props) {
   const meta = STATUS_STYLES[status] ?? STATUS_STYLES.draft;
   return (
     <span
       className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${meta.classes} ${className}`}
     >
-      {meta.label}
+      {label ?? meta.label}
     </span>
   );
 }

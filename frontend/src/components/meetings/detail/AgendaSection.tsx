@@ -21,7 +21,7 @@ import type { AgendaItem } from '@/types/meeting';
 import AgendaItemRow from './AgendaItemRow';
 
 interface Props {
-  projectId: number | string;
+  projectId: number;
   meetingId: number;
   items: AgendaItem[];
   readOnly: boolean;

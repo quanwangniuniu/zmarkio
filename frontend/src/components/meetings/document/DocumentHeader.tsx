@@ -14,7 +14,7 @@ interface ActiveUserChip {
 }
 
 interface Props {
-  projectId: number | string;
+  projectId: number;
   meeting: Meeting;
   wsState: WsState;
   closeCode: number | null;

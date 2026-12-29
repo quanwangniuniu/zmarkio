@@ -307,7 +307,7 @@ paths:
       summary: Regenerate a single variation
       description: |
         Generates one replacement from the draft's stored source, instruction and
-        platform. `source_mode=existing` reloads the creative, `external_url`
+        platform. `source_mode=existing` reloads the Meta creative or TikTok draft, `external_url`
         fetches the stored URL again, and `custom` uses the saved `base_copy`
         (drafts created before it was saved use their own copy). An optional
         `instruction` is appended to the stored instruction.
@@ -318,6 +318,12 @@ paths:
         `batch_position` and leaves the original untouched, including reviewed rows.
         Other rows in the batch are never changed. `batch_id` is null when the
         draft is not part of a batch.
+
+        After project and mode checks, both modes reread the latest caption and
+        CTA of a TikTok source draft as the current caller. A blank caption returns
+        400. A deleted draft or one owned by someone else returns 404 before any
+        model call or write. The 404 response includes the following `detail`.
+        `This source draft is unavailable. Open one of your TikTok drafts and select Generate variations.`
       requestBody:
         required: true
         content:
@@ -409,10 +415,17 @@ paths:
         In `source_mode=custom`,
         supply the source text in `base_copy` using the target platform's field keys.
 
-        In `source_mode=existing`, omitting `creative_id` returns 400. The
-        creative's ad account must be linked to `project_id` in the caller's
-        current organization. An unavailable creative returns 404 before any
-        model call or draft creation.
+        Existing mode requires exactly one of `creative_id` and `tiktok_draft_id`.
+        Omit the unused ID. For compatibility, the server treats null and blank
+        strings as absent. Providing both IDs or neither returns 400.
+        Custom and external URL modes ignore both IDs.
+
+        For `creative_id`, the Meta ad account must be linked to the target project
+        in the caller's current organization.
+        For `tiktok_draft_id`, the caller must be the author of the TikTok draft.
+        Both sources require active membership in the target project (403 otherwise).
+        An unavailable source returns 404, including a TikTok draft by another author.
+        A malformed TikTok draft UUID or blank source caption returns 400 before generation.
 
         In `source_mode=external_url`, Studio checks the submitted URL and
         each redirect when fetching directly. With Browserless, Studio checks
@@ -854,6 +867,8 @@ components:
         missing, the account has no linked project or recorded organization,
         or the link belongs to a different project or organization. This includes
         projects with the same numeric ID in different organizations.
+        A TikTok source draft is unavailable if it was deleted or belongs to
+        someone other than the current caller.
       content:
         application/json:
           schema:
@@ -991,7 +1006,10 @@ components:
           $ref: '#/components/schemas/SourceMode'
         source_ref:
           type: string
-          description: For `external_url`, the fetched URL; otherwise often empty.
+          description: |
+            The fetched URL for `external_url`, or `tiktok_draft:<uuid>` for
+            variations generated from a TikTok draft. This field can also be
+            empty or contain a manual reference.
         platform:
           type: string
           description: Stored platform identifier.
@@ -1103,6 +1121,8 @@ components:
           nullable: true
         source_ref:
           type: string
+          pattern: '^(?!tiktok_draft:)'
+          description: The server reserves the `tiktok_draft:` prefix. Submitting it here returns 400.
         hook:
           type: string
           nullable: true
@@ -1179,7 +1199,12 @@ components:
         creative_id:
           type: integer
           format: int64
-          description: Required when `source_mode=existing`
+          description: Required in existing mode unless `tiktok_draft_id` is given.
+        tiktok_draft_id:
+          type: string
+          nullable: true
+          description: In existing mode, a UUID string identifying a TikTok draft created by the caller. Surrounding whitespace is trimmed.
+          example: 'c76e3355-a74e-421b-b67d-de06cb76cfce'
         base_copy:
           $ref: '#/components/schemas/BaseCopy'
         url:

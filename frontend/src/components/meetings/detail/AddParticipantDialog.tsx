@@ -17,7 +17,7 @@ interface Member {
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  projectId: number | string;
+  projectId: number;
   meetingId: number;
   members: Member[];
   existingParticipantUserIds: number[];

@@ -88,7 +88,7 @@ async function provisionedOrganization(): Promise<{
   );
 }
 
-async function createUser(organizationId: bigint, isActive: boolean): Promise<number> {
+export async function createUser(organizationId: bigint, isActive: boolean): Promise<number> {
   const email = `studio-test-${randomUUID()}@example.test`;
   // '!' is Django's unusable-password marker, so this account can never log in.
   const rows = await prisma.$queryRaw<{ id: bigint }[]>`
@@ -143,7 +143,7 @@ async function createProject(args: {
   return id;
 }
 
-async function addMember(
+export async function addMember(
   schema: string,
   projectId: bigint,
   userId: number
@@ -208,6 +208,15 @@ export async function createCreative(adAccountId: bigint): Promise<bigint> {
       'Fixture creative title', 'Fixture creative body', '', '', '', 'SHARE',
       'LEARN_MORE', '{}'::jsonb, ${adAccountId}, ${`studio-test-creative-${randomUUID().slice(0, 8)}`}
     )`;
+  return id;
+}
+
+export async function createTikTokDraft(author: number, text: string, cta: string | null) {
+  const id = randomUUID();
+  await prisma.$executeRaw`
+    INSERT INTO public.tiktok_ad_draft
+      (id, created_by_id, ad_text, call_to_action, opt_status, assets, created_at, updated_at)
+    VALUES (${id}::uuid, ${BigInt(author)}, ${text}, ${cta}, 0, '{}'::jsonb, now(), now())`;
   return id;
 }
 

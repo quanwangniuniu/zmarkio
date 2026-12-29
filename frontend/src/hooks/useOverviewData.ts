@@ -124,10 +124,10 @@ export interface UseOverviewDataReturn {
   errors: Record<string, string>;
 }
 
-export function useOverviewData(projectId: number | string | null | undefined): UseOverviewDataReturn {
+export function useOverviewData(projectId: number | null | undefined): UseOverviewDataReturn {
   const [data, setData] = useState<OverviewMock>(EMPTY_DATA);
   const [alerts, setAlerts] = useState<AlertData[]>([]);
-  const [loadedProjectId, setLoadedProjectId] = useState<number | string | null>(null);
+  const [loadedProjectId, setLoadedProjectId] = useState<number | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {

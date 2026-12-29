@@ -1,5 +1,6 @@
 from rest_framework import serializers
 
+from meetings.models import Meeting, MeetingTypeDefinition
 from task.models import Task
 
 from .services import MESSAGES_SURFACES, MODULE_OPTION_FIELDS, STATUS_CATEGORIES, clean_options
@@ -79,6 +80,23 @@ class MessagesConfigSerializer(serializers.Serializer):
     search_filters = ChatSearchFilterConfigItemSerializer(many=True, required=False)
     panels = ChatPanelConfigItemSerializer(many=True, required=False)
 
+class MeetingTypeConfigItemSerializer(serializers.Serializer):
+    key = serializers.ChoiceField(choices=MeetingTypeDefinition.SYSTEM_TYPES)
+    label = label_field()
+    enabled = serializers.BooleanField(default=True)
+    order = order_field()
+
+
+class MeetingStatusConfigItemSerializer(serializers.Serializer):
+    key = serializers.ChoiceField(choices=Meeting.STATUS_CHOICES)
+    label = label_field()
+
+
+class MeetingConfigSerializer(serializers.Serializer):
+    meeting_types = MeetingTypeConfigItemSerializer(many=True, required=False)
+    meeting_statuses = MeetingStatusConfigItemSerializer(many=True, required=False)
+
+
 class OptionConfigItemSerializer(serializers.Serializer):
     field = serializers.CharField(max_length=50)
     value = serializers.CharField(max_length=100)
@@ -94,6 +112,7 @@ class OptionConfigSerializer(serializers.Serializer):
 
 class SystemConfigSerializer(serializers.Serializer):
     task = TaskConfigSerializer(required=False)
+    meeting = MeetingConfigSerializer(required=False)
     messages = MessagesConfigSerializer(required=False)
 
     def get_fields(self):
