@@ -133,6 +133,14 @@ public sealed record DecisionListResponse(
     string? NextPageToken
 );
 
+public interface IDecisionDraftRequest
+{
+    string? Title { get; }
+    int? ConfidenceScore { get; }
+    IReadOnlyList<DecisionOptionInput>? Options { get; }
+    string? Topic { get; }
+}
+
 public sealed record CreateDecisionDraftRequest(
     string? Title,
     string? ContextSummary,

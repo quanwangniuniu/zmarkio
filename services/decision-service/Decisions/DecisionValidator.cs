@@ -1,13 +1,5 @@
 namespace DecisionService.Decisions;
 
-public interface IDecisionDraftRequest
-{
-    string? Title { get; }
-    int? ConfidenceScore { get; }
-    IReadOnlyList<DecisionOptionInput>? Options { get; }
-    string? Topic { get; }
-}
-
 public sealed class DecisionValidator
 {
     public void ValidateDecision(IDecisionDraftRequest request)
