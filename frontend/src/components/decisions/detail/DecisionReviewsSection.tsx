@@ -28,6 +28,19 @@ const QUALITY_STYLES: Record<Quality, { bg: string; text: string }> = {
   POOR: { bg: 'bg-rose-50', text: 'text-rose-700' },
 };
 
+export function QualityBadge({ quality }: { quality: Quality }) {
+  useOptionConfigVersion();
+  const style = QUALITY_STYLES[quality] ?? QUALITY_STYLES.ACCEPTABLE;
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium ${style.bg} ${style.text}`}
+      style={optionColorStyle(REVIEW_QUALITY.colors[quality])}
+    >
+      {REVIEW_QUALITY.labels[quality]}
+    </span>
+  );
+}
+
 function formatDate(value?: string): string {
   if (!value) return '—';
   const d = new Date(value);
@@ -69,16 +82,10 @@ export default function DecisionReviewsSection({ reviews, canAddReview, onAddRev
         <ul className="space-y-4">
           {reviews.map((review) => {
             const quality = review.decisionQuality ?? 'ACCEPTABLE';
-            const style = QUALITY_STYLES[quality];
             return (
               <li key={review.id} className="border-b border-gray-100 pb-4 last:border-0 last:pb-0">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span
-                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium ${style.bg} ${style.text}`}
-                    style={optionColorStyle(REVIEW_QUALITY.colors[quality])}
-                  >
-                    {REVIEW_QUALITY.labels[quality]}
-                  </span>
+                  <QualityBadge quality={quality} />
                   <span className="text-[11px] text-gray-400">
                     {formatDate(review.reviewedAt)}
                   </span>

@@ -1060,6 +1060,122 @@ public sealed class PostgresDecisionRepository(
         return reviewed;
     }
 
+    public async Task<DecisionPrecedentsResponse?> GetPrecedentsAsync(string lookup, int userId, bool isSuperuser, CancellationToken ct) {
+        await using var session = await connections.OpenAsync(ct);
+        var connection = session.Connection;
+
+        var draft = await GetAsync(connection, lookup, ct);
+        if (draft is null)
+        {
+            return null;
+        }
+
+        var empty = new DecisionPrecedentsResponse(Array.Empty<DecisionPrecedentDto>());
+        if (draft.ProjectId is not int projectId)
+        {
+            return empty;
+        }
+        
+        var projectIds = await ResolveGraphProjectIdsAsync(connection, projectId, allProjects: true, userId, isSuperuser, ct);
+        if (projectIds.Count == 0)
+        {
+            return empty;
+        }
+
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            WITH signals AS (
+                SELECT decision_id,
+                       metric,
+                       lower(btrim(metric)) AS metric_key,
+                       period,
+                       CASE
+                           WHEN movement IN ('SHARP_INCREASE', 'MODERATE_INCREASE', 'SLIGHT_INCREASE', 'UNEXPECTED_SPIKE') THEN '↑'
+                           WHEN movement IN ('SHARP_DECREASE', 'MODERATE_DECREASE', 'SLIGHT_DECREASE', 'UNEXPECTED_DROP') THEN '↓'
+                           WHEN movement = 'NO_SIGNIFICANT_CHANGE' THEN '→'
+                           WHEN movement = 'VOLATILE' THEN '↕'
+                       END AS direction
+                FROM decision_signals
+                WHERE is_deleted = false AND metric IS NOT NULL
+            ),
+            signal_scores AS (
+                SELECT decision_id,
+                       sum(points)::int AS signal_score,
+                       array_agg(reason ORDER BY points DESC, reason) AS signal_reasons
+                FROM (
+                    SELECT c.decision_id,
+                           min(d.metric) || ' ' || d.direction AS reason,
+                           max(CASE WHEN c.period IS NOT DISTINCT FROM d.period THEN 30 ELSE 15 END) AS points
+                    FROM signals d
+                    JOIN signals c ON c.metric_key = d.metric_key AND c.direction = d.direction
+                    WHERE d.decision_id = @draft_id AND c.decision_id <> @draft_id
+                    GROUP BY c.decision_id, d.metric_key, d.direction
+                ) matches
+                GROUP BY decision_id
+            )
+            SELECT d.id, d.slug, d.title, d.project_id, d.topic, d.risk_level, d.is_reference_case,
+                   coalesce(s.signal_reasons, ARRAY[]::text[]) AS signal_reasons,
+                   coalesce(lower(btrim(d.topic)) = @topic, false) AS topic_match,
+                   coalesce(d.risk_level = @risk_level, false) AS risk_match,
+                   (coalesce(s.signal_score, 0)
+                     + CASE WHEN lower(btrim(d.topic)) = @topic THEN 20 ELSE 0 END
+                     + CASE WHEN d.risk_level = @risk_level THEN 10 ELSE 0 END
+                     + CASE WHEN d.is_reference_case THEN 15 ELSE 0 END
+                     + CASE WHEN d.status = 'REVIEWED' THEN 10 ELSE 0 END)::int AS score,
+                   (SELECT o.text FROM decision_options o
+                     WHERE o.decision_id = d.id AND o.is_deleted = false AND o.is_selected
+                     ORDER BY o."order", o.id LIMIT 1) AS selected_option_text,
+                   (SELECT r.quality FROM decision_reviews r
+                     WHERE r.decision_id = d.id AND r.is_deleted = false
+                     ORDER BY r.reviewed_at DESC, r.id DESC LIMIT 1) AS review_quality
+            FROM decisions d
+            LEFT JOIN signal_scores s ON s.decision_id = d.id
+            WHERE d.project_id = ANY(@project_ids)
+              AND d.status IN ('COMMITTED', 'REVIEWED')
+              AND d.is_deleted = false
+              AND d.id <> @draft_id
+              AND (s.decision_id IS NOT NULL OR lower(btrim(d.topic)) = @topic)
+            ORDER BY score DESC, d.committed_at DESC NULLS LAST, d.id DESC
+            LIMIT 5
+            """;
+        command.Parameters.AddWithValue("draft_id", draft.Id);
+        command.Parameters.AddWithValue("project_ids", projectIds.ToArray());
+        AddNullableText(command, "topic", draft.Topic is "other" or "general" ? null : draft.Topic);
+        AddNullableText(command, "risk_level", draft.RiskLevel?.ToString());
+        var items = new List<DecisionPrecedentDto>();
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            var reasons = new List<string>(reader.GetFieldValue<string[]>(reader.GetOrdinal("signal_reasons")));
+            if (reader.GetBoolean(reader.GetOrdinal("topic_match")))
+            {
+                reasons.Add($"topic {TopicLabel(NormalizeTopic(GetNullableString(reader, "topic")))}");
+            }
+            if (reader.GetBoolean(reader.GetOrdinal("risk_match")))
+            {
+                reasons.Add($"risk {GetNullableString(reader, "risk_level")}");
+            }
+            var isReferenceCase = reader.GetBoolean(reader.GetOrdinal("is_reference_case"));
+            if (isReferenceCase)
+            {
+                reasons.Add("reference case");
+            }
+
+            var id = reader.GetInt32(reader.GetOrdinal("id"));
+            items.Add(new DecisionPrecedentDto(
+                id,
+                GetNullableString(reader, "slug") ?? Slug(id),
+                GetNullableString(reader, "title"),
+                GetNullableInt32(reader, "project_id"),
+                GetNullableString(reader, "selected_option_text"),
+                GetNullableString(reader, "review_quality"),
+                isReferenceCase,
+                reader.GetInt32(reader.GetOrdinal("score")),
+                reasons
+            ));
+        }
+        return new DecisionPrecedentsResponse(items);
+    }
     private async Task<DecisionDetailDto?> GetAsync(NpgsqlConnection connection, string lookup, CancellationToken ct)
     {
         var lookupIsId = int.TryParse(lookup, out var numericId);

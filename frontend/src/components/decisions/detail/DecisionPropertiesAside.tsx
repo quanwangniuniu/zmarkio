@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import InlineSelect from '@/components/tasks/detail/InlineSelect';
+import { Checkbox } from '@/components/ui/checkbox';
 import { DECISION_RISK } from '@/lib/decisions/decisionConfig';
 import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
 import { optionChoices, optionLabel } from '@/lib/orgCustomization/optionConfig';
@@ -26,6 +27,8 @@ interface Props {
   onRiskChange?: (next: DecisionRiskLevel | null) => void | Promise<void>;
   onConfidenceChange?: (next: number | null) => void | Promise<void>;
   onPlannedDateChange?: (next: string | null) => void | Promise<void>;
+  isReferenceCase?: boolean;
+  onReferenceCaseChange?: (next: boolean) => void;
 }
 
 const LABEL =
@@ -56,6 +59,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 export default function DecisionPropertiesAside({
+  status,
   riskLevel,
   confidenceScore,
   plannedDecisionDate,
@@ -69,6 +73,8 @@ export default function DecisionPropertiesAside({
   onRiskChange,
   onConfidenceChange,
   onPlannedDateChange,
+  isReferenceCase,
+  onReferenceCaseChange,
 }: Props) {
   useOptionConfigVersion();
   const [confLocal, setConfLocal] = useState<string>(
@@ -188,6 +194,17 @@ export default function DecisionPropertiesAside({
       <Row label="Approved">
         <span>{formatDate(approvedAt)}</span>
       </Row>
+
+      {(status === 'COMMITTED' || status === 'REVIEWED' || status === 'ARCHIVED') && (
+        <Row label="Reference">
+          <Checkbox
+            aria-label="Mark as reference case"
+            checked={!!isReferenceCase}
+            disabled={!onReferenceCaseChange}
+            onCheckedChange={(v) => onReferenceCaseChange?.(v === true)}
+          />
+        </Row>
+      )}
     </section>
   );
 }

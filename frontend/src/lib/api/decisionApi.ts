@@ -7,6 +7,7 @@ import type {
   DecisionGraphResponse,
   DecisionListResponse,
   DecisionConnectionsResponse,
+  DecisionPrecedent,
   DecisionSignal,
   DecisionSignalListResponse,
   DecisionReviewPayload,
@@ -22,6 +23,7 @@ export interface DecisionDraftPayload {
   options?: DecisionOptionDraft[];
   topic?: string | null;
   parentDecisionIds?: number[];
+  isReferenceCase?: boolean;
 }
 
 export interface DecisionSignalPayload {
@@ -143,6 +145,13 @@ export const DecisionAPI = {
       withProject(projectId)
     );
     return response.data as unknown as { items?: any[] } | any[];
+  },
+  getPrecedents: async (decisionId: number | string, projectId?: number | string | null) => {
+    const response = await api.get<{ items: DecisionPrecedent[] }>(
+      `/api/decisions/${decisionId}/precedents/`,
+      withProject(projectId)
+    );
+    return response.data;
   },
   listDecisions: async (
     projectId: number | string,

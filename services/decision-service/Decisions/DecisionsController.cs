@@ -310,6 +310,26 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
         return reviews is null ? NotFound(new { detail = "Not found." }) : Ok(reviews);
     }
 
+    [HttpGet("{lookup}/precedents")]
+    public async Task<ActionResult<DecisionPrecedentsResponse>> Precedents(
+        [FromRoute] string lookup,
+        CancellationToken cancellationToken
+    )
+    {
+        var existing = await repository.GetAsync(lookup, cancellationToken);
+        if (existing is null)
+        {
+            return NotFound(new { detail = "Not found." });
+        }
+        var access = await accessService.AuthorizeAsync(Request, existing.ProjectId ?? ProjectId(), DecisionAccessAction.View, cancellationToken);
+        if (access is not { Allowed: true })
+        {
+            return DecisionAccessResponses.UnauthorizedOrForbidden(access);
+        }
+        var precedents = await repository.GetPrecedentsAsync(lookup, access.UserId, access.IsSuperuser, cancellationToken);
+        return precedents is null ? NotFound(new { detail = "Not found." }) : Ok(precedents);
+    }
+
     [HttpPost("{lookup}/reviews")]
     public async Task<ActionResult<DecisionActionResponse>> CreateReview([FromRoute] string lookup, [FromBody] DecisionReviewInput input, CancellationToken cancellationToken)
     {
