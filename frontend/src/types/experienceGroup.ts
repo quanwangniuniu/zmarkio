@@ -6,7 +6,7 @@ export interface ExperienceGroup {
   name: string;
   description: string;
   status: ExperienceGroupStatus;
-  draft_snapshot: Record<string, unknown> | null;
+  draft_snapshot: UpdateExperienceGroupData | null;
   created_by: number | null;
   created_at: string;
   updated_at: string;

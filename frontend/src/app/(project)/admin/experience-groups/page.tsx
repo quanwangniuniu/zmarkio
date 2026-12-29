@@ -133,7 +133,10 @@ const EditForm: React.FC<EditFormProps> = ({ groupId, projectId, onSaved, onClos
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState(false);
 
-  const isDirty = group !== null && (name !== group.name || description !== group.description);
+  const isDirty = group !== null && (
+    name !== (group.draft_snapshot?.name ?? group.name) ||
+    description !== (group.draft_snapshot?.description ?? group.description)
+  );
 
   const fetchGroup = useCallback(async () => {
     setLoading(true);
@@ -141,8 +144,8 @@ const EditForm: React.FC<EditFormProps> = ({ groupId, projectId, onSaved, onClos
     try {
       const res = await ExperienceGroupAPI.retrieve(groupId);
       setGroup(res.data);
-      setName(res.data.name);
-      setDescription(res.data.description);
+      setName(res.data.draft_snapshot?.name ?? res.data.name);
+      setDescription(res.data.draft_snapshot?.description ?? res.data.description);
     } catch {
       setFetchError('Failed to load group details.');
     } finally {
@@ -161,8 +164,8 @@ const EditForm: React.FC<EditFormProps> = ({ groupId, projectId, onSaved, onClos
     try {
       const res = await ExperienceGroupAPI.update(groupId, { name, description });
       setGroup(res.data);
-      setName(res.data.name);
-      setDescription(res.data.description);
+      setName(res.data.draft_snapshot?.name ?? res.data.name);
+      setDescription(res.data.draft_snapshot?.description ?? res.data.description);
       onSaved(res.data);
       setSavedMessage(true);
       setTimeout(() => setSavedMessage(false), 2500);
@@ -417,9 +420,7 @@ const ExperienceGroupsPage: React.FC = () => {
     setActionError(null);
     try {
       const res = await ExperienceGroupAPI.publish(slug);
-      setGroups((prev) =>
-        prev.map((g) => (g.slug === slug ? { ...g, status: res.data.status } : g))
-      );
+      handleEdited(res.data);
     } catch (err: any) {
       const detail =
         err?.response?.data?.detail ||

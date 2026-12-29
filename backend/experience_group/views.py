@@ -86,18 +86,26 @@ class ExperienceGroupViewSet(SlugLookupViewSetMixin, ProjectScopedViewSetMixin, 
         partial = kwargs.pop('partial', False)
         instance = self.get_object()
 
-        if instance.status == ExperienceGroup.PublishStatus.PUBLISHED:
-            # Preserve the live published content in main fields.
-            # Store incoming edits in draft_snapshot so publish()/preview() can apply them.
-            allowed_fields = ['name', 'description']
-            snapshot = {k: request.data[k] for k in allowed_fields if k in request.data}
-            instance.revert_to_draft()
-            instance.draft_snapshot = snapshot
-            instance.save()
-            serializer = self.get_serializer(instance)
-            return Response(serializer.data)
+        if instance.published_at is not None:
+            serializer = self.get_serializer(instance, data=request.data, partial=partial)
+            serializer.is_valid(raise_exception=True)
 
-        # DRAFT group: save edits directly to main fields and clear any stale snapshot.
+            allowed_fields = ['name', 'description']
+            changes = {k: serializer.validated_data[k] for k in allowed_fields if k in serializer.validated_data}
+
+            instance.draft_snapshot = {
+                **(instance.draft_snapshot or {}),
+                **changes,
+            }
+
+            if instance.status == ExperienceGroup.PublishStatus.PUBLISHED:
+                instance.revert_to_draft()
+
+            instance.save()
+            return Response(self.get_serializer(instance).data)
+
+
+        # Never-published group: save edits directly to main fields.
         instance.draft_snapshot = None
         serializer = self.get_serializer(instance, data=request.data, partial=partial)
         serializer.is_valid(raise_exception=True)

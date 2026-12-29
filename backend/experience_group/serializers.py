@@ -25,6 +25,7 @@ class ExperienceGroupSerializer(serializers.ModelSerializer):
             'id',
             'slug',
             'status',
+            'draft_snapshot',
             'created_by',
             'created_at',
             'updated_at',
