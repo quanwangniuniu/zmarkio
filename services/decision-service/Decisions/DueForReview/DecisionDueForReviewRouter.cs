@@ -28,7 +28,10 @@ public static class DecisionDueForReviewRouter
 
         try
         {
-            DecisionDueForReviewValidator.ValidateProjectId(projectId);
+            if (projectId <= 0)
+            {
+                throw new DecisionValidationException("project_id", "Project id must be positive.");
+            }
             var page = await repository.ListAsync(projectId, DateTimeOffset.UtcNow, pageSize, pageToken, cancellationToken);
             return Results.Ok(page);
         }

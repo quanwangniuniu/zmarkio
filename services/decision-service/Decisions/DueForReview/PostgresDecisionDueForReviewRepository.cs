@@ -8,7 +8,8 @@ public sealed class PostgresDecisionDueForReviewRepository(TenantConnectionFacto
     public async Task<DecisionDueForReviewResponse> ListAsync(
         int projectId, DateTimeOffset asOf, int pageSize, string? pageToken, CancellationToken ct)
     {
-        var (cursor, offset, size) = DecisionDueForReviewValidator.ValidatePage(pageSize, pageToken);
+        var (cursor, offset, size) = DecisionListValidator.Validate(
+            new DecisionListQuery(PageSize: pageSize, PageToken: pageToken));
         await using var session = await connections.OpenAsync(ct);
         const string sql = """
             WITH eligible AS (
