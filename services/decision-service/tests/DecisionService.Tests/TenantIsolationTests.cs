@@ -70,6 +70,68 @@ public sealed class TenantIsolationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Due_for_review_serializes_page_dates_days_and_count()
+    {
+        var planned = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-121).ToUnixTimeMilliseconds());
+        await Execute($"""
+            INSERT INTO org_acme.decisions (id, slug, title, status, project_id, project_seq, planned_decision_date)
+            VALUES (101, 'own-due', 'Own due', 'COMMITTED', 10, 1, '{planned:O}');
+            """);
+        await using var factory = new PostgresApiFactory(postgres.GetConnectionString());
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", JwtTestTokenFactory.CreateValidToken(AcmeUser));
+        using var response = await client.GetAsync("/api/decisions/due_for_review?project_id=10");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(1, json.RootElement.GetProperty("totalCount").GetInt32());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, json.RootElement.GetProperty("nextPageToken").ValueKind);
+        var item = Assert.Single(json.RootElement.GetProperty("items").EnumerateArray());
+        Assert.False(item.TryGetProperty("decision", out _));
+        Assert.Equal(new[] { "daysOverdue", "hasReviews", "id", "plannedDecisionDate", "projectId", "projectSeq", "riskLevel", "slug", "status", "title" },
+            item.EnumerateObject().Select(x => x.Name).OrderBy(x => x));
+        Assert.Equal(101, item.GetProperty("id").GetInt32());
+        Assert.Equal("own-due", item.GetProperty("slug").GetString());
+        Assert.Equal("Own due", item.GetProperty("title").GetString());
+        Assert.Equal(1, item.GetProperty("projectSeq").GetInt32());
+        Assert.Equal("COMMITTED", item.GetProperty("status").GetString());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, item.GetProperty("riskLevel").ValueKind);
+        Assert.Equal(10, item.GetProperty("projectId").GetInt32());
+        Assert.False(item.GetProperty("hasReviews").GetBoolean());
+        Assert.Equal(planned, item.GetProperty("plannedDecisionDate").GetDateTimeOffset());
+        Assert.Equal(5, item.GetProperty("daysOverdue").GetInt32());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("?project_id=invalid")]
+    [InlineData("?project_id=10&pageSize=invalid")]
+    [InlineData("?project_id=10&pageToken=broken")]
+    public async Task Due_for_review_rejects_missing_or_invalid_query_parameters(string query)
+    {
+        await using var factory = new PostgresApiFactory(postgres.GetConnectionString());
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", JwtTestTokenFactory.CreateValidToken(AcmeUser));
+        client.DefaultRequestHeaders.Add("x-project-id", "10");
+        using var response = await client.GetAsync("/api/decisions/due_for_review" + query);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task Due_for_review_rejects_non_positive_project_id_after_authorization(int projectId)
+    {
+        await Execute($"UPDATE public.core_customuser SET is_superuser = true WHERE id = {AcmeUser};");
+        await using var factory = new PostgresApiFactory(postgres.GetConnectionString());
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", JwtTestTokenFactory.CreateValidToken(AcmeUser));
+        using var response = await client.GetAsync($"/api/decisions/due_for_review?project_id={projectId}");
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = await response.Content.ReadFromJsonAsync<Dictionary<string, string[]>>();
+        Assert.Equal("Project id must be positive.", Assert.Single(errors!["project_id"]));
+    }
+
+    [Fact]
     public async Task Due_for_review_preserves_tenant_project_and_view_permissions()
     {
         await Execute("""
@@ -77,6 +139,7 @@ public sealed class TenantIsolationTests : IAsyncLifetime
             INSERT INTO org_acme.decisions (id, slug, title, status, project_id, project_seq, planned_decision_date)
             VALUES (101, 'own-due', 'Own due', 'COMMITTED', 10, 1, '2020-01-01T00:00:00Z'),
                    (102, 'restricted-due', 'Restricted due', 'COMMITTED', 20, 1, '2020-01-01T00:00:00Z');
+            UPDATE org_acme.decisions SET risk_level = 'LOW' WHERE id = 101;
             UPDATE org_globex.decisions SET status = 'COMMITTED', planned_decision_date = '2020-01-01T00:00:00Z';
             UPDATE org_acme.core_projectmember SET role = 'viewer';
             """);
@@ -89,11 +152,12 @@ public sealed class TenantIsolationTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
         using var json = System.Text.Json.JsonDocument.Parse(await allowed.Content.ReadAsStringAsync());
         Assert.Equal(1, json.RootElement.GetProperty("totalCount").GetInt32());
-        Assert.Equal(101, Assert.Single(json.RootElement.GetProperty("items").EnumerateArray()).GetProperty("decision").GetProperty("id").GetInt32());
+        var item = Assert.Single(json.RootElement.GetProperty("items").EnumerateArray());
+        Assert.Equal(101, item.GetProperty("id").GetInt32());
+        Assert.Equal("LOW", item.GetProperty("riskLevel").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(path)).StatusCode);
+        client.DefaultRequestHeaders.Add("x-project-id", "10");
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(path + "?project_id=20")).StatusCode);
-        var existingList = await client.GetAsync("/api/decisions");
-        Assert.Equal(HttpStatusCode.Forbidden, existingList.StatusCode);
-        Assert.Equal(existingList.StatusCode, (await client.GetAsync(path)).StatusCode);
     }
 
     [Fact]

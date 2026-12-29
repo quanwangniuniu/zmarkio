@@ -1,4 +1,3 @@
-import { StoreProvider } from '@/store/StoreProvider';
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import DecisionDetailPage from '@/app/(project)/decisions/[decisionId]/page';
@@ -70,7 +69,7 @@ async function openEditor(kind: string) {
 }
 
 function editor(kind: string) {
-  return kind === 'page' ? <StoreProvider><DecisionDetailPage /></StoreProvider> : <DecisionTreeDetailPanel decisionId={1} projectId={10} canEdit onClose={jest.fn()} />;
+  return kind === 'page' ? <DecisionDetailPage /> : <DecisionTreeDetailPanel decisionId={1} projectId={10} canEdit onClose={jest.fn()} />;
 }
 
 it.each(['page', 'panel'])('%s clears all six fields and keeps them empty on reopen/reload', async (kind) => {

@@ -1,20 +1,20 @@
+using System.Data;
 using Dapper;
-using static DecisionService.Decisions.PostgresDecisionRepository;
 
 namespace DecisionService.Decisions.DueForReview;
 
-internal static class PostgresDecisionDueForReviewRepository
+public sealed class PostgresDecisionDueForReviewRepository(TenantConnectionFactory connections)
 {
-    internal static async Task<DecisionDueForReviewResponse> ListAsync(
-        TenantConnectionFactory connections, int projectId, DateTimeOffset asOf, int pageSize, string? pageToken, CancellationToken ct)
+    public async Task<DecisionDueForReviewResponse> ListAsync(
+        int projectId, DateTimeOffset asOf, int pageSize, string? pageToken, CancellationToken ct)
     {
         var (cursor, offset, size) = DecisionDueForReviewValidator.ValidatePage(pageSize, pageToken);
         await using var session = await connections.OpenAsync(ct);
         const string sql = """
             WITH eligible AS (
-                SELECT d.id, d.planned_decision_date, p.name AS project_name
+                SELECT d.id, d.slug, d.project_seq, d.title, d.status, d.project_id,
+                       d.risk_level, d.planned_decision_date
                 FROM decisions d
-                INNER JOIN core_project p ON p.id = d.project_id
                 WHERE d.project_id = @projectId AND NOT d.is_deleted AND d.status = @status
                   AND d.planned_decision_date <= @asOf
                   AND NOT EXISTS (
@@ -22,41 +22,44 @@ internal static class PostgresDecisionDueForReviewRepository
                   )
             ), page AS (
                 SELECT * FROM eligible
-                WHERE @afterDate::timestamptz IS NULL OR (planned_decision_date, id) > (@afterDate, @afterId)
+                WHERE @afterDate IS NULL OR (planned_decision_date, id) > (@afterDate, @afterId)
                 ORDER BY planned_decision_date, id
                 LIMIT @limit OFFSET @offset
             )
-            SELECT totals.total, d.id AS Id, d.slug AS Slug, d.project_seq AS ProjectSeq,
-                d.status AS Status, d.title AS Title, d.context_summary AS ContextSummary,
-                (SELECT o.text FROM decision_options o
-                 WHERE o.decision_id = d.id AND o.is_selected AND NOT o.is_deleted
-                 ORDER BY o."order", o.created_at LIMIT 1) AS SelectedOptionText,
-                d.risk_level AS RiskLevel, d.confidence AS Confidence, d.created_at AS CreatedAt,
-                d.author_id AS AuthorId, d.committed_at AS CommittedAt,
-                d.project_id AS ProjectId, page.project_name AS ProjectName, d.topic AS Topic,
-                d.created_by_agent AS CreatedByAgent, d.agent_session_id AS AgentSessionId,
-                false AS HasReviews, page.planned_decision_date AS PlannedDecisionDate
-            FROM page INNER JOIN decisions d ON d.id = page.id
+            SELECT totals.total, page.id AS Id, COALESCE(page.slug, CONCAT('decision-', page.id)) AS Slug,
+                   page.project_seq AS ProjectSeq, page.title AS Title, page.status AS Status,
+                   page.project_id AS ProjectId, page.risk_level AS RiskLevel,
+                   page.planned_decision_date AS PlannedDecisionDate
+            FROM page
             -- Keep the total even when the cursor is past the last eligible row.
             RIGHT JOIN (SELECT count(*) AS total FROM eligible) totals ON true
             ORDER BY page.planned_decision_date, page.id
             """;
-        var parameters = new
-        {
-            projectId, status = DecisionStatus.COMMITTED.ToString(), asOf = asOf.ToUniversalTime(),
-            afterDate = cursor?.CreatedAt, afterId = cursor?.Id ?? 0, limit = size + 1, offset
-        };
-        var totalCount = 0;
-        var rows = await session.Connection.QueryAsync<long, DecisionListRow, DateTime?, DecisionDueForReviewItemDto?>(
+        var parameters = new DynamicParameters();
+        parameters.Add("projectId", projectId);
+        parameters.Add("status", DecisionStatus.COMMITTED.ToString());
+        parameters.Add("asOf", asOf.ToUniversalTime());
+        parameters.Add("afterDate", cursor?.CreatedAt, DbType.DateTimeOffset);
+        parameters.Add("afterId", cursor?.Id);
+        parameters.Add("limit", size + 1);
+        parameters.Add("offset", offset);
+
+        long totalCount = 0;
+        var rows = await session.Connection.QueryAsync<long, DecisionDueForReviewItemDto, string?, DateTime?, DecisionDueForReviewItemDto?>(
             new CommandDefinition(sql, parameters, session.Transaction, cancellationToken: ct),
-            (total, row, date) =>
+            (total, item, riskLevel, date) =>
             {
-                totalCount = checked((int)total);
-                if (row is null) return null;
-                var planned = new DateTimeOffset(date!.Value, TimeSpan.Zero);
-                return new DecisionDueForReviewItemDto(ToSummary(row), planned,
-                    DecisionDueForReviewItemDto.CalculateDaysOverdue(asOf, planned));
-            }, splitOn: "Id,PlannedDecisionDate");
-        return DecisionDueForReviewResponse.FromPage(rows.OfType<DecisionDueForReviewItemDto>().ToList(), totalCount, size);
+                totalCount = total;
+                if (item is null) return null;
+                item.RiskLevel = Enum.TryParse<DecisionRiskLevel>(riskLevel, ignoreCase: true, out var risk) ? risk : null;
+                item.PlannedDecisionDate = new DateTimeOffset(date!.Value, TimeSpan.Zero);
+                item.DaysOverdue = DecisionDueForReviewItemDto.CalculateDaysOverdue(asOf, item.PlannedDecisionDate);
+                return item;
+            }, splitOn: "Id,RiskLevel,PlannedDecisionDate");
+
+        var items = rows.AsList();
+        // An empty page has one null item carrying only the total from the RIGHT JOIN.
+        if (items is [null]) items.Clear();
+        return DecisionDueForReviewResponse.FromPage(items!, checked((int)totalCount), size);
     }
 }

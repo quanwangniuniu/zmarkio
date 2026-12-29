@@ -40,7 +40,7 @@ import ReactFlow, {
 } from 'reactflow';
 import 'reactflow/dist/style.css';
 import DecisionGraphMiniMap from '@/components/decisions/DecisionGraphMiniMap';
-import DecisionMapCard from './DecisionMapCard';
+import DecisionStatusPill from '@/components/decisions/DecisionStatusPill';
 import { layoutDecisionGraphNodes, layoutDecisionGraphNodesAsync } from '@/components/decisions/decisionGraphLayout';
 import {
   clearDecisionGraphPositions,
@@ -207,10 +207,26 @@ const FlowHandle = ({ type, position }: { type: 'source' | 'target'; position: P
 
 const DecisionFlowNode = memo(function DecisionFlowNode({ data, selected }: NodeProps<DecisionNodeData>) {
   return (
-    <DecisionMapCard {...data} selected={selected}>
+    <div
+      className={`relative flex h-[128px] w-[320px] flex-col rounded-xl border bg-white px-4 py-3 text-left shadow-[0_10px_28px_rgba(15,23,42,0.10)] transition ${
+        selected
+          ? 'border-[#7C3AED] ring-2 ring-[#7C3AED]/20'
+          : 'border-slate-200 hover:border-[#3CCED7]/60'
+      }`}
+    >
       <FlowHandle type="target" position={Position.Left} />
       <FlowHandle type="source" position={Position.Right} />
-    </DecisionMapCard>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <DecisionStatusPill status={data.status} />
+        {data.meta ? (
+          <span className="shrink-0 text-[12px] font-semibold tabular-nums text-slate-500">{data.meta}</span>
+        ) : null}
+      </div>
+      <div className="line-clamp-2 text-[16px] font-semibold leading-snug text-slate-950">{data.label}</div>
+      {data.topicLabel ? (
+        <div className="mt-auto truncate pt-1.5 text-[12px] font-medium text-slate-500">{data.topicLabel}</div>
+      ) : null}
+    </div>
   );
 });
 

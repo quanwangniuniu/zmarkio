@@ -1,9 +1,6 @@
 'use client';
 
 import { ChevronRight, Loader2, Maximize2 } from 'lucide-react';
-import { skipToken } from '@reduxjs/toolkit/query/react';
-import { dueForReviewApi } from '@/store/dueForReviewApi';
-import DecisionMapCard from './DecisionMapCard';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
@@ -11,6 +8,7 @@ import DecisionTree, { type DecisionTreeHandle, type DecisionTreeViewMode } from
 import DecisionFullscreenPanel from '@/components/decisions/DecisionFullscreenPanel';
 import DecisionTreeDetailPanel from '@/components/decisions/DecisionTreeDetailPanel';
 import DecisionTreeNavigator from '@/components/decisions/DecisionTreeNavigator';
+import DueForReviewList from '@/components/decisions/DueForReviewList';
 import { nestedProjectPath } from '@/lib/projectNestedRoutes';
 
 const DecisionTreeFlow = dynamic(() => import('@/components/decisions/DecisionTreeFlow'), {
@@ -34,7 +32,7 @@ import {
 } from '@/components/decisions/decisionMapUrlState';
 import { useDecisionMapUrlState } from '@/components/decisions/hooks/useDecisionMapUrlState';
 import { DecisionAPI } from '@/lib/api/decisionApi';
-import type { DecisionGraphEdge, DecisionGraphNode, DecisionGraphResponse } from '@/types/decision';
+import type { DecisionDueForReviewResponse, DecisionGraphEdge, DecisionGraphNode, DecisionGraphResponse } from '@/types/decision';
 
 type DecisionGraphWindow = Window & {
   __decisionGraphZoomIn?: () => void;
@@ -43,6 +41,10 @@ type DecisionGraphWindow = Window & {
 
 interface Props {
   graph: DecisionGraphResponse | null;
+  dueData?: DecisionDueForReviewResponse | null;
+  dueCount?: number;
+  showDue?: boolean;
+  onShowDueChange?: (show: boolean) => void;
   projectId?: number | string | null;
   canEdit: boolean;
   canCreate?: boolean;
@@ -59,6 +61,10 @@ interface Props {
 
 export default function DecisionsGraphSection({
   graph,
+  dueData,
+  dueCount,
+  showDue = false,
+  onShowDueChange,
   projectId,
   canEdit,
   canCreate = false,
@@ -70,10 +76,6 @@ export default function DecisionsGraphSection({
 }: Props) {
   const { timelineMode, fullscreen, fullscreenSelectedId, updateMapUrl } = useDecisionMapUrlState();
 
-  const due = dueForReviewApi.useDueForReviewInfiniteQuery(
-    fullscreen && projectId ? String(projectId) : skipToken,
-  );
-  const duePages = due.currentData?.pages;
   const [collapsed, setCollapsed] = useState(false);
   const [creating, setCreating] = useState(false);
   const [followUpError, setFollowUpError] = useState<{ parentId: number; message: string } | null>(null);
@@ -136,12 +138,15 @@ export default function DecisionsGraphSection({
 
   const selectedGraphNode = useMemo(
     () =>
+      (showDue && fullscreenSelectedId != null
+        ? dueData?.items.find((item) => item.slug === fullscreenSelectedId)
+        : null) ??
       nodes.find(
         (n) =>
           String(n.id) === String(fullscreenSelectedId) ||
           n.slug === fullscreenSelectedId,
       ) ?? null,
-    [nodes, fullscreenSelectedId],
+    [nodes, fullscreenSelectedId, showDue, dueData],
   );
 
   const resolvedSelectedNodeId = useMemo(
@@ -281,6 +286,7 @@ export default function DecisionsGraphSection({
   };
 
   const handleTimelineModeChange = (mode: DecisionMapMode) => {
+    onShowDueChange?.(false);
     setSelectedTopic(mode === 'auto' ? selectedTopic : null);
     setFocusDateKey(null);
     setFocusNodeId(null);
@@ -370,7 +376,7 @@ export default function DecisionsGraphSection({
     mode: 'viewer' as const,
     focusDateKey,
     focusNodeId,
-    timelineGranularity: timelineMode === 'auto' || timelineMode === 'tree' || timelineMode === 'due' ? null : timelineMode,
+    timelineGranularity: timelineMode === 'auto' || timelineMode === 'tree' ? null : timelineMode,
     viewMode: 'topics' as DecisionTreeViewMode,
     onEditDecision,
     onCreateDecision: canCreate ? handleTreeCreateDecision : undefined,
@@ -528,6 +534,7 @@ export default function DecisionsGraphSection({
   };
 
   const closeFullscreen = () => {
+    onShowDueChange?.(false);
     if (provisionalDecisionId != null) {
       void discardProvisionalDecision({ closeFullscreen: true });
       return;
@@ -593,48 +600,22 @@ export default function DecisionsGraphSection({
             onJumpToTopic={jumpToTopic}
             selectedTopic={selectedTopic}
             viewport={fullscreenViewport}
-            dueCount={duePages?.[0]?.totalCount}
             timelineMode={timelineMode}
             onTimelineModeChange={handleTimelineModeChange}
+            showDue={showDue}
+            dueCount={dueCount}
+            onToggleDue={() => onShowDueChange?.(!showDue)}
           />
         </div>
         <div className="relative min-h-0 flex-1">
-          {timelineMode === 'due' ? (
-            <div className="absolute inset-0 overflow-y-auto bg-slate-50 p-5">
-              <div className="mx-auto flex w-fit flex-col items-center gap-4 text-sm text-slate-600">
-                {duePages?.map(page => page.items.map(({ decision, daysOverdue }) => (
-                  <button
-                    key={decision.id}
-                    type="button"
-                    onClick={() => handleSelectNode(decision.id)}
-                    aria-pressed={resolvedSelectedNodeId === decision.id}
-                  >
-                    <DecisionMapCard
-                      label={decision.title?.trim() || 'Untitled decision'}
-                      status={decision.status}
-                      selected={resolvedSelectedNodeId === decision.id}
-                      daysOverdue={daysOverdue}
-                    />
-                  </button>
-                )))}
-                {due.isFetching ? (
-                  <p role="status">Loading decisions…</p>
-                ) : due.isError || !projectId ? (
-                  <div role="alert">
-                    Could not load decisions due for review.
-                    {projectId && <button type="button" className="ml-2 underline" onClick={() =>
-                      due.direction === 'forward' ? due.fetchNextPage() : due.refetch()
-                    }>Retry</button>}
-                  </div>
-                ) : due.hasNextPage ? (
-                  <button type="button" className="rounded-md border bg-white px-4 py-2" onClick={() => due.fetchNextPage()}>
-                    Load more
-                  </button>
-                ) : duePages?.[0]?.totalCount === 0 ? (
-                  <p>No decisions due for review.</p>
-                ) : null}
-              </div>
-            </div>
+          {showDue ? (
+            <DueForReviewList
+              dueData={dueData}
+              onSelect={(slug) => {
+                setStartInEditMode(false);
+                updateMapUrl({ decisionId: slug });
+              }}
+            />
           ) : !mapDataReady ? (
             <div className="flex h-full min-h-[240px] items-center justify-center text-sm text-gray-500">
               <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />

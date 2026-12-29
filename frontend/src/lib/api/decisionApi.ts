@@ -145,13 +145,24 @@ export const DecisionAPI = {
     );
     return response.data as unknown as { items?: any[] } | any[];
   },
-  listDueForReview: async (projectId: string, pageToken: string | null) => {
-    const context = withProject(projectId);
-    const response = await api.get<DecisionDueForReviewResponse>('/api/decisions/due_for_review', {
-      ...context,
-      params: { ...context.params, pageToken },
-    });
-    return response.data;
+  listDueForReview: async (
+    projectId: number | string,
+    countOnly = false,
+  ): Promise<DecisionDueForReviewResponse> => {
+    const base = withProject(projectId);
+    const items: DecisionDueForReviewResponse['items'] = [];
+    let pageToken = '0';
+
+    while (true) {
+      const { data } = await api.get<DecisionDueForReviewResponse>('/api/decisions/due_for_review', {
+        ...base,
+        params: { ...base.params, pageSize: countOnly ? 1 : 100, pageToken },
+      });
+      if (countOnly) return data;
+      items.push(...data.items);
+      if (!data.nextPageToken) return { ...data, items };
+      pageToken = data.nextPageToken;
+    }
   },
   listDecisions: async (
     projectId: number | string,

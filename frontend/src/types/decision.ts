@@ -187,12 +187,6 @@ export interface DecisionListItem {
   agentSessionId?: string | null;
 }
 
-export interface DecisionDueForReviewResponse {
-  items: { decision: DecisionListItem; plannedDecisionDate: string; daysOverdue: number }[];
-  totalCount: number;
-  nextPageToken: string | null;
-}
-
 export interface DecisionListResponse {
   items: DecisionListItem[];
   nextPageToken?: string | null;
@@ -277,6 +271,23 @@ export interface DecisionReviewPayload {
   outcomeText: string;
   reflectionText: string;
   decisionQuality: DecisionQuality;
+}
+
+export interface DecisionDueForReviewResponse {
+  items: {
+    id: number;
+    slug: string;
+    projectSeq: number;
+    title: string | null;
+    status: DecisionStatus;
+    riskLevel: DecisionRiskLevel | null;
+    projectId: number;
+    hasReviews: boolean;
+    plannedDecisionDate: string;
+    daysOverdue: number;
+  }[];
+  totalCount: number;
+  nextPageToken: string | null;
 }
 
 export interface DecisionValidationErrorDetail {
