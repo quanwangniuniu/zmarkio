@@ -3,12 +3,16 @@ import { render as rtlRender, screen, waitFor } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { makeStore } from '@/store';
 import DecisionHistorySection from '@/components/decisions/detail/DecisionHistorySection';
-import { DecisionAPI } from '@/lib/api/decisionApi';
+import api from '@/lib/api';
 import { DecisionStatusCode, type DecisionHistoryItem } from '@/types/decision';
 
-jest.mock('@/lib/api/decisionApi', () => ({ DecisionAPI: { listDecisionHistory: jest.fn() } }));
+jest.mock('@/lib/api', () => ({ __esModule: true, default: { request: jest.fn() } }));
 
-const listDecisionHistory = DecisionAPI.listDecisionHistory as jest.Mock;
+const request = api.request as jest.Mock;
+const historyRequest = expect.objectContaining({
+  url: '/api/decisions/4/history/',
+  params: { project_id: 10 },
+});
 
 const render = (ui: React.ReactElement) => {
   const store = makeStore();
@@ -30,7 +34,7 @@ beforeEach(() => {
 });
 
 it('shows every transition with its actor', async () => {
-  listDecisionHistory.mockResolvedValueOnce([item(3, 'Ada Lovelace'), item(2, 'Ada Lovelace'), item(1, null)]);
+  request.mockResolvedValueOnce({ data: [item(3, 'Ada Lovelace'), item(2, 'Ada Lovelace'), item(1, null)] });
 
   render(<DecisionHistorySection decisionId={4} projectId={10} />);
 
@@ -38,11 +42,11 @@ it('shows every transition with its actor', async () => {
   expect(screen.getByText(/System/)).toBeInTheDocument();
   expect(screen.getAllByRole('listitem')).toHaveLength(3);
   expect(screen.getAllByText('Committed')).toHaveLength(3);
-  expect(listDecisionHistory).toHaveBeenCalledWith(4, 10);
+  expect(request).toHaveBeenCalledWith(historyRequest);
 });
 
 it('shows the empty state when there are no transitions', async () => {
-  listDecisionHistory.mockResolvedValueOnce([]);
+  request.mockResolvedValueOnce({ data: [] });
 
   render(<DecisionHistorySection decisionId={4} projectId={10} />);
 
@@ -50,21 +54,21 @@ it('shows the empty state when there are no transitions', async () => {
 });
 
 it('reloads when refreshKey changes', async () => {
-  listDecisionHistory.mockResolvedValue([item(1, 'Ada Lovelace')]);
+  request.mockResolvedValue({ data: [item(1, 'Ada Lovelace')] });
 
   const { rerender } = render(<DecisionHistorySection decisionId={4} projectId={10} refreshKey="DRAFT" />);
-  await waitFor(() => expect(listDecisionHistory).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
 
   rerender(<DecisionHistorySection decisionId={4} projectId={10} refreshKey="COMMITTED" />);
-  await waitFor(() => expect(listDecisionHistory).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
 });
 
 it('does not request history until the project id is known', async () => {
-  listDecisionHistory.mockResolvedValue([item(1, 'Ada Lovelace')]);
+  request.mockResolvedValue({ data: [item(1, 'Ada Lovelace')] });
 
   const { rerender } = render(<DecisionHistorySection decisionId={4} projectId={null} />);
-  expect(listDecisionHistory).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalled();
 
   rerender(<DecisionHistorySection decisionId={4} projectId={10} />);
-  await waitFor(() => expect(listDecisionHistory).toHaveBeenCalledWith(4, 10));
+  await waitFor(() => expect(request).toHaveBeenCalledWith(historyRequest));
 });

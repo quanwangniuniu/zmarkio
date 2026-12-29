@@ -1,20 +1,29 @@
-import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query/react';
-import { DecisionAPI } from '@/lib/api/decisionApi';
+import { createApi, type BaseQueryFn } from '@reduxjs/toolkit/query/react';
+import type { AxiosRequestConfig } from 'axios';
+import api from '@/lib/api';
 import { getApiErrorDetail } from '@/lib/api/errorMessage';
 import type { DecisionHistoryArgs, DecisionHistoryItem } from '@/types/decision';
 
+// Goes through the shared axios instance so auth headers and token refresh still apply.
+const axiosBaseQuery: BaseQueryFn<AxiosRequestConfig, unknown, string> = async (config) => {
+  try {
+    const response = await api.request(config);
+    return { data: response.data };
+  } catch (error) {
+    return { error: getApiErrorDetail(error, 'Request failed') };
+  }
+};
+
 export const decisionHistoryApi = createApi({
   reducerPath: 'decisionHistoryApi',
-  baseQuery: fakeBaseQuery<string>(),
+  baseQuery: axiosBaseQuery,
   endpoints: (builder) => ({
     listDecisionHistory: builder.query<DecisionHistoryItem[], DecisionHistoryArgs>({
-      queryFn: async ({ decisionId, projectId }) => {
-        try {
-          return { data: await DecisionAPI.listDecisionHistory(decisionId, projectId) };
-        } catch (error) {
-          return { error: getApiErrorDetail(error, 'Failed to load decision history') };
-        }
-      },
+      query: ({ decisionId, projectId }) => ({
+        url: `/api/decisions/${decisionId}/history/`,
+        headers: { 'x-project-id': projectId },
+        params: { project_id: projectId },
+      }),
     }),
   }),
 });
