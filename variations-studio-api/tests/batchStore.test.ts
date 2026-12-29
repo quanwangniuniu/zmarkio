@@ -135,17 +135,39 @@ it('clears previews on a fatal error and ignores late results', async () => {
   });
 });
 
-it('renews while running and isolates a reused ID from expired callbacks', async () => {
-  const token = randomUUID();
-  const owner = await start(input, token);
-  const { data, lease } = store.batchKeys(input);
-  const ttl = () => withStudioRedis(client => client.pTTL(data));
-  await withStudioRedis(client => client.pExpire(data, 5000));
-  expect(await store.renew(input, token)).toBe(true);
-  expect(await ttl()).toBeGreaterThan(600_000);
-  expect(await withStudioRedis(client => client.pTTL(lease))).toBeGreaterThan(0);
+it('renews the lease and recovery keys on heartbeat and isolates a reused ID from stale callbacks', async () => {
+  const { data, lease, latest } = store.batchKeys(input);
+  const expectTtl = (actual: number, expected: number) => {
+    expect(actual).toBeGreaterThanOrEqual(expected - 2_000);
+    expect(actual).toBeLessThanOrEqual(expected);
+  };
+  const intervals = jest.spyOn(globalThis, 'setInterval');
+  const cancellations = jest.spyOn(globalThis, 'clearInterval');
+  let owner;
+  try {
+    owner = await start();
+    const index = intervals.mock.calls.findIndex(([, delay]) => delay === 10_000);
+    expect(index).toBeGreaterThanOrEqual(0);
+    const [heartbeat] = intervals.mock.calls[index];
+
+    // Run the scheduled callback without advancing the clock used by the Redis connection.
+    await withStudioRedis(client => client.multi()
+      .pExpire(lease, 5_000).pExpire(data, 5_000).pExpire(latest, 5_000).exec());
+    await heartbeat();
+    expect(cancellations).not.toHaveBeenCalledWith(intervals.mock.results[index].value);
+    const [leaseTtl, dataTtl, latestTtl] = await withStudioRedis(client => client.multi()
+      .pTTL(lease).pTTL(data).pTTL(latest).execTyped());
+    expectTtl(leaseTtl, 30_000);
+    expectTtl(dataTtl, 630_000);
+    expectTtl(latestTtl, 630_000);
+  } finally {
+    cancellations.mockRestore();
+    intervals.mockRestore();
+  }
+
   await owner.finish(success);
-  expect(await ttl()).toBeLessThanOrEqual(600_000);
+  expect(await withStudioRedis(client => client.exists(lease))).toBe(0);
+  expectTtl(await withStudioRedis(client => client.pTTL(data)), 600_000);
   expect((await getGenerationBatch(input))?.state.status).toBe('completed');
   await withStudioRedis(client => client.pExpire(data, 0));
   expect(await getGenerationBatch(input)).toBeUndefined();

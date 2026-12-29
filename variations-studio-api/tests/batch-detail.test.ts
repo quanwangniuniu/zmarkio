@@ -12,7 +12,7 @@ import {
   type StudioFixture,
   type TestVariation,
 } from './support/fixtures';
-import { batchStatus, readLatestBatch } from './support/generation';
+import { batchStatus, expectBatchReceipt, readLatestBatch } from './support/generation';
 import { readJson, studioRequest } from './support/requests';
 import { accessToken } from './support/tokens';
 
@@ -118,9 +118,7 @@ describe('generation status', () => {
   it('returns current drafts without reconstructing missing statistics for a historical batch', async () => {
     // No creative_id: only a known batch can succeed without resolving the source again.
     expect((await retry(batchId, fixture.projectB)).status).toBe(403);
-    const accepted = await retry(batchId.toUpperCase());
-    expect(accepted.status).toBe(202);
-    expect(await readJson(accepted)).toEqual({ batch_id: batchId });
+    await expectBatchReceipt(await retry(batchId.toUpperCase()), batchId);
     const response = await batchStatus(batchId.toUpperCase(), token, fixture.projectA);
     expect(response.status).toBe(200);
     expect(await readJson(response)).toMatchObject({
@@ -144,9 +142,7 @@ describe('generation status', () => {
       UPDATE ${tenantTable(fixture.schema, VARIATION_TABLE)} SET is_deleted = true WHERE id = ${row.id}
     `;
 
-    const accepted = await retry(id);
-    expect(accepted.status).toBe(202);
-    expect(await readJson(accepted)).toEqual({ batch_id: id });
+    await expectBatchReceipt(await retry(id), id);
     const status = await batchStatus(id, token, fixture.projectA);
     expect(status.status).toBe(200);
     expect(await readLatestBatch(token, fixture.projectA)).toMatchObject({ batch_id: id, count: 1, results: [{ id: Number(row.id) }] });

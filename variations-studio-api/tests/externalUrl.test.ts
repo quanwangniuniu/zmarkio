@@ -12,7 +12,7 @@ import {
   teardownStudioFixture,
   type StudioFixture,
 } from './support/fixtures';
-import { batchStatus, finishedBatch, interruptBatch } from './support/generation';
+import { batchStatus, expectBatchReceipt, finishedBatch, interruptBatch } from './support/generation';
 import { readJson, studioRequest } from './support/requests';
 import { accessToken } from './support/tokens';
 
@@ -99,9 +99,7 @@ describe('resuming an external URL batch', () => {
     expect(await findBatchVariations(fixture.schema, fixture.projectA, batchId)).toHaveLength(0);
     expect(ollamaMock).not.toHaveBeenCalled();
 
-    const stale = await resume();
-    expect(stale.status).toBe(202);
-    expect(await readJson(stale)).toEqual({ batch_id: batchId });
+    await expectBatchReceipt(await resume(), batchId);
     expect(await status()).toEqual(stopped);
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
@@ -156,9 +154,7 @@ describe('generate with source_mode=external_url', () => {
     const response = await generateExternal(request);
     try {
       expect(response.status).toBe(202);
-      const retry = await generateExternal(request);
-      expect(retry.status).toBe(202);
-      expect(await readJson(retry)).toEqual(request);
+      await expectBatchReceipt(await generateExternal(request), request.batch_id);
       const progress = await batchStatus(request.batch_id, token, fixture.projectA);
       expect(await readJson(progress)).toMatchObject({
         ...request, status: 'running', count_completed: 0, results: [],
@@ -181,9 +177,7 @@ describe('generate with source_mode=external_url', () => {
     expect(batch).toMatchObject({ ...request, status: 'completed' });
 
     fetchMock.mockRejectedValue(new ApiError(400, 'URL host resolves to a non-public address'));
-    const retry = await generateExternal(request);
-    expect(retry.status).toBe(202);
-    expect(await readJson(retry)).toEqual(request);
+    await expectBatchReceipt(await generateExternal(request), request.batch_id);
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     const fresh = { batch_id: randomUUID() };

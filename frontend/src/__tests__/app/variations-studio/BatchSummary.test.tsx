@@ -689,6 +689,15 @@ it('generates with the first registered platform and opens reviewed drafts on th
   expect(screen.getByRole('combobox', { name: 'Platform' })).toHaveValue('other');
 });
 
+const appendedDraft = { ...metaDraft, id: 8, slug: 'appended', fields: { ...metaCopy, headline: 'Appended headline' } };
+
+async function renderStudioForLatest() {
+  const post = jest.spyOn(api, 'post').mockResolvedValue({ data: {} });
+  render(<VariationsStudioPage />);
+  await screen.findByRole('textbox', { name: 'Headline' });
+  return post;
+}
+
 async function editFirstCard() {
   render(<VariationsStudioPage />);
   await screen.findByRole('textbox', { name: 'Headline' });
@@ -733,9 +742,7 @@ it.each([
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Generate 1 more' })); });
   const latest = await openDraftList();
   const batch_id = attempts[1].batch_id!;
-  const appended = {
-    ...metaDraft, id: 8, batch_id, slug: 'appended', fields: { ...metaCopy, headline: 'Appended headline' },
-  };
+  const appended = { ...appendedDraft, batch_id };
   const results = saved ? [appended] : [];
   let releaseLatest!: () => void;
   get.mockImplementationOnce(() => new Promise(resolve => {
@@ -779,7 +786,7 @@ it('keeps the edited card and the original poll when Latest batch finds the acti
       .mockResolvedValueOnce({ data: { batch_id, results: [], count: 0 } });
     return acceptBatch(body, {
       count_requested: 3, count_succeeded: 1, count_failed: 2, failed_indices: [0, 1],
-      results: [{ ...metaDraft, id: 8, slug: 'appended', fields: { ...metaCopy, headline: 'Appended headline' } }],
+      results: [appendedDraft],
     });
   });
   const count = await editFirstCard();
@@ -810,12 +817,10 @@ it('keeps the edited card and the original poll when Latest batch finds the acti
 it.each([
   { batch: runningBatch, message: 'Third preview' },
   { batch: { ...failedBatch, status: 'failed', count_completed: 2, error: 'No drafts generated' }, message: 'No drafts generated' },
-])('resumes a $batch.status latest batch without submitting it again', async ({ batch, message }) => {
+])('opens a $batch.status latest batch without submitting it again', async ({ batch, message }) => {
   const batch_id = '06047696-ec39-45e9-80b1-4920ea8b08cc';
   const get = jest.mocked(api.get);
-  const post = jest.spyOn(api, 'post').mockResolvedValue({ data: {} });
-  render(<VariationsStudioPage />);
-  await screen.findByRole('textbox', { name: 'Headline' });
+  const post = await renderStudioForLatest();
   get.mockResolvedValueOnce({ data: { results: [], count: 0 } })
     .mockResolvedValueOnce({ data: { batch_id, results: [], count: 0 } })
     .mockResolvedValueOnce({ data: { ...batch, batch_id, platform: 'meta' } });
@@ -849,9 +854,7 @@ it.each([
   fireEvent.click(screen.getByRole('button', { name: 'Generate 1 more' }));
   await screen.findByRole('button', { name: 'Retry submission' });
   const appendedId = attempts[1].batch_id!;
-  const appended = {
-    ...metaDraft, id: 8, batch_id: appendedId, slug: 'appended', fields: { ...metaCopy, headline: 'Appended headline' },
-  };
+  const appended = { ...appendedDraft, batch_id: appendedId };
   get.mockResolvedValueOnce({ data: { results: [metaDraft], count: 1 } })
     .mockResolvedValueOnce({ data: { batch_id: appendedId, results: saved ? [appended] : [], count: saved ? 1 : 0 } });
   if (editRow) get.mockResolvedValueOnce({ data: { batch_id: appendedId, results: [], count: 0 } });
@@ -893,9 +896,7 @@ async function openDraftList() {
 }
 
 async function findInterruptedBatch(retry_until: number | null) {
-  const post = jest.spyOn(api, 'post').mockResolvedValue({ data: {} });
-  render(<VariationsStudioPage />);
-  await screen.findByRole('textbox', { name: 'Headline' });
+  const post = await renderStudioForLatest();
   const latest = await openDraftList();
   const batch = { ...runningBatch, ...latestEmpty, platform: 'meta', status: 'interrupted', retry_until };
   jest.mocked(api.get).mockResolvedValueOnce({ data: latestEmpty }).mockResolvedValueOnce({ data: batch });
@@ -1006,14 +1007,26 @@ it('preserves the edit and append through Latest, a double click and a lost resu
   const resume = await screen.findByRole('button', { name: 'Resume batch' });
   expect(confirm).not.toHaveBeenCalled();
   expect(screen.getByDisplayValue('Unsaved edit')).toBeVisible();
-  post.mockClear().mockRejectedValueOnce({ isAxiosError: true, code: 'ECONNABORTED' });
-  get.mockResolvedValueOnce({ data: batch });
+  const progress = () => screen.getByRole('progressbar', { name: 'Batch progress' });
+  expect(progress()).toHaveAttribute('value', '1');
+  let loseReceipt!: () => void;
+  post.mockClear().mockImplementationOnce(() => new Promise((_, reject) => {
+    loseReceipt = () => reject({ isAxiosError: true, code: 'ECONNABORTED' });
+  }));
+  get.mockResolvedValueOnce({ data: { ...batch, count_completed: 1, items: [null, null, batch.items[2]] } });
   acceptBatch(batch, {
     count_requested: 3, count_succeeded: 1, count_failed: 2, failed_indices: [0, 1],
-    results: [{ ...metaDraft, id: 8, slug: 'appended', fields: { ...metaCopy, headline: 'Appended headline' } }],
+    results: [appendedDraft],
   });
   jest.useFakeTimers();
   await act(async () => { fireEvent.click(resume); fireEvent.click(resume); });
+  expect(screen.getByText('Checking batch…')).toBeVisible();
+  expect(screen.getByText('No copy returned')).toBeVisible();
+  expect(progress()).toHaveAttribute('value', '1');
+  await act(async () => loseReceipt());
+  expect(screen.getByText('1 of 3 completed')).toBeVisible();
+  expect(screen.queryByText('No copy returned')).not.toBeInTheDocument();
+  expect(progress()).toHaveAttribute('value', '1');
   expect(screen.getByText('Third preview')).toBeVisible();
   expect(screen.queryByRole('button', { name: /Resume batch|Retry submission/ })).not.toBeInTheDocument();
   await act(async () => { jest.advanceTimersByTime(2000); });
@@ -1078,9 +1091,7 @@ it.each([false, true])('asks once before clearing an edited card for a different
 it('protects edits to a row filtered out of AI Drafts until its original text is restored', async () => {
   const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
   const get = jest.mocked(api.get);
-  jest.spyOn(api, 'post').mockResolvedValue({ data: {} });
-  render(<VariationsStudioPage />);
-  await screen.findByRole('textbox', { name: 'Headline' });
+  await renderStudioForLatest();
   const latest = await openDraftList();
   fireEvent.click(screen.getByRole('button', { name: 'Edit draft 7' }));
   fireEvent.change(screen.getByRole('textbox', { name: 'Headline' }), { target: { value: 'Unsent row' } });
@@ -1101,9 +1112,7 @@ it('protects edits to a row filtered out of AI Drafts until its original text is
 
 it('checks edits made while the Latest batch request is pending', async () => {
   const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
-  jest.spyOn(api, 'post').mockResolvedValue({ data: {} });
-  render(<VariationsStudioPage />);
-  await screen.findByRole('textbox', { name: 'Headline' });
+  await renderStudioForLatest();
   const latest = await openDraftList();
   fireEvent.click(screen.getByRole('button', { name: 'Edit draft 7' }));
   let finish!: () => void;
@@ -1121,9 +1130,7 @@ it('checks edits made while the Latest batch request is pending', async () => {
 it('clears the creative filter but keeps status and source when finding the latest saved batch', async () => {
   const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
   const get = jest.mocked(api.get);
-  jest.spyOn(api, 'post').mockResolvedValue({ data: {} });
-  render(<VariationsStudioPage />);
-  await screen.findByRole('textbox', { name: 'Headline' });
+  await renderStudioForLatest();
   get.mockResolvedValueOnce({ data: { results: [], count: 0 } })
     .mockResolvedValueOnce({ data: { results: [], count: 0 } });
   fireEvent.click(screen.getByRole('button', { name: 'AI Drafts' }));

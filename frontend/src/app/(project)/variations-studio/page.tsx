@@ -1092,13 +1092,13 @@ function BatchProgress({ progress, pending, reconnecting, platforms, onResume, o
   onClear?: () => void;
 }) {
   const spec = platforms?.find((platform) => platform.id === progress?.platform);
-  const interrupted = !pending && progress?.status === "interrupted" ? progress : null;
+  const interrupted = progress?.status === "interrupted" ? progress : null;
   const ready = interrupted?.items.filter((item) => item?.status === "preview").length;
   return (
     <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
       <div className="flex items-start justify-between gap-3">
         <div role="status">
-          {interrupted ? (
+          {!pending && interrupted ? (
             <>
               <h2 className="text-[15px] font-semibold text-amber-900">Generation was interrupted.</h2>
               <p className="mt-1 text-sm text-slate-600">

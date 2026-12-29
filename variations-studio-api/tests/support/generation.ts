@@ -53,12 +53,17 @@ export async function readLatestBatch(token: string, projectId: bigint) {
   return readJson(response);
 }
 
+export async function expectBatchReceipt(response: Response, id?: string) {
+  expect(response.status).toBe(202);
+  const accepted = await readJson(response);
+  expect(accepted).toEqual({ batch_id: id ?? expect.any(String) });
+  return accepted;
+}
+
 export async function finishedBatch(
   response: Response, token: string, projectId: bigint, expected = ['completed', 'failed'],
 ) {
-  expect(response.status).toBe(202);
-  const accepted = await readJson(response);
-  expect(accepted).toEqual({ batch_id: expect.any(String) });
+  const accepted = await expectBatchReceipt(response);
   const deadline = Date.now() + 10_000;
   do {
     const status = await batchStatus(String(accepted.batch_id), token, projectId);

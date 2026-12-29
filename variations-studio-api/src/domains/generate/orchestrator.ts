@@ -375,6 +375,9 @@ async function startGeneration(
       code: error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : undefined,
       sqlState: typeof sqlState === 'string' && /^[0-9A-Z]{5}$/.test(sqlState) ? sqlState : undefined,
     });
+    if (previews?.some(Boolean) && error instanceof OllamaError && error.code === 'configuration') {
+      return batch.interrupt(error.message);
+    }
     await batch.fail(error instanceof OllamaError ? error.message : 'Batch generation failed.');
   }).catch(() => {
     // The store logs unavailable writes. Let the lease expire if failure reporting also failed.
