@@ -243,6 +243,7 @@ export async function readCreateValues(
       platform: readPlatform(body, false),
       title: readText(body, "title"),
       similarity: readNumber(body, "similarity", 0, 1),
+      match: readObject(body, "match"),
     };
   }
 

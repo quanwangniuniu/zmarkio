@@ -13,8 +13,11 @@ export {
 } from './prompts';
 
 export {
+  EMBEDDING_DIMENSIONS,
   OllamaError,
   callOllamaJson,
+  callOllamaStructured,
+  embedTexts,
   getOllamaConfig,
   getOllamaErrorMessage,
 } from './providers/ollama';
