@@ -1,10 +1,13 @@
 import api, { LLM_BATCH_TIMEOUT_MS } from '@/lib/api';
 import type {
+  FindSimilarResponse,
   LibraryContent,
   LibraryItemByKind,
   LibraryKind,
   LibraryListParams,
   LibraryListResult,
+  LibrarySource,
+  WeightPreset,
 } from '@/types/contentLibrary';
 
 const BASE = '/api/ad_copy_variation/library';
@@ -45,6 +48,28 @@ export async function applyLibraryPattern(
   body: { brief: string; platform?: string }
 ): Promise<LibraryContent> {
   const { data } = await api.post<LibraryContent>(`${BASE}/patterns/${id}/apply/`, body, {
+    timeout: LLM_BATCH_TIMEOUT_MS,
+  });
+  return data;
+}
+
+export async function analyseLibrarySource(id: number): Promise<LibrarySource> {
+  const { data } = await api.post<LibrarySource>(`${BASE}/sources/${id}/analyse/`, {}, {
+    timeout: LLM_BATCH_TIMEOUT_MS,
+  });
+  return data;
+}
+
+export async function findSimilarContent(
+  id: number,
+  params: { preset: WeightPreset; same_platform: boolean }
+): Promise<FindSimilarResponse> {
+  const { data } = await api.get<FindSimilarResponse>(`${BASE}/sources/${id}/find-similar/`, { params });
+  return data;
+}
+
+export async function promoteSimilarContent(id: number): Promise<LibrarySource> {
+  const { data } = await api.post<LibrarySource>(`${BASE}/similar/${id}/promote/`, {}, {
     timeout: LLM_BATCH_TIMEOUT_MS,
   });
   return data;

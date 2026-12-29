@@ -1,10 +1,13 @@
 import api, { LLM_BATCH_TIMEOUT_MS } from '@/lib/api';
 import {
+  analyseLibrarySource,
   applyLibraryPattern,
   createLibraryItem,
   deleteLibraryItem,
+  findSimilarContent,
   libraryErrorMessage,
   listLibraryItems,
+  promoteSimilarContent,
 } from '@/lib/api/contentLibraryApi';
 
 jest.mock('@/lib/api', () => ({
@@ -43,6 +46,21 @@ it('applies a pattern with the generation timeout', async () => {
   expect(mockApi.post).toHaveBeenCalledWith(
     `${BASE}/patterns/5/apply/`, { brief: 'New brief', platform: 'meta' }, { timeout: LLM_BATCH_TIMEOUT_MS }
   );
+});
+
+it('analyses, finds similar content and promotes a result', async () => {
+  mockApi.post.mockResolvedValue({ data: { id: 3 } });
+  mockApi.get.mockResolvedValueOnce({ data: { results: [], analysed_count: 0, message: 'Too few' } });
+
+  await analyseLibrarySource(3);
+  await findSimilarContent(3, { preset: 'market', same_platform: true });
+  await promoteSimilarContent(40);
+
+  expect(mockApi.post).toHaveBeenCalledWith(`${BASE}/sources/3/analyse/`, {}, { timeout: LLM_BATCH_TIMEOUT_MS });
+  expect(mockApi.get).toHaveBeenCalledWith(`${BASE}/sources/3/find-similar/`, {
+    params: { preset: 'market', same_platform: true },
+  });
+  expect(mockApi.post).toHaveBeenCalledWith(`${BASE}/similar/40/promote/`, {}, { timeout: LLM_BATCH_TIMEOUT_MS });
 });
 
 it('reads the server message from an error', () => {
