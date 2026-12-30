@@ -10,6 +10,7 @@ import {
   teardownStudioFixture,
   type StudioFixture,
 } from './support/fixtures';
+import { finishedBatch } from './support/generation';
 import { readJson, studioRequest } from './support/requests';
 import { testTextSpec } from './support/textPlatform';
 import { accessToken } from './support/tokens';
@@ -68,6 +69,12 @@ function customBody(overrides: Record<string, unknown> = {}) {
 }
 
 describe('generate input validation', () => {
+  it.each(['not-a-uuid', 17])('rejects invalid batch_id %j', async (batch_id) => {
+    const response = await generateRequest(customBody({ batch_id }));
+    expect(response.status).toBe(400);
+    expect(await readJson(response)).toEqual({ error: 'batch_id must be a UUID' });
+  });
+
   it('rejects an unknown source_mode', async () => {
     const response = await generateRequest(customBody({ source_mode: 'telepathy' }));
 
@@ -151,8 +158,7 @@ describe('generate creative ownership', () => {
       customBody({ source_mode: 'existing', creative_id: Number(fixture.creativeA) })
     );
 
-    expect(response.status).toBe(200);
-    const payload = await readJson(response);
+    const payload = await finishedBatch(response, token, fixture.projectA);
     expect(payload).toMatchObject({ count_succeeded: 1, count_failed: 0 });
 
     const results = payload.results as { id: number }[];

@@ -105,7 +105,7 @@ function isBlockedIp(address: string, family: number): boolean {
   return true;
 }
 
-function assertSafeUrl(rawUrl: string): URL {
+export function assertSafeUrl(rawUrl: string): URL {
   let url: URL;
 
   try {

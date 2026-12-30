@@ -15,7 +15,10 @@ import { tenantTable } from '@/lib/tenant';
 import { VARIATION_TABLE } from '@/lib/variationSchema';
 import { callOllamaJson } from '@/src/ai/providers/ollama';
 
+import { findBatchVariations } from '@/lib/variationStore';
+
 import { createTestVariation, setupStudioFixture, teardownStudioFixture, type StudioFixture } from './support/fixtures';
+import { finishedBatch, interruptBatch } from './support/generation';
 import { readJson, studioRequest } from './support/requests';
 import { accessToken } from './support/tokens';
 
@@ -36,6 +39,7 @@ const COPY = { hook: 'Generated hook', headline: 'Generated headline', descripti
 
 type AuditEvent = {
   id: string; action: string; variation_id: string; project_id: string | null;
+  actor_id: string | null; request_route: string;
   model_digest: string | null; before_snapshot: Record<string, unknown> | null;
 };
 
@@ -73,10 +77,33 @@ function manualBody(project: bigint, headline: string) {
 async function auditEvents(variationId: bigint | string | number) {
   return prisma.$queryRaw<AuditEvent[]>`
     SELECT id::text AS id, action, variation_id::text AS variation_id,
-           project_id::text AS project_id, model_digest, before_snapshot
+           project_id::text AS project_id, actor_id::text AS actor_id, request_route,
+           model_digest, before_snapshot
     FROM ${tenantTable(fixture.schema, AUDIT_TABLE)} AS audit_event
     WHERE audit_event.variation_id = ${BigInt(variationId)}
     ORDER BY audit_event.id`;
+}
+
+async function hasAuditEventsForBatch(batchId: string) {
+  const [row] = await prisma.$queryRaw<{ present: boolean }[]>`
+    SELECT EXISTS (
+      SELECT 1 FROM ${tenantTable(fixture.schema, AUDIT_TABLE)}
+      WHERE batch_id = ${batchId}::uuid
+    ) AS present`;
+  return row.present;
+}
+
+function generateCustom(extra: Record<string, unknown> = {}) {
+  return generate(studioRequest('/api/ad_copy_variation/variations/generate/', {
+    token, body: { project_id: String(fixture.projectA), source_mode: 'custom', base_copy: COPY, ...extra },
+  }));
+}
+
+async function generateAndFinish(extra: Record<string, unknown> = {}) {
+  const response = await generateCustom(extra);
+  const body = await finishedBatch(response, token, fixture.projectA, ['completed']);
+  if (extra.batch_id) expect(body.batch_id).toBe(extra.batch_id);
+  return body;
 }
 
 async function variationSnapshot(id: bigint) {
@@ -90,12 +117,15 @@ async function variationSnapshot(id: bigint) {
 }
 // tests for the audit events
 it('records generate audit events with the model digest', async () => {
-  const response = await generate(studioRequest('/api/ad_copy_variation/variations/generate/', {
-    token, body: { project_id: String(fixture.projectA), source_mode: 'custom', base_copy: COPY },
-  }));
-  const [row] = (await readJson(response)).results as Array<{ id: number }>;
+  const body = await generateAndFinish();
+  const [row] = body.results as Array<{ id: number }>;
+  expect(await variationSnapshot(BigInt(row.id))).toEqual(expect.objectContaining({ model_digest: DIGEST }));
   expect(await auditEvents(row.id)).toEqual([
-    expect.objectContaining({ action: 'generate', model_digest: DIGEST }),
+    expect.objectContaining({
+      action: 'generate', model_digest: DIGEST,
+      actor_id: String(fixture.memberUserId),
+      request_route: '/api/ad_copy_variation/variations/generate/',
+    }),
   ]);
 });
 
@@ -107,11 +137,7 @@ it('generates variations with a null model digest when digest lookup fails', asy
     return originalFetch(input, init);
   });
   try {
-    const response = await generate(studioRequest('/api/ad_copy_variation/variations/generate/', {
-      token, body: { project_id: String(fixture.projectA), source_mode: 'custom', base_copy: COPY },
-    }));
-    expect(response.status).toBe(200);
-    const body = await readJson(response);
+    const body = await generateAndFinish();
     expect(body.count_succeeded).toBe(1);
     const [row] = body.results as Array<{ id: number }>;
     expect(await variationSnapshot(BigInt(row.id))).toEqual(expect.objectContaining({ model_digest: null }));
@@ -120,6 +146,62 @@ it('generates variations with a null model digest when digest lookup fails', asy
     ]);
   } finally {
     fetchMock.mockImplementation(originalFetch);
+  }
+});
+
+it('does not duplicate saved variations or audit events when a completed batch is retried', async () => {
+  const batchId = randomUUID();
+  const body = await generateAndFinish({ batch_id: batchId });
+  const [row] = body.results as Array<{ id: number }>;
+  const firstEvents = await auditEvents(row.id);
+  expect(firstEvents).toHaveLength(1);
+
+  const replay = await generateCustom({ batch_id: batchId });
+  expect(await finishedBatch(replay, token, fixture.projectA)).toMatchObject({
+    batch_id: batchId, status: 'completed',
+  });
+  expect(await findBatchVariations(fixture.schema, fixture.projectA, batchId)).toHaveLength(1);
+  expect(await auditEvents(row.id)).toEqual(firstEvents);
+});
+
+it('records the original requester on resumed generation without duplicating audit events', async () => {
+  const { batchId, resume } = await interruptBatch(fixture, token, {
+    userId: fixture.memberUserId, source_mode: 'custom', instruction: '', base_copy: COPY,
+  }, [null]);
+  const done = await finishedBatch(await resume(), token, fixture.projectA);
+  const rows = await findBatchVariations(fixture.schema, fixture.projectA, batchId);
+  expect(done).toMatchObject({ batch_id: batchId, status: 'completed', count_succeeded: 1 });
+  expect(rows).toHaveLength(1);
+  const events = await auditEvents(rows[0].id);
+  expect(events).toEqual([
+    expect.objectContaining({
+      action: 'generate', model_digest: DIGEST,
+      actor_id: String(fixture.memberUserId),
+      request_route: '/api/ad_copy_variation/variations/batch/[batch_id]/retry/',
+    }),
+  ]);
+
+  expect(await finishedBatch(await resume(), token, fixture.projectA)).toMatchObject({
+    batch_id: batchId, status: 'completed',
+  });
+  expect(await findBatchVariations(fixture.schema, fixture.projectA, batchId)).toHaveLength(1);
+  expect(await auditEvents(rows[0].id)).toEqual(events);
+});
+
+it('rolls back generated variations when audit insertion fails', async () => {
+  const batchId = randomUUID();
+  const constraint = Prisma.raw(`med512_fail_generate_${batchId.replace(/-/g, '')}`);
+  try {
+    await prisma.$executeRaw`
+      ALTER TABLE ${tenantTable(fixture.schema, AUDIT_TABLE)} ADD CONSTRAINT ${constraint}
+      CHECK (${Prisma.raw(`batch_id IS DISTINCT FROM '${batchId}'::uuid OR action <> 'generate'`)})`;
+    const failed = await finishedBatch(await generateCustom({ batch_id: batchId }), token, fixture.projectA, ['failed']);
+    expect(failed).toMatchObject({ batch_id: batchId, status: 'failed', results: [] });
+    expect(await findBatchVariations(fixture.schema, fixture.projectA, batchId)).toHaveLength(0);
+    expect(await hasAuditEventsForBatch(batchId)).toBe(false);
+  } finally {
+    await prisma.$executeRaw`
+      ALTER TABLE ${tenantTable(fixture.schema, AUDIT_TABLE)} DROP CONSTRAINT IF EXISTS ${constraint}`;
   }
 });
 

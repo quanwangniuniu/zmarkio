@@ -58,6 +58,7 @@ export interface AdCopyVariation extends LegacyMetaCopy {
 
 export interface GenerateVariationRequest {
   project_id: number | string;
+  batch_id?: string;
   platform?: string | null;
   source_mode: AdCopyVariationSourceMode;
   count?: number;
@@ -88,6 +89,38 @@ export interface BatchGenerateResponse {
   field_failures?: BatchFieldFailure[];
   error?: string;
 }
+
+export type VariationBatchStatus = {
+  batch_id: string;
+  platform: string;
+} & (
+  | ({
+      count_requested: number;
+      count_completed: number;
+      items: (
+        | null
+        | { status: 'preview'; fields: AdCopyVariationCopy }
+        | { status: 'failed'; error?: string; violations?: BatchFieldFailure['violations'] }
+      )[];
+    } & (
+      | { status: 'running' }
+      | { status: 'interrupted'; retry_until: number | null; error?: string }
+    ))
+  | {
+      status: 'completed' | 'failed';
+      // Once the summary expires only the saved drafts are known.
+      count_requested: number | null;
+      count_completed: number | null;
+      count_succeeded: number | null;
+      count_failed: number | null;
+      failed_indices: number[] | null;
+      results: AdCopyVariation[];
+      field_failures?: BatchFieldFailure[];
+      error?: string;
+    }
+);
+
+export type VariationBatchProgress = Extract<VariationBatchStatus, { status: 'running' | 'interrupted' }>;
 
 export interface SaveVariationRequest extends LegacyMetaCopy {
   project?: number | string | null;

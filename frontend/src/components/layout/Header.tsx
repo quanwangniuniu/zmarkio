@@ -14,6 +14,7 @@ import {
   buildNotificationsPreferencesHref,
 } from '@/lib/notificationsNavigation';
 import { useNotificationDrawer } from '@/components/notifications/NotificationDrawerProvider';
+import { isNotificationsPanelEnabled, openNotificationInNewWindow, useNotificationsOptions } from '@/lib/notifications/notificationsModuleConfig';
 
 interface HeaderProps {
   className?: string;
@@ -64,6 +65,8 @@ const Header: React.FC<HeaderProps> = ({
   const token = useAuthStore((s) => s.token);
   const isAuthenticated = Boolean(token);
   const { openDrawer } = useNotificationDrawer();
+  const notificationsOptions = useNotificationsOptions();
+  const dropdownEnabled = isNotificationsPanelEnabled(notificationsOptions, 'header_dropdown');
   const {
     unreadCount: globalUnreadCount,
     lastRefresh,
@@ -79,7 +82,7 @@ const Header: React.FC<HeaderProps> = ({
   const notificationRef = useRef<HTMLDivElement>(null);
 
   const loadNotificationsPanel = useCallback(async () => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || !dropdownEnabled) return;
     setPanelLoading(true);
     try {
       const { data } = await notificationsApi.list({ page_size: 20 });
@@ -95,7 +98,7 @@ const Header: React.FC<HeaderProps> = ({
     } finally {
       setPanelLoading(false);
     }
-  }, [isAuthenticated, setGlobalUnreadCount]);
+  }, [isAuthenticated, dropdownEnabled, setGlobalUnreadCount]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -110,7 +113,7 @@ const Header: React.FC<HeaderProps> = ({
 
   // Polling: auto-refresh unread count every 30 seconds
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || !dropdownEnabled) return;
 
     const pollInterval = setInterval(async () => {
       try {
@@ -123,7 +126,7 @@ const Header: React.FC<HeaderProps> = ({
     }, 30000); // 30 seconds
 
     return () => clearInterval(pollInterval);
-  }, [isAuthenticated, setGlobalUnreadCount]);
+  }, [isAuthenticated, dropdownEnabled, setGlobalUnreadCount]);
 
   useEffect(() => {
     if (showNotifications && isAuthenticated) {
@@ -172,7 +175,8 @@ const Header: React.FC<HeaderProps> = ({
   const handleNotificationRowClick = (item: NotificationItem) => {
     onNotificationClick?.(item.id);
     setShowNotifications(false);
-    openDrawer(item);
+    if (isNotificationsPanelEnabled(notificationsOptions, 'drawer')) openDrawer(item);
+    else openNotificationInNewWindow(item);
   };
 
   const useLegacyPanel = Boolean(notificationsProp) && !isAuthenticated;
@@ -202,6 +206,7 @@ const Header: React.FC<HeaderProps> = ({
           </Link>
 
           <div className="flex items-center gap-4">
+            {dropdownEnabled && (
             <div className="relative" ref={notificationRef}>
               <button
                 type="button"
@@ -355,6 +360,7 @@ const Header: React.FC<HeaderProps> = ({
                 </div>
               )}
             </div>
+            )}
 
             <div>
               <button

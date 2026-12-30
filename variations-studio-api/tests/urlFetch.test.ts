@@ -106,9 +106,11 @@ afterEach(() => {
 });
 
 it.each([
-  ['direct', 'https://reader@example.com/page'],
-  ['Browserless', 'https://:demo@example.com/page'],
-])('rejects credentials in the page URL before a %s request', async (mode, url) => {
+  ['direct', 'https://reader@example.com/page', 'URL credentials are not allowed'],
+  ['Browserless', 'https://:demo@example.com/page', 'URL credentials are not allowed'],
+  ['direct', 'https://', 'Invalid page URL'],
+  ['Browserless', 'https://', 'Invalid page URL'],
+])('rejects invalid page URL before a %s request for %s', async (mode, url, message) => {
   if (mode === 'Browserless') {
     process.env.BROWSERLESS_API_KEY = 'test-renderer-key';
     process.env.BROWSERLESS_BASE = 'http://renderer:3000';
@@ -116,7 +118,7 @@ it.each([
 
   const result = fetchUrlText(url);
   await expect(result).rejects.toThrow(BrowserlessError);
-  await expect(result).rejects.toHaveProperty('message', 'URL credentials are not allowed');
+  await expect(result).rejects.toHaveProperty('message', message);
   expect(dnsMock).not.toHaveBeenCalled();
   expect(httpMock).not.toHaveBeenCalled();
   expect(httpsMock).not.toHaveBeenCalled();

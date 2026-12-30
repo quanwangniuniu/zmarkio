@@ -132,6 +132,20 @@ MESSAGES_SURFACES = {
     ),
 }
 
+NOTIFICATION_SURFACES = {
+    'tab': (
+        ('all', 'All'),
+        ('csm', 'CSM'),
+        ('unread', 'Unread'),
+        ('mentions', 'Mentions'),
+        ('deadlines', 'Deadlines'),
+    ),
+    'panel': (
+        ('header_dropdown', 'Header dropdown'),
+        ('drawer', 'Notification drawer'),
+    ),
+}
+
 MODULE_OPTION_FIELDS = {
     'csm': {
         'ticket_priority': OptionField(Ticket, 'priority', 'queue.project'),
@@ -161,6 +175,10 @@ MODULE_OPTION_FIELDS = {
     },
     'meetings': {
         field: OptionField(None, field, None, LIST_ATTRIBUTES, items) for field, items in MEETING_SURFACES.items()
+    },
+    'notifications': {
+        'tab': OptionField(None, 'tab', None, LIST_ATTRIBUTES, NOTIFICATION_SURFACES['tab'], 'all'),
+        'panel': OptionField(None, 'panel', None, ('enabled',), NOTIFICATION_SURFACES['panel']),
     },
 }
 
@@ -193,7 +211,7 @@ def _project_rows(model, project):
 
 def _config_cache_key(project):
     # Bump the version when the cached shape changes, so old entries are not read after a deploy.
-    return f'orgcfg:v2:{project.organization_id}:{project.id}'
+    return f'orgcfg:v3:{project.organization_id}:{project.id}'
 
 
 def clear_config_cache(project):
