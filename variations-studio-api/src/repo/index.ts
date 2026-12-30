@@ -27,6 +27,7 @@ export {
   markReviewed,
   markBatchReviewed,
   deleteUnselectedBatchDrafts,
+  lockBatch,
   lockNextBatchPosition,
 } from './batch.repo';
 

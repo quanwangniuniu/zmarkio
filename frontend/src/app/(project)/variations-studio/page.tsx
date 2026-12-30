@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Id } from "@/types/common";
 import { useSearchParams } from "next/navigation";
@@ -15,7 +15,6 @@ import {
   bulkDeleteVariations,
   bulkReviewVariations,
   exportVariationsCsv,
-  generateVariation,
   getLatestVariationBatch,
   initializeStudio,
   listAiVariations,
@@ -28,6 +27,7 @@ import { getCreationDetail } from "@/lib/api/tiktokApi";
 import { downloadBlob } from "@/lib/downloadBlob";
 import { useProjectStore } from "@/lib/projectStore";
 import { useBuildUrl } from "@/lib/buildUrl";
+import { useVariationBatch } from "@/hooks/useVariationBatch";
 import type {
   AdCopyVariation,
   AdCopyVariationCopy,
@@ -35,6 +35,7 @@ import type {
   AdCopyVariationStatus,
   BatchFieldFailure,
   StudioPlatformSpec,
+  VariationBatchProgress,
 } from "@/types/adCopyVariation";
 
 const externalUrlSchema = yup
@@ -141,6 +142,10 @@ function copyFromVariation(row: AdCopyVariation): AdCopyVariationCopy {
   );
 }
 
+function hasCopyChanges(original: AdCopyVariationCopy, draft: AdCopyVariationCopy) {
+  return Object.keys(draft).some((key) => draft[key] !== (original[key] ?? ""));
+}
+
 function cardFromVariation(row: AdCopyVariation): CardState {
   const copy = copyFromVariation(row);
   return {
@@ -162,6 +167,7 @@ function cardFromVariation(row: AdCopyVariation): CardState {
 }
 
 export default function VariationsStudioPage() {
+  const projectId = useProjectStore((state) => state.activeProject?.id ?? null);
   const searchParams = useSearchParams();
   const creativeId = searchParams.get("creative") || null;
   const tikTokDraftId = creativeId ? null : searchParams.get("tiktok_draft")?.toLowerCase() || null;
@@ -169,7 +175,8 @@ export default function VariationsStudioPage() {
     <ProtectedRoute>
       <DashboardLayout>
         <VariationsStudioContent
-          key={tikTokDraftId ?? ""}
+          key={`${projectId}:${tikTokDraftId ?? ""}`}
+          projectId={projectId}
           initialCreativeId={creativeId}
           tikTokDraftId={tikTokDraftId}
         />
@@ -178,12 +185,12 @@ export default function VariationsStudioPage() {
   );
 }
 
-function VariationsStudioContent({ initialCreativeId, tikTokDraftId }: {
+function VariationsStudioContent({ projectId, initialCreativeId, tikTokDraftId }: {
+  projectId: Id | null;
   initialCreativeId: string | null;
   tikTokDraftId: string | null;
 }) {
   const buildUrl = useBuildUrl();
-  const activeProject = useProjectStore((state) => state.activeProject);
   const hasProjectStoreHydrated = useProjectStore((state) => state.hasHydrated);
   const initialMode: AdCopyVariationSourceMode =
     initialCreativeId || tikTokDraftId ? "existing" : "custom";
@@ -203,7 +210,6 @@ function VariationsStudioContent({ initialCreativeId, tikTokDraftId }: {
   const [externalUrlError, setExternalUrlError] = useState<string>("");
   const [instruction, setInstruction] = useState<string>("");
   const [count, setCount] = useState<number>(10);
-  const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [lastBatchSummary, setLastBatchSummary] = useState<{
     requested: number;
     succeeded: number;
@@ -214,6 +220,27 @@ function VariationsStudioContent({ initialCreativeId, tikTokDraftId }: {
   const [cards, setCards] = useState<CardState[]>([]);
   const [activeBatchId, setActiveBatchId] = useState<string>("");
   const [bulkReviewing, setBulkReviewing] = useState<boolean>(false);
+  const batch = useVariationBatch((res, append) => {
+    setLastBatchSummary(res.count_requested === null || res.count_succeeded === null || res.count_failed === null
+      ? null
+      : {
+          requested: res.count_requested,
+          succeeded: res.count_succeeded,
+          failed: res.count_failed,
+          error: res.error,
+          fieldFailures: res.field_failures ?? [],
+        });
+    if (res.error) toast.error(res.error);
+    if (!res.results.length && res.status === "completed") {
+      toast("No drafts remain in this batch.");
+    }
+    setActiveBatchId(res.batch_id);
+    const newCards = res.results.map(cardFromVariation);
+    setCards((prev) =>
+      append ? [...prev.map((c) => ({ ...c, selected: false })), ...newCards] : newCards
+    );
+  }, (err) => toast.error(extractErrorMessage(err, "Failed to generate variations.")));
+  const isGenerating = batch.pendingId !== null;
 
   useEffect(() => {
     let active = true;
@@ -297,11 +324,11 @@ function VariationsStudioContent({ initialCreativeId, tikTokDraftId }: {
     (mode === "external_url" && externalUrlValid);
 
   const generateLabel = isGenerating
-    ? `Generating ${count} variations…`
+    ? "Generating…"
     : `Generate ${count} variation${count === 1 ? "" : "s"}`;
 
   const moreLabel = isGenerating
-    ? `Generating ${count} more…`
+    ? "Generating more…"
     : `Generate ${count} more`;
 
   const currentBatchId = activeBatchId || cards[0]?.batch_id || "";
@@ -311,7 +338,6 @@ function VariationsStudioContent({ initialCreativeId, tikTokDraftId }: {
   const draftCardCount = cards.filter(
     (c) => c.status === "draft" && c.batch_id === currentBatchId
   ).length;
-  const projectId = activeProject?.id ?? null;
 
   const handleCountInput = (value: string) => {
     const n = Number(value);
@@ -320,7 +346,8 @@ function VariationsStudioContent({ initialCreativeId, tikTokDraftId }: {
     setCount(clamped);
   };
 
-  const generateDisabled = !projectId || !target?.supports_copy_writes || !sourceInputValid || isGenerating || !hasProjectStoreHydrated;
+  const generateDisabled = !projectId || !target?.supports_copy_writes || !sourceInputValid ||
+    isGenerating || !!batch.retry || !hasProjectStoreHydrated;
 
   const runGenerate = async (append: boolean) => {
     if (!target?.supports_copy_writes) return;
@@ -344,44 +371,19 @@ function VariationsStudioContent({ initialCreativeId, tikTokDraftId }: {
       toast.error("Source input is incomplete.");
       return;
     }
-    setIsGenerating(true);
-    try {
-      await initializeStudio(projectId);
-      const normalizedExternalUrl =
-        mode === "external_url"
-          ? externalUrlSchema.validateSync(externalUrl)
-          : undefined;
-      const res = await generateVariation({
-        project_id: projectId,
-        platform: target.id,
-        source_mode: mode,
-        count,
-        instruction,
-        creative_id: mode === "existing" ? creativeMeta?.id : undefined,
-        ...(mode === "existing" && tikTokDraftId ? { tiktok_draft_id: tikTokDraftId } : {}),
-        base_copy: mode === "custom" ? customBase : undefined,
-        url: normalizedExternalUrl,
-      });
-      setLastBatchSummary({
-        requested: res.count_requested,
-        succeeded: res.count_succeeded,
-        failed: res.count_failed,
-        error: res.error,
-        fieldFailures: res.field_failures ?? [],
-      });
-      if (res.error) {
-        toast.error(res.error);
-      }
-      setActiveBatchId(res.batch_id);
-      const newCards: CardState[] = res.results.map(cardFromVariation);
-      setCards((prev) =>
-        append ? [...prev.map((c) => ({ ...c, selected: false })), ...newCards] : newCards
-      );
-    } catch (err) {
-      toast.error(extractErrorMessage(err, "Failed to generate variations."));
-    } finally {
-      setIsGenerating(false);
-    }
+    const url = mode === "external_url" ? externalUrlSchema.validateSync(externalUrl) : undefined;
+    setLastBatchSummary(null);
+    await batch.generate({
+      project_id: projectId,
+      platform: target.id,
+      source_mode: mode,
+      count,
+      instruction,
+      creative_id: mode === "existing" ? creativeMeta?.id : undefined,
+      ...(mode === "existing" && tikTokDraftId ? { tiktok_draft_id: tikTokDraftId } : {}),
+      base_copy: mode === "custom" ? customBase : undefined,
+      url,
+    }, append);
   };
 
   const updateCard = (key: string, patch: Partial<CardState>) => {
@@ -474,6 +476,7 @@ function VariationsStudioContent({ initialCreativeId, tikTokDraftId }: {
   };
 
   const handleClearAll = () => {
+    batch.clear();
     setCards([]);
     setActiveBatchId("");
     setLastBatchSummary(null);
@@ -559,7 +562,10 @@ function VariationsStudioContent({ initialCreativeId, tikTokDraftId }: {
           </div>
           <Tabs
             value={mode}
-            onValueChange={(value) => setMode(value as AdCopyVariationSourceMode)}
+            onValueChange={(value) => {
+              if (isGenerating) batch.clear();
+              setMode(value as AdCopyVariationSourceMode);
+            }}
           >
             <TabsList className="h-auto w-full justify-start gap-4 rounded-none bg-transparent p-0 border-b border-gray-200">
               <TabsTrigger value="existing" className={TAB_TRIGGER_BASE}>
@@ -769,16 +775,23 @@ function VariationsStudioContent({ initialCreativeId, tikTokDraftId }: {
           </div>
         </section>
 
-        {(isGenerating && cards.length === 0) && (
-          <section className="rounded-xl border-[0.5px] border-gray-200 bg-white p-8 text-center">
-            <Loader2 className="mx-auto h-5 w-5 animate-spin text-[#3CCED7]" />
-            <p className="mt-2 text-[14px] text-gray-700">
-              Generating {count} variations…
-            </p>
-            <p className="mt-1 text-[11px] text-gray-400">
-              Larger batches can take a minute or more.
-            </p>
-          </section>
+        {batch.retry && (
+          <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            <span>We couldn’t confirm submission. Retry the original request with the same batch ID.</span>
+            <button type="button" onClick={batch.retry} className="font-semibold underline">Retry submission</button>
+            <button type="button" onClick={batch.clear} className="underline">Dismiss</button>
+          </div>
+        )}
+
+        {(isGenerating || batch.progress) && (
+          <BatchProgress
+            progress={batch.progress}
+            pending={isGenerating}
+            onResume={batch.resume}
+            reconnecting={batch.reconnecting}
+            platforms={platforms}
+            onClear={cards.length ? undefined : handleClearAll}
+          />
         )}
 
         {lastBatchSummary?.error && (
@@ -892,6 +905,26 @@ function VariationsStudioContent({ initialCreativeId, tikTokDraftId }: {
             ) : (
               <AiDraftsTab
                 projectId={projectId}
+                pendingBatchId={batch.pendingId}
+                onLatestBatch={(id, hasDrafts, rowChanged, pendingAtClick) => {
+                  const needsStatus = batch.needsStatus(id);
+                  if (!projectId || (hasDrafts && !needsStatus)) return;
+                  // The original poll may have finished while Latest was in flight.
+                  const alreadyTracked = id === batch.pendingId || (id === pendingAtClick && id === activeBatchId);
+                  const replaceCards = !alreadyTracked && !needsStatus;
+                  const discardCardEdits = replaceCards && cards.some((card) =>
+                    card.editing && hasCopyChanges(card.copy, card.draft)
+                  );
+                  if (!hasDrafts && (rowChanged || discardCardEdits) &&
+                      !window.confirm("You have unsaved changes that will be lost if you continue. Continue anyway?")) return;
+
+                  // Latest can confirm a submission or refresh an interrupted batch.
+                  if (needsStatus || !alreadyTracked) {
+                    if (replaceCards) handleClearAll();
+                    batch.track(projectId, id);
+                  }
+                  if (!hasDrafts) setStudioTab("generate");
+                }}
                 initialCreativeId={initialCreativeId}
                 initialPlatform={draftsEntryPlatform || platformId}
                 platforms={platforms}
@@ -1004,16 +1037,7 @@ function ResultCard({
       {spec && (card.editing ? (
         <CopyEditor spec={spec} copy={card.draft} onChange={onChangeDraft} />
       ) : (
-        <div className="space-y-4">
-          {spec.fields.filter((field) => field.type === "string").map(({ key, label }) => (
-            <CardField
-              key={key}
-              label={label}
-              value={card.copy[key] ?? ""}
-              isCta={spec.cta.kind !== "none" && spec.cta.field === key}
-            />
-          ))}
-        </div>
+        <CopyFields spec={spec} copy={card.copy} />
       ))}
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 pt-4">
@@ -1041,6 +1065,99 @@ function ResultCard({
         )}
       </div>
     </article>
+  );
+}
+
+function CopyFields({ spec, copy }: { spec: StudioPlatformSpec; copy: AdCopyVariationCopy }) {
+  return (
+    <div className="space-y-4">
+      {spec.fields.filter((field) => field.type === "string").map(({ key, label }) => (
+        <CardField
+          key={key}
+          label={label}
+          value={copy[key] ?? ""}
+          isCta={spec.cta.kind !== "none" && spec.cta.field === key}
+        />
+      ))}
+    </div>
+  );
+}
+
+function BatchProgress({ progress, pending, reconnecting, platforms, onResume, onClear }: {
+  progress: VariationBatchProgress | null;
+  pending: boolean;
+  onResume: (() => void) | null;
+  reconnecting: boolean;
+  platforms: StudioPlatformSpec[] | null;
+  onClear?: () => void;
+}) {
+  const spec = platforms?.find((platform) => platform.id === progress?.platform);
+  const interrupted = progress?.status === "interrupted" ? progress : null;
+  const ready = interrupted?.items.filter((item) => item?.status === "preview").length;
+  return (
+    <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+      <div className="flex items-start justify-between gap-3">
+        <div role="status">
+          {!pending && interrupted ? (
+            <>
+              <h2 className="text-[15px] font-semibold text-amber-900">Generation was interrupted.</h2>
+              <p className="mt-1 text-sm text-slate-600">
+                {ready} of {interrupted.count_requested} ready. Previews haven’t been saved.
+              </p>
+              {interrupted.error && <p className="mt-1 text-sm text-amber-900">{interrupted.error}</p>}
+            </>
+          ) : (
+            <>
+              <h2 className="text-[15px] font-semibold text-slate-900">
+                {progress?.status === "running" ? `${progress.count_completed} of ${progress.count_requested} completed` : "Checking batch…"}
+              </h2>
+              <p className="mt-1 text-sm text-slate-600">
+                {reconnecting ? "Connection interrupted. Retrying…" :
+                  progress?.status === "running" && progress.count_completed === progress.count_requested
+                    ? "Finishing batch…"
+                    : "Larger batches can take a minute or more."}
+              </p>
+            </>
+          )}
+        </div>
+        {onResume && (
+          <button type="button" onClick={onResume} className="ml-auto shrink-0 rounded-lg bg-[#168B91] px-3 py-2 text-sm font-semibold text-white hover:bg-[#11777D]">
+            Resume batch
+          </button>
+        )}
+        {onClear && (
+          <button type="button" onClick={onClear} className="rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100">
+            Clear all
+          </button>
+        )}
+      </div>
+      {progress && (
+        <>
+          <progress aria-label="Batch progress" value={ready ?? progress.count_completed} max={progress.count_requested}
+            className="block h-2 w-full overflow-hidden rounded-full accent-teal-600" />
+          <div className="grid gap-4 lg:grid-cols-2">
+            {progress.items.map((item, index) => item && (
+              <article key={`${progress.batch_id}-${index}`} className="rounded-xl border border-slate-200 p-4">
+                <div className="mb-3 flex items-center justify-between text-sm font-semibold text-slate-800">
+                  <h3>Variation {index + 1}</h3>
+                  {item.status === "preview" && (
+                    <span className="rounded-full bg-teal-50 px-2 py-1 text-xs text-teal-800">Preview</span>
+                  )}
+                </div>
+                {item.status === "failed" ? (
+                  <div className="text-sm text-amber-900">
+                    <p>{item.error || "This variation could not be generated."}</p>
+                    {item.violations?.map(({ field, rule, actual, limit }) => (
+                      <p key={`${field}-${rule}`}>{field}: {actual} {COPY_LIMIT_UNITS.get(rule)} (maximum {limit})</p>
+                    ))}
+                  </div>
+                ) : spec && <CopyFields spec={spec} copy={item.fields} />}
+              </article>
+            ))}
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -1167,11 +1284,15 @@ function relativeTime(iso: string): string {
 
 function AiDraftsTab({
   projectId,
+  pendingBatchId,
+  onLatestBatch,
   initialCreativeId,
   initialPlatform,
   platforms,
 }: {
   projectId: Id | null;
+  pendingBatchId: string | null;
+  onLatestBatch: (batchId: string, hasDrafts: boolean, rowChanged: boolean, pendingAtClick: string | null) => void;
   initialCreativeId: string | null;
   initialPlatform: string;
   platforms: StudioPlatformSpec[];
@@ -1191,7 +1312,7 @@ function AiDraftsTab({
   const [bulkAction, setBulkAction] = useState<"review" | "delete-draft" | "delete-reviewed" | null>(null);
   const [exporting, setExporting] = useState<boolean>(false);
   const [refreshKey, setRefreshKey] = useState<number>(0);
-  const [editingRowId, setEditingRowId] = useState<number | null>(null);
+  const [rowEdit, setRowEdit] = useState<{ id: number; original: AdCopyVariationCopy } | null>(null);
   const [editingDraft, setEditingDraft] = useState<AdCopyVariationCopy>({});
   const [savingEditId, setSavingEditId] = useState<number | null>(null);
   const [page, setPage] = useState<number>(1);
@@ -1285,17 +1406,18 @@ function AiDraftsTab({
   };
 
   const startRowEdit = (row: AdCopyVariation) => {
-    setEditingRowId(row.id);
-    setEditingDraft(copyFromVariation(row));
+    const original = copyFromVariation(row);
+    setRowEdit({ id: row.id, original });
+    setEditingDraft(original);
   };
 
   const cancelRowEdit = () => {
-    setEditingRowId(null);
+    setRowEdit(null);
     setEditingDraft({});
   };
 
   const saveRowEdit = async () => {
-    const editingRow = rows.find((row) => row.id === editingRowId);
+    const editingRow = rows.find((row) => row.id === rowEdit?.id);
     if (!editingRow) return;
     setSavingEditId(editingRow.id);
     try {
@@ -1377,20 +1499,36 @@ function AiDraftsTab({
     setPage(1);
   };
 
+  const latestRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => latestRequest.current?.abort(), []);
+
+  // Edits and the active batch can change while the latest-batch request is in flight.
+  const latest = useRef({ onLatestBatch, rowChanged: false });
+  useEffect(() => {
+    latest.current = { onLatestBatch, rowChanged: !!rowEdit && hasCopyChanges(rowEdit.original, editingDraft) };
+  }, [onLatestBatch, rowEdit, editingDraft]);
+
   const handleLatestBatch = async () => {
     if (!projectId) return;
+    const request = new AbortController();
+    latestRequest.current = request;
     setLoadingLatestBatch(true);
     try {
       const res = await getLatestVariationBatch(projectId);
-      if (!res.batch_id || res.results.length === 0) {
+      if (request.signal.aborted) return;
+      if (!res.batch_id) {
         toast("No generated batches yet.");
         return;
       }
+      latest.current.onLatestBatch(res.batch_id, res.results.length > 0, latest.current.rowChanged, pendingBatchId);
+      if (!res.results.length) return;
+      // A creative prefilled from the URL can hide a batch from another source.
+      setCreativeFilter("");
       applyPlatformFilter(res.results[0].platform, res.batch_id);
     } catch (err) {
-      toast.error(extractErrorMessage(err, "Failed to load latest batch."));
+      if (!request.signal.aborted) toast.error(extractErrorMessage(err, "Failed to load latest batch."));
     } finally {
-      setLoadingLatestBatch(false);
+      if (!request.signal.aborted) setLoadingLatestBatch(false);
     }
   };
 
@@ -1569,7 +1707,7 @@ function AiDraftsTab({
           </div>
         ) : (
           rows.map((row) => {
-            const isEditing = editingRowId === row.id;
+            const isEditing = rowEdit?.id === row.id;
             const savingThisRow = savingEditId === row.id;
             const creativeId = row.creative;
             const isTikTokDraft = row.source_mode === "existing" && creativeId === null &&

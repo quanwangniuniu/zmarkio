@@ -23,8 +23,7 @@ export async function POST(request: Request) {
       userId: auth.userId,
       body: json.body,
     });
-    const status = payload.count_succeeded === 0 ? 502 : 200;
-    return NextResponse.json(payload, { status });
+    return NextResponse.json(payload, { status: 202 });
   } catch (err) {
     return responseFromUnknown(err);
   }

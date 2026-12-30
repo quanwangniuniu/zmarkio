@@ -7,7 +7,7 @@ import {
 import { GET as listItems, POST as createItem } from '@/app/api/ad_copy_variation/library/[kind]/route';
 import { fetchUrlText } from '@/lib/urlFetch';
 import { prisma } from '@/lib/prisma';
-import { callOllamaJson } from '@/src/ai/providers/ollama';
+import { callOllamaJson, OllamaError } from '@/src/ai/providers/ollama';
 import { insertLibraryItem } from '@/src/repo';
 
 import { setupStudioFixture, teardownStudioFixture, type StudioFixture } from './support/fixtures';
@@ -328,8 +328,27 @@ describe('applying a saved pattern', () => {
     expect(outage.status).toBe(502);
     expect(await readJson(outage)).toEqual({ error: 'Generation failed. Please try again.' });
 
+    const providerError = new OllamaError('Ollama request failed: model unavailable', 'request_failed', 500);
+    ollamaMock.mockRejectedValue(providerError);
+    const failed = await apply(pattern.id, { brief: 'Brief', platform: 'meta' });
+    expect(failed.status).toBe(502);
+    expect(await readJson(failed)).toEqual({ error: providerError.message });
+
     const detail = await readJson(await item('patterns', pattern.id));
     expect(detail.contents).toEqual([expect.objectContaining({ id: content.id })]);
+  });
+
+  it('returns 502 before calling the model when concurrency is invalid', async () => {
+    const { pattern } = await createChain('apply-concurrency');
+    const env = jest.replaceProperty(process, 'env', { ...process.env, OLLAMA_CONCURRENCY: '0' });
+    try {
+      const response = await apply(pattern.id, { brief: 'Brief', platform: 'meta' });
+      expect(response.status).toBe(502);
+      expect(await readJson(response)).toEqual({ error: 'OLLAMA_CONCURRENCY must be a positive integer.' });
+      expect(ollamaMock).not.toHaveBeenCalled();
+    } finally {
+      env.restore();
+    }
   });
 
   it('requires a brief and a pattern', async () => {

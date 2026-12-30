@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { findVariationById } from '@/lib/variationStore';
 import { callOllamaJson } from '@/src/ai/providers/ollama';
 
+import { batchStatus, finishedBatch, readLatestBatch } from './support/generation';
 import { readJson, studioRequest } from './support/requests';
 import {
   countInSchema,
@@ -74,14 +75,20 @@ describe('tenant schema isolation', () => {
       })
     );
 
-    expect(response.status).toBe(200);
-    const body = await readJson(response);
+    const body = await finishedBatch(response, token, fixture.projectA);
     const id = BigInt((body.results as { id: number }[])[0].id);
 
     await expect(findVariationById(fixture.orgA.schema, id)).resolves.toMatchObject({
       id,
       sourceMode: 'custom',
     });
+
+    // The same project number in B must still resolve B's historical draft.
+    const tokenB = await accessToken(fixture.multiOrgUserId);
+    const latest = await readLatestBatch(tokenB, fixture.projectB);
+    expect(latest).toMatchObject({ count: 1, results: [{ slug: fixture.draftBSlug }] });
+    const status = await batchStatus(String(body.batch_id), tokenB, fixture.projectB);
+    expect(status.status).toBe(404);
   });
 });
 
@@ -129,8 +136,7 @@ function projectDraftCounts() {
 describe('ad account binding for Studio creatives', () => {
   it('lets a project member generate with a bound creative after the connector switches orgs', async () => {
     const response = await generateFromCreative(fixture.creatives.own);
-    expect(response.status).toBe(200);
-    const body = await readJson(response);
+    const body = await finishedBatch(response, token, fixture.projectA);
     expect(body).toMatchObject({ count_succeeded: 1, count_failed: 0 });
     expect(callOllamaJson).toHaveBeenCalledTimes(1);
     await expectOwnDraft((body.results as { id: number }[])[0].id);

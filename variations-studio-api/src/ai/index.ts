@@ -15,6 +15,7 @@ export {
 export {
   OllamaError,
   callOllamaJson,
+  getOllamaConcurrency,
   getOllamaConfig,
   getOllamaErrorMessage,
 } from './providers/ollama';

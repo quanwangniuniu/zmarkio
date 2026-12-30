@@ -109,10 +109,12 @@ it('blocks unready tenant states and recovers after the required migration, incl
   await observer.query(`INSERT INTO ${namespace}.${STUDIO_MIGRATIONS_TABLE} (version, checksum) VALUES ($1, $2)`,
     ['999', 'synthetic-history-for-readiness-test']);
   // The required version now exists alongside a higher version; the next request works.
-  jest.mocked(runCustomGenerate).mockResolvedValueOnce({ count_succeeded: 1 } as Awaited<ReturnType<typeof runCustomGenerate>>);
+  const accepted = { batch_id: randomUUID() };
+  jest.mocked(runCustomGenerate).mockResolvedValueOnce(accepted);
   const response = await generate(studioRequest('/api/ad_copy_variation/variations/generate/', {
     token, body: {},
   }));
-  expect(response.status).toBe(200);
+  expect(response.status).toBe(202);
+  expect(await readJson(response)).toEqual(accepted);
   expect(runCustomGenerate).toHaveBeenCalledWith({ schema, organizationId, userId: fixture.memberUserId, body: {} });
 });
