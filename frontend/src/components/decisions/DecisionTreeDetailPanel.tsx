@@ -111,7 +111,7 @@ export default function DecisionTreeDetailPanel({
   );
   const projectSeq = detail.draft?.projectSeq ?? committed?.projectSeq ?? null;
   const plannedDecisionDate =
-    (detail.draft as { plannedDecisionDate?: string | null } | null)?.plannedDecisionDate ?? null;
+  (detail.draft ?? detail.committed)?.plannedDecisionDate ?? null;
   const originMeeting =
     (detail.draft?.origin_meeting ?? committed?.origin_meeting) ?? null;
 
@@ -298,6 +298,7 @@ export default function DecisionTreeDetailPanel({
                 <input
                   type="text"
                   value={localTitle}
+                  maxLength={255}
                   onChange={(e) => setLocalTitle(e.target.value)}
                   placeholder="Untitled decision"
                   aria-label="Decision title"

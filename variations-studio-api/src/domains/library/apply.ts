@@ -1,6 +1,6 @@
 import { resolveRequestPlatform } from "@/lib/platforms";
 import { completeDraftFields } from "@/lib/variationCopy";
-import { defaultCopyGenerator, type CopyGenerator } from "@/src/ai";
+import { defaultCopyGenerator, OllamaError, type CopyGenerator } from "@/src/ai";
 import { formatCopyViolation } from "@/src/platforms/validateCopy";
 import { applyCtaPolicy } from "@/src/platforms/cta";
 import type { PlatformSpec } from "@/src/platforms";
@@ -38,7 +38,10 @@ export async function applyPattern(args: {
     buildPatternPrompt(args.pattern, brief, spec),
     1,
     generator,
-  );
+  ).catch((err: unknown) => {
+    if (err instanceof OllamaError && err.code === "configuration") throw new ApiError(502, err.message);
+    throw err;
+  });
   if (!copies.length) {
     const limits = fieldFailures.flatMap((failure) => failure.violations.map(formatCopyViolation));
     const fallback = limits.length

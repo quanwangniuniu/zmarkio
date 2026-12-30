@@ -1875,7 +1875,7 @@ const DecisionTree = forwardRef<DecisionTreeHandle, DecisionTreeProps>(function 
                             }
                           }}
                           className="h-7 w-40 rounded-md border border-slate-200 bg-white px-2 text-xs font-medium text-slate-800 outline-none transition focus:border-[#3CCED7]"
-                          maxLength={80}
+                          maxLength={64}
                         />
                         <button
                           data-new-topic-save

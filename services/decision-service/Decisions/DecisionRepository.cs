@@ -509,7 +509,7 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
 
     public Task<DecisionTopicLabelResponse?> UpsertTopicLabelAsync(int projectId, string topic, string title, CancellationToken ct)
     {
-        var normalizedTopic = NormalizeTopic(topic);
+        var normalizedTopic = KeyFormatter.Format(topic);
         return Task.FromResult<DecisionTopicLabelResponse?>(new DecisionTopicLabelResponse(normalizedTopic, title.Trim(), TopicLabel(normalizedTopic)));
     }
 

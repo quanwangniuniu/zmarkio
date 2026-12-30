@@ -5,12 +5,12 @@ namespace DecisionService.Decisions;
 
 public enum DecisionStatus
 {
-    PREDRAFT,
-    DRAFT,
-    AWAITING_APPROVAL,
-    COMMITTED,
-    REVIEWED,
-    ARCHIVED
+    PREDRAFT = 1,
+    DRAFT = 2,
+    AWAITING_APPROVAL = 3,
+    COMMITTED = 4,
+    REVIEWED = 5,
+    ARCHIVED = 6
 }
 
 public enum DecisionRiskLevel
@@ -133,6 +133,14 @@ public sealed record DecisionListResponse(
     string? NextPageToken
 );
 
+public interface IDecisionDraftRequest
+{
+    string? Title { get; }
+    int? ConfidenceScore { get; }
+    IReadOnlyList<DecisionOptionInput>? Options { get; }
+    string? Topic { get; }
+}
+
 public sealed record CreateDecisionDraftRequest(
     string? Title,
     string? ContextSummary,
@@ -146,9 +154,9 @@ public sealed record CreateDecisionDraftRequest(
     IReadOnlyList<DecisionOptionInput>? Options,
     IReadOnlyList<int>? ParentDecisionIds,
     [property: JsonPropertyName("origin_meeting_id")] int? OriginMeetingId = null
-);
+) : IDecisionDraftRequest;
 
-public sealed record UpdateDecisionDraftRequest
+public sealed record UpdateDecisionDraftRequest : IDecisionDraftRequest
 {
     [JsonConstructor]
     public UpdateDecisionDraftRequest() { }

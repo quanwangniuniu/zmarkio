@@ -18,6 +18,7 @@ export {
   callOllamaJson,
   callOllamaStructured,
   embedTexts,
+  getOllamaConcurrency,
   getOllamaConfig,
   getOllamaErrorMessage,
 } from './providers/ollama';
