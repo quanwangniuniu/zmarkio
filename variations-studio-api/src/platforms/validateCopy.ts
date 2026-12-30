@@ -10,6 +10,12 @@ export type CopyViolation = {
   limit: number;
 };
 
+export type CopyWarning = {
+  field: string;
+  rule: 'cta_fallback';
+  replacement: string;
+};
+
 export function formatCopyViolation({ field, rule, actual, limit }: CopyViolation): string {
   return `${field}: ${actual} ${violationUnits[rule]} (maximum ${limit})`;
 }

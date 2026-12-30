@@ -167,7 +167,8 @@ async function insertVariationRows(
       ${row.batchId}::uuid, ${row.batchPosition}, ${row.status},
       ${row.createdById}, ${row.creativeId}, ${row.projectId}, ${row.slug},
       ${row.platform}, ${JSON.stringify(row.fields)}::jsonb,
-      ${row.baseCopy ? JSON.stringify(row.baseCopy) : null}::jsonb
+      ${row.baseCopy ? JSON.stringify(row.baseCopy) : null}::jsonb,
+      ${row.validationWarning ? JSON.stringify(row.validationWarning) : null}::jsonb
     )`;
   });
 
@@ -176,7 +177,7 @@ async function insertVariationRows(
       created_at, updated_at, is_deleted, source_mode, source_ref,
       hook, headline, description, cta, instruction, model_name, prompt_version,
       batch_id, batch_position, status, created_by_id, creative_id, project_id, slug,
-      platform, fields, base_copy
+      platform, fields, base_copy, validation_warning
     ) VALUES ${Prisma.join(values)}
     ON CONFLICT (slug) DO NOTHING
     RETURNING ${COLUMNS}`;
@@ -249,6 +250,7 @@ export async function updateVariationFields(
     instruction?: string;
     modelName?: string;
     promptVersion?: string;
+    validationWarning?: VariationRow['validationWarning'];
   },
   db: SqlClient = prisma
 ): Promise<VariationRow> {
@@ -263,6 +265,11 @@ export async function updateVariationFields(
   if (patch.instruction !== undefined) sets.push(Prisma.sql`instruction = ${patch.instruction}`);
   if (patch.modelName !== undefined) sets.push(Prisma.sql`model_name = ${patch.modelName}`);
   if (patch.promptVersion !== undefined) sets.push(Prisma.sql`prompt_version = ${patch.promptVersion}`);
+
+  if (patch.validationWarning !== undefined) {
+    const warning = patch.validationWarning ? JSON.stringify(patch.validationWarning) : null;
+    sets.push(Prisma.sql`validation_warning = ${warning}::jsonb`);
+  }
 
   if (patch.fields && Object.keys(patch.fields).length) {
     const current = usesLegacyCopyColumns ? META_COLUMN_FIELDS : Prisma.sql`COALESCE(fields, '{}'::jsonb)`;

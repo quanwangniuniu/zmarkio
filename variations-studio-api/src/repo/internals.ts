@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { tenantTable } from '@/lib/tenant';
 import { LEGACY_COPY_PLATFORM_ID, VARIATION_TABLE } from '@/lib/variationSchema';
+import type { CopyWarning } from '@/src/platforms/validateCopy';
 
 export { VARIATION_TABLE };
 
@@ -37,6 +38,7 @@ export type VariationRow = {
   projectId: bigint | null;
   slug: string;
   baseCopy: Record<string, string> | null;
+  validationWarning: CopyWarning | null;
 };
 
 export type VariationInsert = {
@@ -55,6 +57,7 @@ export type VariationInsert = {
   projectId: bigint | null;
   slug: string;
   baseCopy?: Record<string, string> | null;
+  validationWarning?: CopyWarning | null;
 };
 
 export const META_COLUMN_FIELDS = Prisma.sql`jsonb_build_object(
@@ -84,7 +87,8 @@ export const COLUMNS = Prisma.sql`
   creative_id AS "creativeId",
   project_id AS "projectId",
   slug,
-  base_copy AS "baseCopy"
+  base_copy AS "baseCopy",
+  validation_warning AS "validationWarning"
 `;
 
 export function table(schema: string): Prisma.Sql {
