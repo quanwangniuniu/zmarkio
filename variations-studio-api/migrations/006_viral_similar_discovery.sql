@@ -1,3 +1,5 @@
+CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
+
 CREATE TABLE viral_source_dimension (
     source_id bigint NOT NULL,
     project_id bigint NOT NULL,

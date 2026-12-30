@@ -309,7 +309,7 @@ export async function callOllamaStructured<T>(
     }
 }
 
-export async function embedTexts(texts: string[]): Promise<number[][]> {
+export async function embedTexts(texts: string[], busyAttempt = 0): Promise<number[][]> {
     const config = getOllamaConfig();
     const model = process.env.OLLAMA_EMBED_MODEL?.trim() || DEFAULT_EMBED_MODEL;
 
@@ -326,6 +326,13 @@ export async function embedTexts(texts: string[]): Promise<number[][]> {
             throw new OllamaError(`Ollama request timed out after ${config.timeoutMs} ms.`, 'timeout');
         }
         throw new OllamaError(`Unable to connect to Ollama at ${config.baseUrl}.`, 'connection');
+    }
+
+    if (BUSY_STATUSES.includes(response.status) && busyAttempt < config.retryDelaysMs.length) {
+        await new Promise((resolve) => {
+            setTimeout(resolve, config.retryDelaysMs[busyAttempt]);
+        });
+        return embedTexts(texts, busyAttempt + 1);
     }
 
     if (!response.ok) {

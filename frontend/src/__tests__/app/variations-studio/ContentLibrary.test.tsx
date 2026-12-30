@@ -235,11 +235,12 @@ describe('similar content discovery', () => {
     expect(screen.getByText('Shared patterns')).toBeInTheDocument();
     expect(screen.getByText('Yours: Aspiration. Theirs: Relief.')).toBeInTheDocument();
 
+    fireEvent.change(screen.getByLabelText('Compare by'), { target: { value: 'market' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('button', { name: 'Saved' })).toBeDisabled();
-    expect(post).toHaveBeenCalledWith(`${BASE}/similar/`, expect.objectContaining({
-      project_id: 1, source_id: 3, url: 'https://example.test/coffee', similarity: 0.85, match,
-    }));
+    expect(post).toHaveBeenCalledWith(`${BASE}/similar/`, {
+      project_id: 1, source_id: 3, match_source_id: 21, match_preset: 'default',
+    });
 
     fireEvent.click(screen.getByRole('button', { name: 'Use as source' }));
     expect(await screen.findByRole('heading', { name: 'Coffee hack' })).toBeInTheDocument();

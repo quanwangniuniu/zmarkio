@@ -255,6 +255,7 @@ export async function dimensionCosines(
   schema: string,
   sourceId: bigint,
   projectIds: bigint[],
+  candidateId?: bigint,
   db: SqlClient = prisma,
 ): Promise<DimensionCosine[]> {
   if (!projectIds.length) return [];
@@ -263,7 +264,8 @@ export async function dimensionCosines(
       (1 - (c.embedding OPERATOR(public.<=>) s.embedding))::float8 AS cosine
     FROM ${dimensionTable(schema)} c
     JOIN ${dimensionTable(schema)} s ON s.dimension = c.dimension AND s.source_id = ${sourceId}
-    WHERE c.source_id <> ${sourceId} AND c.project_id IN (${Prisma.join(projectIds)})`;
+    WHERE c.source_id <> ${sourceId} AND c.project_id IN (${Prisma.join(projectIds)})
+    ${candidateId === undefined ? Prisma.empty : Prisma.sql`AND c.source_id = ${candidateId}`}`;
 }
 
 export async function findSearchableSources(
@@ -279,6 +281,10 @@ export async function findSearchableSources(
     WHERE s.id IN (${Prisma.join(ids)})`;
 }
 
+function normalisedUrl(url: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`lower(regexp_replace(regexp_replace(btrim(${url}), '#.*$', ''), '/+$', ''))`;
+}
+
 export async function findSourceByUrl(
   schema: string,
   projectId: bigint,
@@ -287,7 +293,20 @@ export async function findSourceByUrl(
 ): Promise<LibraryRow | null> {
   const rows = await db.$queryRaw<LibraryRow[]>`
     SELECT ${LIBRARY_KINDS.sources.columns} FROM ${from(schema, "sources")}
-    WHERE project_id = ${projectId} AND url = ${url}
+    WHERE project_id = ${projectId} AND ${normalisedUrl(Prisma.sql`url`)} = ${normalisedUrl(Prisma.sql`${url}`)}
     ORDER BY id LIMIT 1`;
   return rows[0] ?? null;
+}
+
+export async function insertSourceOnce(
+  schema: string,
+  values: Record<string, unknown> & { project_id: bigint; url: string },
+): Promise<{ row: LibraryRow; created: boolean }> {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`
+      SELECT pg_advisory_xact_lock(hashtext(${`${schema}:viral_source:${values.project_id}:`} || ${normalisedUrl(Prisma.sql`${values.url}`)}))`;
+    const existing = await findSourceByUrl(schema, values.project_id, values.url, tx);
+    if (existing) return { row: existing, created: false };
+    return { row: await insertLibraryItem(schema, "sources", values, tx), created: true };
+  });
 }

@@ -1830,7 +1830,11 @@ components:
       description: |
         sources: `url` (required), `platform`, `title`, `analysis` (object).
         patterns: `source_id`, `name` (required), `description`, `tags`.
-        similar: `source_id`, `url` (required), `platform`, `title`, `similarity` (0 to 1), `match` (SimilarMatch).
+        similar: `source_id`, `url` (required), `platform`, `title`, `similarity` (0 to 1). To save a Find similar
+        result, send `source_id`, `match_source_id` (the result's source id) and `match_preset` (`default` or
+        `market`, defaults to `default`) instead. The server recomputes the match, stores it as `match`
+        (SimilarMatch) with its score as `similarity`, and takes `url`, `platform` and `title` from that source.
+        Returns 400 if it is not a match the user can see. A `match` sent by the caller is ignored.
         contents: `pattern_id` or `parent_id`, `brief`, `platform` (registered), `body` (object of strings),
         `score` (0 to 100), `evaluation` (object), `model_name`.
       additionalProperties: true

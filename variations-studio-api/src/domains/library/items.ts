@@ -16,6 +16,9 @@ import {
   type LibraryRow,
 } from "@/src/repo";
 
+import { matchSimilar } from "./discover";
+import { isWeightPreset } from "./similarity";
+
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 100;
 
@@ -212,11 +215,36 @@ export async function requireLinkedItem(
   return row;
 }
 
+async function readMatchedSimilar(
+  schema: string,
+  userId: number,
+  source: LibraryRow,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const candidateId = parseId(body.match_source_id);
+  if (!candidateId) throw new ApiError(400, "match_source_id must be a source id");
+  const preset = body.match_preset ?? "default";
+  if (typeof preset !== "string" || !isWeightPreset(preset)) {
+    throw new ApiError(400, "match_preset must be default or market");
+  }
+  const matched = await matchSimilar({ schema, userId, source, candidateId, preset });
+  if (!matched) throw new ApiError(400, "match_source_id is not similar content for this source");
+  const { score, ...match } = matched.match;
+  return {
+    url: matched.row.url,
+    platform: matched.row.platform,
+    title: matched.row.title,
+    similarity: score,
+    match,
+  };
+}
+
 export async function readCreateValues(
   schema: string,
   kind: LibraryKind,
   projectId: bigint,
   body: Record<string, unknown>,
+  userId: number,
 ): Promise<Record<string, unknown>> {
   if (kind === "sources") {
     return {
@@ -237,13 +265,15 @@ export async function readCreateValues(
   }
   if (kind === "similar") {
     const source = await requireLinkedItem(schema, "sources", "source_id", body.source_id, projectId);
+    if (body.match_source_id != null) {
+      return { source_id: source.id, ...(await readMatchedSimilar(schema, userId, source, body)) };
+    }
     return {
       source_id: source.id,
       url: readUrl(body),
       platform: readPlatform(body, false),
       title: readText(body, "title"),
       similarity: readNumber(body, "similarity", 0, 1),
-      match: readObject(body, "match"),
     };
   }
 

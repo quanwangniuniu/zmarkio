@@ -51,4 +51,5 @@ export {
   dimensionCosines,
   findSearchableSources,
   findSourceByUrl,
+  insertSourceOnce,
 } from './library.repo';

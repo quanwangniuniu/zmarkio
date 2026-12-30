@@ -12,8 +12,7 @@ import {
   countSourceDimensions,
   dimensionCosines,
   findSearchableSources,
-  findSourceByUrl,
-  insertLibraryItem,
+  insertSourceOnce,
   saveSourceAnalysis,
   type LibraryRow,
 } from "@/src/repo";
@@ -161,6 +160,33 @@ export type SimilarResult = Match & {
   source: { id: number; project_id: number; project_name: string; url: string; title: string; platform: string };
 };
 
+type Candidate = { row: LibraryRow; dimensions: Dimensions };
+
+async function loadCandidates(
+  schema: string,
+  userId: number,
+  source: LibraryRow,
+  candidateId?: bigint,
+): Promise<{ dimensions: Dimensions; cosines: Map<bigint, Partial<Record<DescribedDimension, number>>>; candidates: Candidate[] }> {
+  const dimensions = readDimensions(source.analysis);
+  if (!dimensions || (await countSourceDimensions(schema, source.id)) === 0) {
+    throw new ApiError(409, "Analyse this source before finding similar content.");
+  }
+
+  const projectIds = await activeProjectIdsForUser(schema, userId);
+  const cosines = new Map<bigint, Partial<Record<DescribedDimension, number>>>();
+  for (const row of await dimensionCosines(schema, source.id, projectIds, candidateId)) {
+    const entry = cosines.get(row.candidate_id) ?? {};
+    entry[row.dimension as DescribedDimension] = row.cosine;
+    cosines.set(row.candidate_id, entry);
+  }
+
+  const candidates = (await findSearchableSources(schema, [...cosines.keys()]))
+    .map((row) => ({ row, dimensions: readDimensions(row.analysis) }))
+    .filter((candidate): candidate is Candidate => candidate.dimensions !== null);
+  return { dimensions, cosines, candidates };
+}
+
 export async function findSimilar(args: {
   schema: string;
   userId: number;
@@ -169,22 +195,7 @@ export async function findSimilar(args: {
   samePlatform: boolean;
 }): Promise<{ results: SimilarResult[]; analysed_count: number; message: string | null }> {
   const { schema, source, preset, samePlatform } = args;
-  const dimensions = readDimensions(source.analysis);
-  if (!dimensions || (await countSourceDimensions(schema, source.id)) === 0) {
-    throw new ApiError(409, "Analyse this source before finding similar content.");
-  }
-
-  const projectIds = await activeProjectIdsForUser(schema, args.userId);
-  const cosines = new Map<bigint, Partial<Record<DescribedDimension, number>>>();
-  for (const row of await dimensionCosines(schema, source.id, projectIds)) {
-    const entry = cosines.get(row.candidate_id) ?? {};
-    entry[row.dimension as DescribedDimension] = row.cosine;
-    cosines.set(row.candidate_id, entry);
-  }
-
-  const candidates = (await findSearchableSources(schema, [...cosines.keys()]))
-    .map((row) => ({ row, dimensions: readDimensions(row.analysis) }))
-    .filter((candidate): candidate is { row: LibraryRow; dimensions: Dimensions } => candidate.dimensions !== null);
+  const { dimensions, cosines, candidates } = await loadCandidates(schema, args.userId, source);
 
   if (candidates.length < MIN_ANALYSED_SOURCES) {
     const count = candidates.length;
@@ -226,23 +237,37 @@ export async function findSimilar(args: {
   };
 }
 
+export async function matchSimilar(args: {
+  schema: string;
+  userId: number;
+  source: LibraryRow;
+  candidateId: bigint;
+  preset: WeightPreset;
+}): Promise<{ row: LibraryRow; match: Match } | null> {
+  const { schema, source, candidateId, preset } = args;
+  const { dimensions, cosines, candidates } = await loadCandidates(schema, args.userId, source, candidateId);
+  const candidate = candidates.find(({ row }) => row.id === candidateId);
+  if (!candidate || normaliseUrl(candidate.row.url as string) === normaliseUrl(source.url as string)) return null;
+  const match = scoreMatch(dimensions, candidate.dimensions, cosines.get(candidateId) ?? {}, preset);
+  return match ? { row: candidate.row, match } : null;
+}
+
 export async function promoteSimilar(args: {
   schema: string;
   userId: number;
   similar: LibraryRow;
 }): Promise<{ source: LibraryRow; created: boolean; analysisError: string | null }> {
   const { schema, similar } = args;
-  const existing = await findSourceByUrl(schema, similar.project_id, similar.url as string);
-  if (existing) return { source: existing, created: false, analysisError: null };
-
-  const source = await insertLibraryItem(schema, "sources", {
+  const { row: source, created } = await insertSourceOnce(schema, {
     project_id: similar.project_id,
-    url: similar.url,
+    url: similar.url as string,
     platform: similar.platform,
     title: similar.title,
     analysis: {},
     created_by_id: BigInt(args.userId),
   });
+  if (!created) return { source, created: false, analysisError: null };
+
   try {
     return { source: await analyseSource(schema, source), created: true, analysisError: null };
   } catch (err) {

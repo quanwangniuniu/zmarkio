@@ -7,8 +7,8 @@ import { prisma } from '@/lib/prisma';
 import { tenantTable } from '@/lib/tenant';
 import { fetchUrlText } from '@/lib/urlFetch';
 import { OllamaError, callOllamaStructured, embedTexts } from '@/src/ai/providers/ollama';
-import { analyseSource } from '@/src/domains/library';
-import { countSourceDimensions, insertLibraryItem, type LibraryRow } from '@/src/repo';
+import { analyseSource, promoteSimilar } from '@/src/domains/library';
+import { countSourceDimensions, findLibraryItem, insertLibraryItem, type LibraryRow } from '@/src/repo';
 
 import { addMember, setupStudioFixture, teardownStudioFixture, type StudioFixture } from './support/fixtures';
 import { readJson, studioRequest } from './support/requests';
@@ -312,30 +312,73 @@ describe('finding similar content', () => {
 });
 
 describe('saving and promoting results', () => {
-  async function saveSimilar(sourceId: bigint, url: string, extra: Record<string, unknown> = {}) {
-    const response = await createItem(
+  function postSimilar(sourceId: bigint, body: Record<string, unknown>) {
+    return createItem(
       studioRequest(`${BASE}/similar/`, {
         token,
-        body: { project_id: Number(fixture.projectA), source_id: Number(sourceId), url, title: 'Saved', ...extra },
+        body: { project_id: Number(fixture.projectA), source_id: Number(sourceId), title: 'Saved', ...body },
       }),
       { params: { kind: 'similar' } },
     );
+  }
+
+  async function saveSimilar(sourceId: bigint, url: string, extra: Record<string, unknown> = {}) {
+    const response = await postSimilar(sourceId, { url, ...extra });
     expect(response.status).toBe(201);
     return readJson(response);
   }
 
-  it('keeps the explanation with a saved result', async () => {
+  it('works out the explanation on the server and ignores one sent by the caller', async () => {
     const source = await analysed('save-source');
-    const match = { summary: 'Shares your hook, but differs on topic.', reasons: [], shared_patterns: [], differences: [] };
+    const candidate = await analysed('save-candidate', { emotional_mechanism: 'emotion-save' });
+    const forged = { summary: 'Made up.', reasons: [], shared_patterns: [], differences: [] };
 
-    const saved = await saveSimilar(source.id, 'https://example.test/saved', { similarity: 0.85, match });
+    const saved = await saveSimilar(source.id, 'https://example.test/ignored', {
+      match_source_id: Number(candidate.id), match_preset: 'default', similarity: 1, match: forged,
+    });
 
-    expect(saved).toMatchObject({ similarity: 0.85, match });
+    expect(saved).toMatchObject({
+      url: 'https://example.test/save-candidate',
+      title: 'save-candidate title',
+      platform: 'tiktok',
+      match: {
+        summary: expect.stringMatching(/^Shares your .+, but differs on emotional mechanism\.$/),
+        differences: [expect.objectContaining({ dimension: 'emotional_mechanism' })],
+      },
+    });
+    expect(saved.similarity).toBeLessThan(1);
+    expect(saved.match).not.toHaveProperty('score');
     const detail = await readJson(await getItem(
       studioRequest(`${BASE}/similar/${saved.id}/`, { token }),
       { params: { kind: 'similar', id: String(saved.id) } },
     ));
-    expect(detail.match).toEqual(match);
+    expect(detail.match).toEqual(saved.match);
+
+    const manual = await saveSimilar(source.id, 'https://example.test/manual', { similarity: 0.5, match: forged });
+    expect(manual).toMatchObject({ similarity: 0.5, match: null });
+  });
+
+  it('refuses to save a match the server cannot confirm', async () => {
+    const source = await analysed('confirm-source');
+    const unrelated = await analysed('confirm-unrelated', {
+      hook: 'hook-unrelated',
+      creative_concept: 'concept-unrelated',
+      narrative_structure: 'narrative-unrelated',
+      emotional_mechanism: 'emotion-unrelated',
+    });
+    const hidden = await analysed('confirm-hidden', { emotional_mechanism: 'emotion-hidden' }, {
+      projectId: fixture.projectB,
+    });
+    const close = await analysed('confirm-close', { emotional_mechanism: 'emotion-confirm' });
+
+    for (const body of [
+      { match_source_id: Number(unrelated.id) },
+      { match_source_id: Number(hidden.id) },
+      { match_source_id: Number(close.id), match_preset: 'loudest' },
+      { match_source_id: 'abc' },
+    ]) {
+      expect((await postSimilar(source.id, body)).status).toBe(400);
+    }
   });
 
   it('turns a result into a new analysed source, once', async () => {
@@ -360,6 +403,47 @@ describe('saving and promoting results', () => {
     expect(again.status).toBe(200);
     expect(await readJson(again)).toMatchObject({ id: promoted.id, created: false });
     expect(analysisMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('finds the existing source when the same URL is written differently', async () => {
+    const source = await analysed('normalise-source');
+    const existing = await insertLibraryItem(fixture.schema, 'sources', {
+      project_id: fixture.projectA, url: 'https://example.test/normalise-target',
+    });
+    const similar = await saveSimilar(source.id, ' HTTPS://Example.test/normalise-target/#top');
+
+    const response = await call(promoteRoute, 'similar', similar.id, 'promote/');
+
+    expect(response.status).toBe(200);
+    expect(await readJson(response)).toMatchObject({ id: Number(existing.id), created: false });
+    expect(analysisMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('creates one source when the same result is promoted several times at once', async () => {
+    const source = await analysed('concurrent-source');
+    const similar = await saveSimilar(source.id, 'https://example.test/concurrent');
+    const row = await findLibraryItem(fixture.schema, 'similar', BigInt(similar.id as number));
+    analysisMock.mockResolvedValue(BASE_DIMENSIONS);
+    const table = tenantTable(fixture.schema, 'viral_source');
+    const slowInsert = tenantTable(fixture.schema, 'slow_source_insert');
+    await prisma.$executeRaw`
+      CREATE FUNCTION ${slowInsert}() RETURNS trigger LANGUAGE plpgsql AS
+      $$ BEGIN PERFORM pg_sleep(0.2); RETURN NEW; END $$`;
+    await prisma.$executeRaw`
+      CREATE TRIGGER slow_source_insert BEFORE INSERT ON ${table}
+      FOR EACH ROW EXECUTE FUNCTION ${slowInsert}()`;
+
+    let results: Awaited<ReturnType<typeof promoteSimilar>>[];
+    try {
+      results = await Promise.all(Array.from({ length: 4 }, () =>
+        promoteSimilar({ schema: fixture.schema, userId: fixture.memberUserId, similar: row! })));
+    } finally {
+      await prisma.$executeRaw`DROP TRIGGER slow_source_insert ON ${table}`;
+      await prisma.$executeRaw`DROP FUNCTION ${slowInsert}()`;
+    }
+
+    expect(results.filter((result) => result.created)).toHaveLength(1);
+    expect(new Set(results.map((result) => result.source.id)).size).toBe(1);
   });
 
   it('keeps the new source when its analysis fails', async () => {

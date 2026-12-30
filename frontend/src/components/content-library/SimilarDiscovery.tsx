@@ -111,11 +111,6 @@ export function announcePromoted(promoted: LibrarySource) {
   }
 }
 
-function matchOf(result: SimilarResult): SimilarMatch {
-  const { summary, reasons, shared_patterns, differences } = result;
-  return { summary, reasons, shared_patterns, differences };
-}
-
 interface FindSimilarProps {
   source: LibrarySource;
   onSaved: () => void;
@@ -126,6 +121,7 @@ export function FindSimilar({ source, onSaved, onOpenSource }: FindSimilarProps)
   const [preset, setPreset] = useState<WeightPreset>("default");
   const [samePlatform, setSamePlatform] = useState(false);
   const [response, setResponse] = useState<FindSimilarResponse | null>(null);
+  const [searchedPreset, setSearchedPreset] = useState<WeightPreset>("default");
   const [saved, setSaved] = useState<Record<number, number>>({});
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -133,6 +129,7 @@ export function FindSimilar({ source, onSaved, onOpenSource }: FindSimilarProps)
     setBusy("search");
     try {
       setResponse(await findSimilarContent(source.id, { preset, same_platform: samePlatform }));
+      setSearchedPreset(preset);
       setSaved({});
     } catch (err) {
       toast.error(libraryErrorMessage(err, "Failed to find similar content."));
@@ -146,11 +143,8 @@ export function FindSimilar({ source, onSaved, onOpenSource }: FindSimilarProps)
     const item: LibrarySimilar = await createLibraryItem("similar", {
       project_id: source.project_id,
       source_id: source.id,
-      url: result.source.url,
-      platform: result.source.platform,
-      title: result.source.title,
-      similarity: result.score,
-      match: matchOf(result),
+      match_source_id: result.source.id,
+      match_preset: searchedPreset,
     });
     setSaved((current) => ({ ...current, [result.source.id]: item.id }));
     onSaved();
