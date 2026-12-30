@@ -764,6 +764,7 @@ jobs:
             -e DATABASE_URL="postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@127.0.0.1:${POSTGRES_PORT}/${POSTGRES_DB}" \
             -e SECRET_KEY="${SECRET_KEY}" \
             -e DJANGO_JWT_FIXTURES_PATH=/fixtures/django-jwt-fixtures.json \
+            -e STUDIO_REDIS_URL="redis://127.0.0.1:${REDIS_PORT:-6379}/2" \
             node:20-alpine sh -c "
               npm ci &&
               npx prisma generate &&

@@ -30,6 +30,13 @@ function doubleWidthLength(value: string): number {
   return length;
 }
 
+export class UnsupportedCopyRulesError extends Error {
+  constructor(platform: string, field: string) {
+    super(`Unsupported copy validation rules for ${platform}.${field}`);
+    this.name = 'UnsupportedCopyRulesError';
+  }
+}
+
 /** Count whitespace-delimited words and apply each supplied field's character-counting policy. */
 export function validateCopy(
   spec: PlatformSpec,
@@ -42,7 +49,7 @@ export function validateCopy(
     const limits = field.type === 'string' ? field.limits : undefined;
     const characterCounting = limits?.characterCounting ?? 'unicode-code-points';
     if (!limits || (characterCounting !== 'unicode-code-points' && characterCounting !== 'double-width')) {
-      throw new Error(`Unsupported copy validation rules for ${spec.id}.${field.key}`);
+      throw new UnsupportedCopyRulesError(spec.id, field.key);
     }
 
     const { maxWords, maxChars } = limits;

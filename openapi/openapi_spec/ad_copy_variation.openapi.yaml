@@ -398,15 +398,22 @@ paths:
   /ad_copy_variation/variations/generate/:
     post:
       tags: [Generate]
-      summary: Generate a batch of draft variations
+      summary: Submit a batch of draft variations
       description: |
-        Synchronous batch generate (concurrency capped server-side). Persists
-        succeeded drafts with a shared `batch_id`. Returns 200 when at least one
-        draft was saved; 502 when every attempt failed (including Browserless /
-        model / quota failures). Partial failure stays 200 with
-        `failed_indices` populated. An item over a platform text limit is retried
-        once. If it still exceeds a limit, it is skipped and its final violations
-        appear in `field_failures`.
+        Returns 202 with a batch ID. Poll the batch status with the same project
+        and ID for progress, saved drafts and failures. Generation continues if
+        the caller closes the page. Successful drafts are saved together.
+
+        Use a fresh `batch_id` for each new submission. If the receipt is lost,
+        retry with the same ID. After checking project membership, Studio returns
+        the existing ID for a batch known in this organization and project,
+        even if the caller or payload changed. It skips source loading and
+        generation on replay. A shared Redis record or any stored variation with
+        that ID identifies the batch. If neither exists, Studio validates the
+        full request as a new submission. Replaying Generate never resumes an
+        interrupted batch. Only the explicit retry endpoint can do that.
+
+        The following source and platform checks apply to new submissions.
 
         The target platform determines the output fields, text limits and CTA
         policy for every draft in the batch. An unknown platform ID or a
@@ -434,13 +441,11 @@ paths:
         Browserless handles intermediate page redirects.
         A 3xx from the Browserless `/content` endpoint is a fetch failure.
 
-        A missing URL, a submitted URL without an `http://` or `https://`
-        prefix, or a host or IP blocked by the address checks returns 400
-        with an `error` and no `batch_id`. An HTTP(S) page URL containing a
-        username or password returns 502. DNS or fetch failures, invalid Browserless
-        configuration, and missing or malformed final URL or IP headers also return
-        502. The failed batch response includes a
-        `batch_id`, zero successes and all requested indices in `failed_indices`.
+        A missing URL, missing HTTP(S) prefix or locally blocked initial host
+        or IP returns 400 before acceptance. For an HTTP(S) URL, parsing errors,
+        embedded credentials, DNS failures, blocked redirects and fetch failures
+        are reported through batch status after 202. A fetch failure marks
+        all requested indices as failed without calling the model.
       requestBody:
         required: true
         content:
@@ -448,12 +453,12 @@ paths:
             schema:
               $ref: '#/components/schemas/GenerateRequest'
       responses:
-        '200':
-          description: At least one draft persisted
+        '202':
+          description: Batch accepted or existing batch recognized
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/BatchGenerateResponse'
+                $ref: '#/components/schemas/BatchReceipt'
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -461,20 +466,148 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '503':
-          $ref: '#/components/responses/StudioNotReady'
+          $ref: '#/components/responses/GenerationUnavailable'
         '404':
           $ref: '#/components/responses/NotFound'
-        '502':
-          description: Entire batch failed
+
+  /ad_copy_variation/variations/batch/{batch_id}/retry/:
+    post:
+      tags: [Generate]
+      summary: Manually resume an interrupted batch
+      description: |
+        Only the original requester can resume generation. Studio rechecks
+        project membership and access to the original source. Send the current
+        `retry_until` from status. Clients cannot replace the source or choose
+        which items to generate. Closing the page does not trigger a retry.
+
+        The first accepted retry keeps successful previews and regenerates
+        only missing or failed items. If all previews are ready, Studio saves
+        them without fetching a page or calling the model. Otherwise external
+        URL fetching follows acceptance. A failed fetch with previews returns
+        the batch to interrupted with an error. With none, the batch fails.
+
+        Repeated requests, stale deadlines and batches already running or
+        finished return the same ID without starting another run. Check status
+        again, including when the retry receipt is lost. A new interruption
+        needs a new user action. A normal partial or total failure cannot be
+        resumed. If neither the record nor saved drafts remain, retry returns 404.
+      parameters:
+        - $ref: '#/components/parameters/BatchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [project_id, retry_until]
+              properties:
+                project_id:
+                  oneOf:
+                    - { type: integer, format: int64 }
+                    - { type: string }
+                retry_until:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                  maximum: 9007199254740991
+                  description: Exact Unix timestamp in milliseconds from the interrupted status.
+      responses:
+        '202':
+          description: Recovery accepted or existing batch recognized
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/BatchGenerateResponse'
+                $ref: '#/components/schemas/BatchReceipt'
+        '400':
+          description: Invalid project, batch UUID, deadline, request fields or source parameters
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/ErrorBody'
+                  - $ref: '#/components/schemas/DetailError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Organization, project membership or original requester check failed
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/ErrorBody'
+                  - $ref: '#/components/schemas/DetailError'
+        '404':
+          description: Project, batch or original source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+        '503':
+          $ref: '#/components/responses/GenerationUnavailable'
+
+  /ad_copy_variation/variations/batch/{batch_id}/status/:
+    get:
+      tags: [Generate]
+      summary: Check generation progress and retrieve saved drafts
+      description: |
+        Active project members can poll while the batch is `running`. HTTP 200
+        means the lookup succeeded, including when generation failed.
+        Previews are read-only. An item over a platform limit is retried once.
+        A second violation appears in `field_failures` at the original index.
+
+        Studio instances share progress in Redis. If the execution lease
+        expires before saving, the batch becomes interrupted. Stop polling
+        and wait for a manual retry. Reading status does not extend the
+        recovery window. An ordinary restart does not erase Redis records.
+
+        A terminal summary expires after 10 minutes. If only stored variations
+        remain, including after a lost commit receipt, the original counts
+        and failed indices are unknown. No record and no rows returns 404.
+      parameters:
+        - $ref: '#/components/parameters/ProjectIdQueryRequired'
+        - $ref: '#/components/parameters/BatchId'
+      responses:
+        '200':
+          description: Current progress or terminal result
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/RunningBatch'
+                  - $ref: '#/components/schemas/InterruptedBatch'
+                  - $ref: '#/components/schemas/FinishedBatch'
+        '400':
+          description: Missing project ID or invalid batch UUID
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/ErrorBody'
+                  - $ref: '#/components/schemas/DetailError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Project or batch not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+        '503':
+          $ref: '#/components/responses/GenerationUnavailable'
 
   /ad_copy_variation/variations/latest_batch/:
     get:
       tags: [Batch review]
       summary: Latest batch for a project
+      description: |
+        Returns the most recently accepted batch still in Redis for this project.
+        A retry does not change acceptance order. Running, interrupted and
+        failed batches without saved rows return a non-null ID and empty results.
+        Use that ID to check status. Only if Redis has no active records does
+        Studio fall back to the most recently saved batch row.
       parameters:
         - $ref: '#/components/parameters/ProjectIdQueryRequired'
       responses:
@@ -493,7 +626,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '503':
-          $ref: '#/components/responses/StudioNotReady'
+          $ref: '#/components/responses/GenerationUnavailable'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -789,6 +922,11 @@ components:
       description: 'Django SimpleJWT access token (`Authorization: Bearer <token>`).'
 
   parameters:
+    BatchId:
+      name: batch_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     VariationSlug:
       name: slug
       in: path
@@ -852,6 +990,12 @@ components:
             projectMembershipRequired:
               value:
                 error: You are not a member of this project.
+    GenerationUnavailable:
+      description: Studio storage is not ready or shared batch state is unavailable
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/DetailError'
     StudioNotReady:
       description: Tenant variation table, migration ledger, or required Studio migration is missing
       content:
@@ -1180,6 +1324,14 @@ components:
       type: object
       required: [project_id, source_mode]
       properties:
+        batch_id:
+          type: string
+          nullable: true
+          description: |
+            Optional UUID for idempotent retries. Surrounding whitespace is
+            trimmed and the ID is normalized to lowercase. Omit it or supply
+            null or an empty string for a server-generated ID.
+          example: '5cd3ba3b-101d-4829-80d9-d523c18d8678'
         platform:
           $ref: '#/components/schemas/WritePlatform'
         project_id:
@@ -1232,6 +1384,128 @@ components:
           maximum: 50
           default: 1
 
+    BatchReceipt:
+      type: object
+      required: [batch_id]
+      properties:
+        batch_id:
+          type: string
+          format: uuid
+
+    RunningBatch:
+      allOf:
+        - $ref: '#/components/schemas/BatchProgress'
+        - type: object
+          required: [status]
+          properties:
+            status: { type: string, enum: [running] }
+
+    InterruptedBatch:
+      allOf:
+        - $ref: '#/components/schemas/BatchProgress'
+        - type: object
+          required: [status, retry_until]
+          properties:
+            status: { type: string, enum: [interrupted] }
+            retry_until:
+              type: integer
+              format: int64
+              nullable: true
+              description: Recovery deadline in Unix milliseconds for the requester, null for other members.
+            error:
+              type: string
+              description: Reason a page fetch failed while recovering saved previews.
+
+    BatchProgress:
+      type: object
+      required: [batch_id, platform, count_requested, count_completed, items, results]
+      properties:
+        batch_id: { type: string, format: uuid }
+        platform: { type: string }
+        count_requested: { type: integer, minimum: 1, maximum: 50 }
+        count_completed:
+          type: integer
+          minimum: 0
+          description: Number of non-null items, including failures. Saving may still be in progress.
+        items:
+          type: array
+          description: One entry per request index. A null entry is still pending.
+          items:
+            oneOf:
+              - { type: object, nullable: true, enum: [null] }
+              - type: object
+                required: [status, fields]
+                properties:
+                  status: { type: string, enum: [preview] }
+                  fields:
+                    type: object
+                    additionalProperties: { type: string }
+              - type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [failed] }
+                  error: { type: string }
+                  violations:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CopyFieldViolation'
+        results:
+          type: array
+          maxItems: 0
+          items:
+            $ref: '#/components/schemas/AdCopyVariation'
+
+    FinishedBatch:
+      type: object
+      description: |
+        Partial success counts as completed. If only stored rows remain, the
+        status is completed and all four counts and failed_indices are null.
+      required: [batch_id, platform, status, count_requested, count_completed,
+                 count_succeeded, count_failed, failed_indices, results]
+      properties:
+        batch_id: { type: string, format: uuid }
+        platform: { type: string }
+        status: { type: string, enum: [completed, failed] }
+        count_requested: { type: integer, nullable: true }
+        count_completed: { type: integer, nullable: true }
+        count_succeeded: { type: integer, nullable: true }
+        count_failed: { type: integer, nullable: true }
+        failed_indices:
+          type: array
+          nullable: true
+          description: Zero-based request indices in ascending order.
+          items: { type: integer, minimum: 0 }
+        field_failures:
+          $ref: '#/components/schemas/BatchFieldFailures'
+        error: { type: string }
+        results:
+          type: array
+          description: Current non-deleted variations in the batch. The length may differ from count_succeeded.
+          items:
+            $ref: '#/components/schemas/AdCopyVariation'
+
+    BatchFieldFailures:
+      type: array
+      minItems: 1
+      description: Present only for items whose retry returned over-limit text, in ascending request-index order.
+      items:
+        type: object
+        required: [index, violations]
+        properties:
+          index:
+            type: integer
+            minimum: 0
+            description: Original request index, also listed in `failed_indices`.
+          violations:
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/components/schemas/CopyFieldViolation'
+      example:
+        - index: 1
+          violations:
+            - { field: headline, rule: max_chars, actual: 43, limit: 40 }
+
     BatchGenerateResponse:
       type: object
       required:
@@ -1262,26 +1536,7 @@ components:
           items:
             type: integer
         field_failures:
-          type: array
-          minItems: 1
-          description: Present only for items whose retry returned over-limit text, in ascending request-index order.
-          items:
-            type: object
-            required: [index, violations]
-            properties:
-              index:
-                type: integer
-                minimum: 0
-                description: Original request index, also listed in `failed_indices`.
-              violations:
-                type: array
-                minItems: 1
-                items:
-                  $ref: '#/components/schemas/CopyFieldViolation'
-          example:
-            - index: 1
-              violations:
-                - { field: headline, rule: max_chars, actual: 43, limit: 40 }
+          $ref: '#/components/schemas/BatchFieldFailures'
         error:
           type: string
           description: An optional error message from model generation or URL fetching. It can appear alongside `field_failures` on partial or total failure.

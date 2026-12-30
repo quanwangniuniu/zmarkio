@@ -1,5 +1,3 @@
-import { randomUUID } from 'crypto';
-
 import { buildExternalUrlPrompt } from '@/src/ai/prompts';
 import { ApiError } from '@/src/platform/http';
 import { BrowserlessError, fetchUrlText, parseExternalUrl } from '@/lib/urlFetch';
@@ -29,7 +27,7 @@ export const externalUrlMode: SourceModeHandler = {
       return {
         earlyReturn: true,
         response: {
-          batch_id: randomUUID(),
+          batch_id: null,
           count_requested: count,
           count_succeeded: 0,
           count_failed: count,

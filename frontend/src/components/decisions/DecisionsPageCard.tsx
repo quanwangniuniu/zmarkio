@@ -11,6 +11,7 @@ import DecisionDeleteDialog from './DecisionDeleteDialog';
 import { readDecisionMapUrlState } from '@/components/decisions/decisionMapUrlState';
 import { DecisionAPI } from '@/lib/api/decisionApi';
 import type {
+  DecisionDueForReviewResponse,
   DecisionGraphEdge,
   DecisionGraphNode,
   DecisionGraphResponse,
@@ -25,6 +26,9 @@ interface Props {
   onNavigateToDecision: (id: number | string, projectId?: number | string | null) => void;
 }
 
+const loadDue = (projectId: number | string, countOnly = false) =>
+  DecisionAPI.listDueForReview(projectId, countOnly).catch(() => null);
+
 export default function DecisionsPageCard({
   projectId,
   role,
@@ -36,6 +40,9 @@ export default function DecisionsPageCard({
   const mapFullscreen = readDecisionMapUrlState(searchParams).fullscreen;
   const [items, setItems] = useState<DecisionListItem[]>([]);
   const [graph, setGraph] = useState<DecisionGraphResponse | null>(null);
+  const [showDue, setShowDue] = useState(false);
+  const [dueCount, setDueCount] = useState<number>();
+  const [dueData, setDueData] = useState<DecisionDueForReviewResponse | null>();
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<DecisionListItem | null>(null);
@@ -76,6 +83,43 @@ export default function DecisionsPageCard({
       cancelled = true;
     };
   }, [projectId]);
+
+  useEffect(() => {
+    setDueCount(undefined);
+    if (!mapFullscreen || !projectId) {
+      setShowDue(false);
+      return;
+    }
+    let cancelled = false;
+    loadDue(projectId, true).then((data) => {
+      if (!cancelled && data) setDueCount((count) => count ?? data.totalCount);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [mapFullscreen, projectId]);
+
+  useEffect(() => {
+    setDueData(undefined);
+    if (!showDue || !mapFullscreen || !projectId) return;
+    let cancelled = false;
+    loadDue(projectId).then((data) => {
+      if (cancelled) return;
+      setDueData(data);
+      if (data) setDueCount(data.totalCount);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [showDue, mapFullscreen, projectId]);
+
+  const refreshDue = async (id: number | string) => {
+    if (!mapFullscreen) return;
+    const data = await loadDue(id, !showDue);
+    if (!data) return;
+    setDueCount(data.totalCount);
+    if (showDue) setDueData(data);
+  };
 
   const handleCreateFullPage = async () => {
     if (!projectId || creating) return;
@@ -121,6 +165,7 @@ export default function DecisionsPageCard({
           : prev,
       );
       setPendingDelete(null);
+      void refreshDue(projectId);
     } catch (err) {
       const detail =
         (err as any)?.response?.data?.detail ||
@@ -178,8 +223,10 @@ export default function DecisionsPageCard({
       setItems((prev) =>
         prev.map((item) => (item.id === id ? { ...item, ...patch } : item)),
       );
+      await refreshDue(projectId);
       return;
     }
+    void refreshDue(projectId);
     try {
       const graphRes = await DecisionAPI.getDecisionGraph(projectId, { scope: 'project' });
       setGraph(graphRes ?? null);
@@ -211,6 +258,10 @@ export default function DecisionsPageCard({
         ) : showGraphSection ? (
           <DecisionsGraphSection
             graph={graph}
+            dueData={dueData}
+            dueCount={dueCount}
+            showDue={showDue}
+            onShowDueChange={setShowDue}
             projectId={projectId}
             canEdit={canDelete}
             onEditDecision={(node) => onNavigateToDecision(node.slug ?? node.id, node.projectId ?? projectId)}

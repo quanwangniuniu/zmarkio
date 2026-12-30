@@ -1,4 +1,4 @@
-import { AI_QUOTA_MESSAGE } from '@/src/ai/prompts';
+import { AI_QUOTA_MESSAGE, BATCH_CONCURRENCY } from '@/src/ai/prompts';
 import type { CopyJson } from '@/src/ai/types';
 import { fitExternalUrlPromptToContext } from '@/lib/pageTextBudget';
 import type { PlatformSpec } from '@/src/platforms/types';
@@ -51,6 +51,15 @@ export type OllamaConfig = {
     retryDelaysMs: number[];
     keepAlive: string;
 };
+
+export function getOllamaConcurrency(): number {
+    const raw = process.env.OLLAMA_CONCURRENCY?.trim();
+    const concurrency = raw ? Number(raw) : BATCH_CONCURRENCY;
+    if (!Number.isSafeInteger(concurrency) || concurrency <= 0) {
+        throw new OllamaError('OLLAMA_CONCURRENCY must be a positive integer.', 'configuration');
+    }
+    return concurrency;
+}
 
 export function getOllamaConfig(): OllamaConfig {
     const baseUrl = (

@@ -25,6 +25,9 @@ services:
         npx prisma generate
         npm run migrate
         exec npm run dev
+    depends_on:
+      redis:
+        condition: service_healthy
     restart: always
     ports:
       - "3010:3010"

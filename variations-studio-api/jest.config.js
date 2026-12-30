@@ -6,6 +6,7 @@ const createJestConfig = nextJest({
 
 const customJestConfig = {
   testEnvironment: 'node',
+  setupFilesAfterEnv: ['<rootDir>/tests/support/redis.ts'],
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/$1',
   },
