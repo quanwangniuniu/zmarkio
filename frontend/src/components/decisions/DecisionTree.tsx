@@ -64,7 +64,7 @@ interface DecisionTreeProps {
   onToggleLink?: (decision: DecisionGraphNode) => void;
   onEditLinks?: (decision: DecisionGraphNode) => void;
   onDelete?: (decision: DecisionGraphNode) => void;
-  canDelete?: boolean;
+  canDelete?: (node: DecisionGraphNode) => boolean;
   selectedNodeId?: number | null;
   onSelectNode?: (id: number) => void;
   /** When true, show link handles and clickable edges; drag to connect, click edge to unlink */
@@ -395,7 +395,7 @@ const DecisionTree = forwardRef<DecisionTreeHandle, DecisionTreeProps>(function 
     onToggleLink,
     onEditLinks,
     onDelete,
-    canDelete = false,
+    canDelete,
     selectedNodeId,
     onSelectNode,
     linkingEnabled = false,
@@ -2459,7 +2459,7 @@ const DecisionTree = forwardRef<DecisionTreeHandle, DecisionTreeProps>(function 
                   ) : null}
                 </div>
               </button>
-              {canDelete && onDelete && mode === 'viewer' ? (
+              {mode === 'viewer' && onDelete && canDelete?.(node) ?  (
                 <button
                   type="button"
                   onClick={(e) => {

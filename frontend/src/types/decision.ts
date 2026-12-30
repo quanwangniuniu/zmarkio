@@ -207,6 +207,7 @@ export interface DecisionGraphNode {
   topic?: string | null;
   topicLabel?: string | null;
   riskLevel?: DecisionRiskLevel | null;
+  createdBy?: number | null;
 }
 
 export interface DecisionGraphEdge {

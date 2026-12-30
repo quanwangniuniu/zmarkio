@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useAuthStore } from '@/lib/authStore';
 import api from '@/lib/api';
+import type { DecisionStatus } from '@/types/decision';
 
 const ROLE_LEVELS: Record<string, number> = {
   owner: 1,
@@ -38,6 +39,7 @@ export interface ProjectMember {
 
 export interface ProjectRoleInfo {
   role: string | null;
+  deleteRole: string | null;
   roleLevel: number;
   canEdit: boolean;
   canApproveOrReview: boolean;
@@ -65,13 +67,20 @@ export function resolveUserName(members: ProjectMember[] | undefined, userId: nu
 
 export function useProjectRole(projectId: number | string | null): ProjectRoleInfo {
   const user = useAuthStore((s) => s.user);
-  const [role, setRole] = useState<string | null>(null);
+  const [membership, setMembership] = useState<{
+    projectId: number | string;
+    userId: number | string;
+    role: string | null;
+    active: boolean;
+  } | null>(null);
+  const role = membership?.role ?? null;
   const [members, setMembers] = useState<ProjectMember[]>([]);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (!projectId || !user?.id) {
-      setRole(null);
+    const userId = user?.id;
+    if (!projectId || !userId) {
+      setMembership(null);
       setMembers([]);
       return;
     }
@@ -88,15 +97,20 @@ export function useProjectRole(projectId: number | string | null): ProjectRoleIn
           : data?.results ?? data?.items ?? [];
         const myMember = raw.find((m: ProjectMember) => {
           const mid = m.user?.id ?? m.user_id ?? null;
-          return mid === user.id;
+          return mid != null && String(mid) === String(userId);
         });
         if (!cancelled) {
-          setRole(myMember?.role ?? null);
+          setMembership({
+            projectId,
+            userId,
+            role: myMember?.role ?? null,
+            active: myMember?.is_active !== false,
+          });
           setMembers(raw);
         }
       } catch {
         if (!cancelled) {
-          setRole(null);
+          setMembership(null);
           setMembers([]);
         }
       } finally {
@@ -109,9 +123,16 @@ export function useProjectRole(projectId: number | string | null): ProjectRoleIn
     };
   }, [projectId, user?.id]);
 
+  // Effects run after render. Never authorize deletion with a previous membership.
+  const deleteRole =
+    !loading && membership?.active &&
+    membership.projectId === projectId && membership.userId === user?.id
+      ? role
+      : null;
   const roleLevel = resolveLevel(role);
   return {
     role,
+    deleteRole,
     roleLevel,
     canEdit: roleLevel <= EDIT_MAX_LEVEL,
     canApproveOrReview: roleLevel <= APPROVAL_REVIEW_MAX_LEVEL,
@@ -119,4 +140,37 @@ export function useProjectRole(projectId: number | string | null): ProjectRoleIn
     loading,
     members,
   };
+}
+
+const deleteLevels = new Map(
+  Object.entries(ROLE_LEVELS).map(([name, level]) => [name.toLowerCase(), level] as const)
+);
+
+interface DecisionDeletePermissionParams {
+  status: DecisionStatus | null;
+  createdBy?: number | null;
+  currentUserId?: string | number | null;
+  deleteRole: string | null;
+}
+
+export function canDeleteDecision({
+  status,
+  createdBy,
+  currentUserId,
+  deleteRole,
+}: DecisionDeletePermissionParams): boolean {
+  // Require a valid user and project edit permission.
+  const level = deleteLevels.get(deleteRole?.trim().toLowerCase() ?? '');
+  if (level == null || level > EDIT_MAX_LEVEL || currentUserId == null) {
+    return false;
+  }
+  // Only pre-drafts and drafts can be deleted.
+  if (status !== 'PREDRAFT' && status !== 'DRAFT') {
+    return false;
+  }
+  // Only the author or an approver can delete a draft.
+  const isAuthor =
+    createdBy != null &&
+    String(currentUserId) === String(createdBy);
+  return isAuthor || level <= APPROVAL_REVIEW_MAX_LEVEL;
 }

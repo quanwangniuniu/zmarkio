@@ -20,7 +20,7 @@ export interface DecisionLinkEditorProps {
   onCreateDecision?: () => void;
   onDelete?: (node: DecisionGraphNode) => void;
   canReview?: boolean;
-  canDelete?: boolean;
+  canDelete?: (node: DecisionGraphNode) => boolean;
   selectedNodeId?: number | null;
   onSelectNode?: (id: number) => void;
   autoFocusToday?: boolean;

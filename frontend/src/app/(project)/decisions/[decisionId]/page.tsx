@@ -8,6 +8,7 @@ import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { useActiveProjectForFlatRoute } from '@/lib/useActiveProjectForFlatRoute';
 import { useBuildUrl } from '@/lib/buildUrl';
 import { DecisionAPI } from '@/lib/api/decisionApi';
+import { useAuthStore } from '@/lib/authStore';
 import { resolveDraftFields } from '@/lib/decisions/decisionDraftPatch';
 
 import DecisionDetailHeader from '@/components/decisions/detail/DecisionDetailHeader';
@@ -35,7 +36,7 @@ import DraftOwnerNotice from '@/components/decisions/detail/DraftOwnerNotice';
 import DecisionDeleteDialog from '@/components/decisions/DecisionDeleteDialog';
 import ConfirmDialog from '@/components/tasks/detail/ConfirmDialog';
 import { useDecisionDetail, extractError } from '@/components/decisions/detail/hooks/useDecisionDetail';
-import { useProjectRole } from '@/components/decisions/detail/hooks/useProjectRole';
+import { useProjectRole, canDeleteDecision } from '@/components/decisions/detail/hooks/useProjectRole';
 import { useDraftOwnerLock } from '@/components/decisions/detail/hooks/useDraftOwnerLock';
 import type {
   DecisionOptionDraft,
@@ -53,7 +54,8 @@ function DecisionDetailContent() {
 
   const decisionId = String(params.decisionId);
 
-  const { canEdit, canApproveOrReview, members } = useProjectRole(projectId);
+  const { canEdit, canApproveOrReview, members, deleteRole } = useProjectRole(projectId);
+  const currentUserId = useAuthStore((s) => s.user?.id);
 
   const detail = useDecisionDetail(decisionId || null, projectId);
   const status = detail.status;
@@ -79,6 +81,7 @@ function DecisionDetailContent() {
   const ownerId = detail.draft?.createdBy ?? committed?.createdBy ?? null;
   const ownerLocked = useDraftOwnerLock(status, ownerId, canApproveOrReview);
   const ownerEditable = editable && !ownerLocked;
+  const canDelete = canDeleteDecision({status, createdBy: ownerId, currentUserId, deleteRole,});
   const draftFields = resolveDraftFields(detail.draft, committed);
   const title = draftFields.title ?? '';
   const contextSummary = draftFields.contextSummary ?? '';
@@ -241,7 +244,7 @@ function DecisionDetailContent() {
   };
 
   const performDelete = async () => {
-    if (!decisionId) return;
+    if (!decisionId || !canDelete) return;
     setDeleting(true);
     try {
       await DecisionAPI.deleteDecision(decisionId, projectId);
@@ -345,6 +348,7 @@ function DecisionDetailContent() {
     <DecisionFSMActionBar
       status={status}
       canEdit={canEdit}
+      canDelete={canDelete}
       canApproveOrReview={canApproveOrReview}
       committing={busy.commit}
       approving={busy.approve}
@@ -541,7 +545,7 @@ function DecisionDetailContent() {
         onConfirm={handleSignalDelete}
       />
       <DecisionDeleteDialog
-        open={deleteOpen}
+        open={deleteOpen && canDelete}
         onOpenChange={setDeleteOpen}
         title={title}
         busy={deleting}

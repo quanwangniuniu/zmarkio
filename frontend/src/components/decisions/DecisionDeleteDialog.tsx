@@ -23,7 +23,7 @@ export default function DecisionDeleteDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="Delete decision"
-      subtitle={`This will soft-delete "${title || 'Untitled decision'}" and remove its calendar events. Decision history is preserved.`}
+      subtitle={`This will delete the draft "${title || 'Untitled decision'}" and remove its calendar events. This action will be recorded in the audit history.`}
     >
       <div className="mt-2 flex justify-end gap-2">
         <button
