@@ -149,6 +149,7 @@ export interface DecisionCommittedResponse {
   reasoning?: string | null;
   createdAt?: string;
   createdBy?: number | null;
+  plannedDecisionDate?: string | null;
   committedAt?: string | null;
   approvedAt?: string | null;
   approvedBy?: number | null;
@@ -270,6 +271,23 @@ export interface DecisionReviewPayload {
   outcomeText: string;
   reflectionText: string;
   decisionQuality: DecisionQuality;
+}
+
+export interface DecisionDueForReviewResponse {
+  items: {
+    id: number;
+    slug: string;
+    projectSeq: number;
+    title: string | null;
+    status: DecisionStatus;
+    riskLevel: DecisionRiskLevel | null;
+    projectId: number;
+    hasReviews: boolean;
+    plannedDecisionDate: string;
+    daysOverdue: number;
+  }[];
+  totalCount: number;
+  nextPageToken: string | null;
 }
 
 export interface DecisionValidationErrorDetail {

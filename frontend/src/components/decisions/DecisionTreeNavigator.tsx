@@ -36,6 +36,9 @@ interface Props {
   viewport?: DecisionTreeViewportControls;
   timelineMode?: DecisionMapMode;
   onTimelineModeChange?: (mode: DecisionMapMode) => void;
+  showDue?: boolean;
+  dueCount?: number;
+  onToggleDue?: () => void;
   className?: string;
 }
 
@@ -51,6 +54,9 @@ export default function DecisionTreeNavigator({
   viewport,
   timelineMode = 'auto',
   onTimelineModeChange,
+  showDue = false,
+  dueCount,
+  onToggleDue,
   className = '',
 }: Props) {
   const [dateValue, setDateValue] = useState('');
@@ -131,7 +137,7 @@ export default function DecisionTreeNavigator({
       aria-label="Find decisions on the map"
     >
       <div className="flex flex-col gap-2 xl:flex-row xl:items-center xl:justify-between">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+        <div className={showDue ? 'hidden' : 'flex min-w-0 flex-1 flex-wrap items-center gap-2'}>
           <div className="flex shrink-0 items-center gap-2">
             <div className="relative">
               <CalendarDays
@@ -274,18 +280,34 @@ export default function DecisionTreeNavigator({
                     type="button"
                     onClick={() => onTimelineModeChange(mode)}
                     className={`h-7 rounded border px-2.5 text-xs font-semibold transition ${
-                      timelineMode === mode
+                      !showDue && timelineMode === mode
                         ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
                         : 'border-transparent text-slate-500 hover:bg-white hover:text-slate-800'
                     }`}
-                    aria-pressed={timelineMode === mode}
+                    aria-pressed={!showDue && timelineMode === mode}
                   >
                     {MAP_MODE_LABELS[mode]}
                   </button>
                 ))}
               </div>
             ) : null}
-            {viewport.showToday !== false && viewport.onJumpToToday ? (
+            {onToggleDue ? (
+              <button
+                type="button"
+                onClick={onToggleDue}
+                aria-pressed={showDue}
+                className={`inline-flex h-9 items-center gap-2 rounded-md border px-3 text-xs font-semibold transition ${
+                  showDue ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                Due
+                {dueCount != null ? (
+                  <span className="rounded-full bg-red-50 px-2 py-0.5 tabular-nums text-red-700">{dueCount}</span>
+                ) : null}
+                {showDue ? <X className="h-3.5 w-3.5" aria-hidden="true" /> : null}
+              </button>
+            ) : null}
+            {!showDue && viewport.showToday !== false && viewport.onJumpToToday ? (
               <button
                 type="button"
                 onClick={viewport.onJumpToToday}
@@ -294,7 +316,7 @@ export default function DecisionTreeNavigator({
                 Today
               </button>
             ) : null}
-            {timelineMode !== 'tree' ? (
+            {!showDue && timelineMode !== 'tree' ? (
               <div className="flex h-9 items-center gap-0.5 rounded-md border border-slate-200 bg-slate-50 px-1">
                 <button
                   type="button"

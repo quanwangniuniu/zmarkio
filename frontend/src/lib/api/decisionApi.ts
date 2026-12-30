@@ -6,6 +6,7 @@ import type {
   DecisionOptionDraft,
   DecisionGraphResponse,
   DecisionListResponse,
+  DecisionDueForReviewResponse,
   DecisionConnectionsResponse,
   DecisionSignal,
   DecisionSignalListResponse,
@@ -143,6 +144,25 @@ export const DecisionAPI = {
       withProject(projectId)
     );
     return response.data as unknown as { items?: any[] } | any[];
+  },
+  listDueForReview: async (
+    projectId: number | string,
+    countOnly = false,
+  ): Promise<DecisionDueForReviewResponse> => {
+    const base = withProject(projectId);
+    const items: DecisionDueForReviewResponse['items'] = [];
+    let pageToken = '0';
+
+    while (true) {
+      const { data } = await api.get<DecisionDueForReviewResponse>('/api/decisions/due_for_review', {
+        ...base,
+        params: { ...base.params, pageSize: countOnly ? 1 : 100, pageToken },
+      });
+      if (countOnly) return data;
+      items.push(...data.items);
+      if (!data.nextPageToken) return { ...data, items };
+      pageToken = data.nextPageToken;
+    }
   },
   listDecisions: async (
     projectId: number | string,

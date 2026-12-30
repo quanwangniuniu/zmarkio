@@ -97,7 +97,8 @@ function DecisionDetailContent() {
     null;
   const commitRecord = (committed as any)?.commitRecord ?? null;
   const stateTransitions = ((committed as any)?.stateTransitions ?? []) as any[];
-  const plannedDecisionDate = detail.draft?.plannedDecisionDate ?? null;
+  const plannedDecisionDate =
+  (detail.draft ?? detail.committed)?.plannedDecisionDate ?? null;
 
   // ---- Load reviews once committed ----
   const loadReviews = useCallback(async () => {
