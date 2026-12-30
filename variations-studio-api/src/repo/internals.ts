@@ -39,6 +39,12 @@ export type VariationRow = {
   baseCopy: Record<string, string> | null;
 };
 
+export type AuditContext = {
+  actorId: number | bigint;
+  requestRoute: string;
+  action?: 'generate';
+};
+
 export type VariationInsert = {
   sourceMode: string;
   sourceRef: string;
@@ -55,6 +61,8 @@ export type VariationInsert = {
   projectId: bigint | null;
   slug: string;
   baseCopy?: Record<string, string> | null;
+  modelDigest?: string | null;
+  auditContext?: AuditContext;
 };
 
 export const META_COLUMN_FIELDS = Prisma.sql`jsonb_build_object(

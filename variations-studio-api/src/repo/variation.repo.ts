@@ -1,4 +1,4 @@
-import { assignUniqueSlugs, slugLookup, slugWithSuffix } from '@/lib/slugs';
+import { assignUniqueSlugs, slugLookup } from '@/lib/slugs';
 import { LEGACY_COPY_KEYS, LEGACY_COPY_PLATFORM_ID } from '@/lib/variationSchema';
 
 import {
@@ -11,9 +11,34 @@ import {
   type SqlClient,
   type VariationRow,
   type VariationInsert,
+  type AuditContext,
 } from './internals';
 
 const MAX_SLUG_ATTEMPTS = 5;
+
+export type { AuditContext } from './internals';
+
+export async function setAuditContext(tx: SqlClient, context: AuditContext): Promise<void> {
+  await tx.$queryRaw`
+    SELECT
+      set_config('studio.actor_id', ${String(context.actorId)}, true),
+      set_config('studio.request_route', ${context.requestRoute}, true),
+      set_config('studio.audit_action', ${context.action ?? ''}, true)`;
+}
+
+export function withVariationAudit<T>(
+  context: AuditContext,
+  operation: (tx: SqlClient) => Promise<T>
+): Promise<T> {
+  return prisma.$transaction(async (tx) => {
+    await setAuditContext(tx, context);
+    return operation(tx);
+  });
+}
+
+function auditContextOf(rows: VariationInsert[]): AuditContext | undefined {
+  return rows.find((row) => row.auditContext !== undefined)?.auditContext;
+}
 
 export async function findVariationBySlug(
   schema: string,
@@ -102,16 +127,8 @@ export async function insertVariation(
   row: VariationInsert,
   db: SqlClient = prisma
 ): Promise<VariationRow> {
-  const baseSlug = row.slug;
-  let counter = 0;
-
-  while (true) {
-    const slug = slugWithSuffix(baseSlug, counter);
-    const [saved] = await insertVariationRows(schema, [{ ...row, slug }], db);
-    if (saved) return saved;
-
-    counter += 1;
-  }
+  const [saved] = await insertVariations(schema, [row], db);
+  return saved;
 }
 
 function occupancyClause(base: string): { key: string; clause: Prisma.Sql } {
@@ -167,7 +184,8 @@ async function insertVariationRows(
       ${row.batchId}::uuid, ${row.batchPosition}, ${row.status},
       ${row.createdById}, ${row.creativeId}, ${row.projectId}, ${row.slug},
       ${row.platform}, ${JSON.stringify(row.fields)}::jsonb,
-      ${row.baseCopy ? JSON.stringify(row.baseCopy) : null}::jsonb
+      ${row.baseCopy ? JSON.stringify(row.baseCopy) : null}::jsonb,
+      ${row.modelDigest ?? null}
     )`;
   });
 
@@ -176,7 +194,7 @@ async function insertVariationRows(
       created_at, updated_at, is_deleted, source_mode, source_ref,
       hook, headline, description, cta, instruction, model_name, prompt_version,
       batch_id, batch_position, status, created_by_id, creative_id, project_id, slug,
-      platform, fields, base_copy
+      platform, fields, base_copy, model_digest
     ) VALUES ${Prisma.join(values)}
     ON CONFLICT (slug) DO NOTHING
     RETURNING ${COLUMNS}`;
@@ -197,6 +215,9 @@ export async function insertVariations(
       { timeout: 10_000 }
     );
   }
+
+  const context = auditContextOf(rows);
+  if (context) await setAuditContext(db, context);
 
   const pending = rows.map((row, index) => ({
     index,
@@ -249,6 +270,7 @@ export async function updateVariationFields(
     instruction?: string;
     modelName?: string;
     promptVersion?: string;
+    modelDigest?: string | null;
   },
   db: SqlClient = prisma
 ): Promise<VariationRow> {
@@ -263,6 +285,7 @@ export async function updateVariationFields(
   if (patch.instruction !== undefined) sets.push(Prisma.sql`instruction = ${patch.instruction}`);
   if (patch.modelName !== undefined) sets.push(Prisma.sql`model_name = ${patch.modelName}`);
   if (patch.promptVersion !== undefined) sets.push(Prisma.sql`prompt_version = ${patch.promptVersion}`);
+  if (patch.modelDigest !== undefined) sets.push(Prisma.sql`model_digest = ${patch.modelDigest}`);
 
   if (patch.fields && Object.keys(patch.fields).length) {
     const current = usesLegacyCopyColumns ? META_COLUMN_FIELDS : Prisma.sql`COALESCE(fields, '{}'::jsonb)`;

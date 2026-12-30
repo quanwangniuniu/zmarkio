@@ -11,6 +11,10 @@ import {
   type VariationInsert,
   type VariationRow,
 } from '@/src/repo';
+import {
+  setAuditContext,
+  type AuditContext,
+} from '@/src/repo/variation.repo';
 
 import { generateDrafts, readCount, type GenerateBatchResponse } from './orchestrator';
 import { sourceModeRegistry } from './modes';
@@ -47,6 +51,7 @@ async function generateFromVariation(
     instruction: string;
     count: number;
     save: SaveDrafts;
+    auditContext: AuditContext;
   }
 ): Promise<GenerateBatchResponse> {
   const { row } = args;
@@ -81,10 +86,17 @@ async function generateFromVariation(
       baseCopy: result.baseCopy ?? null,
     },
     save: plan.save,
+    auditContext: plan.auditContext,
   });
 }
 
-function replaceDraft(schema: string, projectId: bigint, row: VariationRow, draft: VariationInsert) {
+function replaceDraft(
+  schema: string,
+  projectId: bigint,
+  row: VariationRow,
+  draft: VariationInsert,
+  auditContext: AuditContext
+) {
   return prisma.$transaction(async (tx) => {
     const [current] = await findVariationsByIdsForUpdate(schema, projectId, [row.id], tx);
     if (!current) {
@@ -93,6 +105,7 @@ function replaceDraft(schema: string, projectId: bigint, row: VariationRow, draf
     if (current.status !== 'draft') {
       throw new ApiError(400, REPLACE_REVIEWED_ERROR);
     }
+    await setAuditContext(tx, { ...auditContext, action: 'generate' });
     const updated = await updateVariationFields(
       schema,
       current,
@@ -101,6 +114,7 @@ function replaceDraft(schema: string, projectId: bigint, row: VariationRow, draf
         instruction: draft.instruction,
         modelName: draft.modelName,
         promptVersion: draft.promptVersion,
+        modelDigest: draft.modelDigest ?? null,
       },
       tx
     );
@@ -126,6 +140,10 @@ export async function regenerateVariation(args: FromVariationArgs): Promise<Gene
     throw new ApiError(400, `unknown source_mode: ${row.sourceMode}`);
   }
   const projectId = requireProjectId(row);
+  const auditContext: AuditContext = {
+    actorId: args.userId,
+    requestRoute: '/api/ad_copy_variation/variations/[id]/regenerate/',
+  };
 
   return generateFromVariation(args, {
     projectId,
@@ -139,11 +157,12 @@ export async function regenerateVariation(args: FromVariationArgs): Promise<Gene
     instruction: [row.instruction, extra].map((text) => text.trim()).filter(Boolean).join('\n'),
     count: 1,
     save: mode === 'replace'
-      ? ([draft]) => replaceDraft(args.schema, projectId, row, draft)
+      ? ([draft]) => replaceDraft(args.schema, projectId, row, draft, auditContext)
       : (rows) => insertVariations(
         args.schema,
         rows.map((draft) => ({ ...draft, batchPosition: row.batchPosition }))
       ),
+    auditContext,
   });
 }
 
@@ -155,6 +174,10 @@ export async function generateMoreLikeThis(args: FromVariationArgs): Promise<Gen
   }
   const count = readCount(args.body.count);
   const projectId = requireProjectId(row);
+  const auditContext: AuditContext = {
+    actorId: args.userId,
+    requestRoute: '/api/ad_copy_variation/variations/[id]/more_like_this/',
+  };
 
   return generateFromVariation(args, {
     projectId,
@@ -164,11 +187,13 @@ export async function generateMoreLikeThis(args: FromVariationArgs): Promise<Gen
     count,
     save: (rows) => prisma.$transaction(async (tx) => {
       const start = await lockNextBatchPosition(args.schema, projectId, batchId, tx);
+      // insertVariations applies the audit context carried by the generated rows.
       return insertVariations(
         args.schema,
         rows.map((draft, index) => ({ ...draft, batchPosition: start + index })),
         tx
       );
     }),
+    auditContext,
   });
 }
