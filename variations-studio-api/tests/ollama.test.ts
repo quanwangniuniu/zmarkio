@@ -2,6 +2,7 @@ import { AI_QUOTA_MESSAGE } from '@/src/ai/prompts';
 import { metaSpec } from '@/src/platforms/meta';
 import {
     callOllamaJson,
+    embedTexts,
     getOllamaConfig,
     getOllamaErrorMessage,
 } from '@/src/ai/providers/ollama';
@@ -307,6 +308,26 @@ describe('Ollama provider', () => {
         fetchMock.mockImplementation(async () => jsonResponse({ error: 'rate limited' }, 429));
 
         const error = await callOllamaJson('system', 'user', metaSpec).catch((err: unknown) => err);
+
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+        expect(getOllamaErrorMessage(error)).toBe(AI_QUOTA_MESSAGE);
+    });
+
+    it('retries a busy embedding call before succeeding', async () => {
+        const vector = new Array(768).fill(0.5);
+        fetchMock
+            .mockResolvedValueOnce(jsonResponse({ error: 'server busy' }, 503))
+            .mockResolvedValueOnce(jsonResponse({ embeddings: [vector] }));
+
+        await expect(embedTexts(['hook'])).resolves.toEqual([vector]);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(fetchMock.mock.calls[0][0]).toBe('http://ollama.test:11434/api/embed');
+    });
+
+    it('returns the quota message when the embedding call stays busy', async () => {
+        fetchMock.mockImplementation(async () => jsonResponse({ error: 'rate limited' }, 429));
+
+        const error = await embedTexts(['hook']).catch((err: unknown) => err);
 
         expect(fetchMock).toHaveBeenCalledTimes(3);
         expect(getOllamaErrorMessage(error)).toBe(AI_QUOTA_MESSAGE);

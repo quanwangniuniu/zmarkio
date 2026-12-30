@@ -162,3 +162,130 @@ it('shows why a source cannot be deleted', async () => {
     'This source still has linked items (patterns: 1). Delete those first.',
   ));
 });
+
+describe('similar content discovery', () => {
+  const dimensions = {
+    platform: 'tiktok', content_format: 'short_video', content_objective: 'conversion', industry: 'beauty',
+    topic: 'Skincare routines', audience: 'People who care about their skin', creative_concept: 'Simple routine, visible proof',
+    hook: 'Question opener', narrative_structure: 'Question, demo, proof, urgency',
+    emotional_mechanism: 'Aspiration', messaging: 'Simple steps work',
+  };
+  const analysedSource = { ...source, analysis: { notes: 'Fast cuts', dimensions } };
+  const hook = { dimension: 'hook', label: 'Hook', similarity: 1, source: 'Question opener', match: 'Question opener' };
+  const result = {
+    score: 0.85,
+    summary: 'Shares your hook, but differs on emotional mechanism.',
+    reasons: [hook],
+    shared_patterns: [hook],
+    differences: [{
+      dimension: 'emotional_mechanism', label: 'Emotional mechanism', similarity: 0.1, source: 'Aspiration', match: 'Relief',
+    }],
+    source: {
+      id: 21, project_id: 2, project_name: 'Coffee launch', url: 'https://example.test/coffee', title: 'Coffee hack', platform: 'tiktok',
+    },
+  };
+  const { score: _score, source: _result, ...match } = result;
+  const saved = {
+    ...stamp, id: 40, source_id: 3, url: 'https://example.test/coffee', platform: 'tiktok', title: 'Coffee hack',
+    similarity: 0.85, match, source,
+  };
+  const promoted = {
+    ...stamp, id: 50, url: 'https://example.test/coffee', platform: 'tiktok', title: 'Coffee hack',
+    analysis: { dimensions }, created: true, analysis_error: null, patterns: [], similar_content: [],
+  };
+
+  function respond(spy: jest.SpyInstance, extra: Record<string, unknown>) {
+    const fallback = spy.getMockImplementation()!;
+    spy.mockImplementation(async (url: string, ...rest: unknown[]) =>
+      url in extra ? { data: extra[url] } : fallback(url, ...rest));
+  }
+
+  it('analyses a source and lists its dimensions', async () => {
+    respond(post, { [`${BASE}/sources/3/analyse/`]: analysedSource });
+    render(<ContentLibraryPage />);
+    fireEvent.click(await screen.findByText('Viral post'));
+
+    expect(await screen.findByText('Analyse this source to find similar content.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Analyse' }));
+
+    expect(await screen.findByText('Question opener')).toBeInTheDocument();
+    expect(screen.getByText('short video')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Re-analyse' })).toBeInTheDocument();
+    expect(post).toHaveBeenCalledWith(`${BASE}/sources/3/analyse/`, {}, expect.any(Object));
+  });
+
+  it('explains each result, saves it and turns it into a source', async () => {
+    respond(get, {
+      [`${BASE}/sources/3/`]: analysedSource,
+      [`${BASE}/sources/3/find-similar/`]: { results: [result], analysed_count: 6, message: null },
+      [`${BASE}/sources/50/`]: promoted,
+    });
+    respond(post, { [`${BASE}/similar/`]: saved, [`${BASE}/similar/40/promote/`]: promoted });
+    render(<ContentLibraryPage />);
+    fireEvent.click(await screen.findByText('Viral post'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Find similar' }));
+
+    expect(await screen.findByText('Shares your hook, but differs on emotional mechanism.')).toBeInTheDocument();
+    expect(get).toHaveBeenCalledWith(`${BASE}/sources/3/find-similar/`, {
+      params: { preset: 'default', same_platform: false },
+    });
+    expect(screen.getByText('85%')).toBeInTheDocument();
+    expect(screen.getByText('Coffee launch · tiktok')).toBeInTheDocument();
+    expect(screen.getByText('Main reasons')).toBeInTheDocument();
+    expect(screen.getByText('Shared patterns')).toBeInTheDocument();
+    expect(screen.getByText('Yours: Aspiration. Theirs: Relief.')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Compare by'), { target: { value: 'market' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('button', { name: 'Saved' })).toBeDisabled();
+    expect(post).toHaveBeenCalledWith(`${BASE}/similar/`, {
+      project_id: 1, source_id: 3, match_source_id: 21, match_preset: 'default',
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use as source' }));
+    expect(await screen.findByRole('heading', { name: 'Coffee hack' })).toBeInTheDocument();
+    expect(post).toHaveBeenCalledWith(`${BASE}/similar/40/promote/`, {}, expect.any(Object));
+    expect(post.mock.calls.filter(([url]) => url === `${BASE}/similar/`)).toHaveLength(1);
+    expect(toast.success).toHaveBeenCalledWith('Added as a source and analysed.');
+  });
+
+  it('shows the honest message when the library is too small', async () => {
+    const message = 'Only 2 other analysed sources are in your projects. Analyse at least 5 to find similar content.';
+    respond(get, {
+      [`${BASE}/sources/3/`]: analysedSource,
+      [`${BASE}/sources/3/find-similar/`]: { results: [], analysed_count: 2, message },
+    });
+    render(<ContentLibraryPage />);
+    fireEvent.click(await screen.findByText('Viral post'));
+    fireEvent.click(await screen.findByLabelText('Same platform only'));
+    fireEvent.change(screen.getByLabelText('Compare by'), { target: { value: 'market' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Find similar' }));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(get).toHaveBeenCalledWith(`${BASE}/sources/3/find-similar/`, {
+      params: { preset: 'market', same_platform: true },
+    });
+  });
+
+  it('shows why saved content is similar and reports a failed analysis after promoting it', async () => {
+    mockSearch = 'kind=similar&id=40';
+    respond(get, {
+      [`${BASE}/similar/`]: { count: 1, page: 1, page_size: 20, results: [saved] },
+      [`${BASE}/similar/40/`]: saved,
+      [`${BASE}/sources/50/`]: { ...promoted, analysis: {} },
+    });
+    respond(post, {
+      [`${BASE}/similar/40/promote/`]: { ...promoted, analysis: {}, analysis_error: 'Ollama request timed out.' },
+    });
+    render(<ContentLibraryPage />);
+
+    expect(await screen.findByText('Why it is similar')).toBeInTheDocument();
+    expect(screen.getByText('Shares your hook, but differs on emotional mechanism.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Use as source' }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
+      'Source added, but the analysis failed: Ollama request timed out.',
+    ));
+    expect(await screen.findByRole('heading', { name: 'Coffee hack' })).toBeInTheDocument();
+  });
+});

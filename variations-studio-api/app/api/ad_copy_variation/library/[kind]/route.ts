@@ -38,7 +38,7 @@ export async function POST(request: Request, context: RouteContext) {
   const { auth, kind, projectId, body } = started;
 
   try {
-    const values = await readCreateValues(auth.schema, kind, projectId, body);
+    const values = await readCreateValues(auth.schema, kind, projectId, body, auth.userId);
     const row = await insertLibraryItem(auth.schema, kind, {
       ...values,
       project_id: projectId,

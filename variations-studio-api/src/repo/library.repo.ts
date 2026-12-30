@@ -49,7 +49,7 @@ export const LIBRARY_KINDS: Record<LibraryKind, KindConfig> = {
   similar: {
     table: "viral_similar_content",
     columns: Prisma.raw(
-      "id, project_id, source_id, url, platform, title, similarity::float8 AS similarity, created_by_id, created_at, updated_at",
+      "id, project_id, source_id, url, platform, title, similarity::float8 AS similarity, match, created_by_id, created_at, updated_at",
     ),
     search: Prisma.raw("concat_ws(' ', url, title)"),
     filters: ["platform"],
@@ -214,4 +214,99 @@ export async function deleteLibraryItem(
 
 export function isForeignKeyViolation(err: unknown): boolean {
   return err instanceof Prisma.PrismaClientKnownRequestError && err.meta?.code === "23503";
+}
+
+export type DimensionVector = { dimension: string; vector: number[] };
+
+export type DimensionCosine = { candidate_id: bigint; dimension: string; cosine: number };
+
+function dimensionTable(schema: string): Prisma.Sql {
+  return tenantTable(schema, "viral_source_dimension");
+}
+
+export async function saveSourceAnalysis(
+  schema: string,
+  sourceId: bigint,
+  analysis: Record<string, unknown>,
+  vectors: DimensionVector[],
+): Promise<LibraryRow | null> {
+  return prisma.$transaction(async (tx) => {
+    const row = await updateLibraryItem(schema, "sources", sourceId, { analysis }, tx);
+    if (!row) return null;
+    await tx.$executeRaw`DELETE FROM ${dimensionTable(schema)} WHERE source_id = ${sourceId}`;
+    const values = vectors.map(
+      ({ dimension, vector }) =>
+        Prisma.sql`(${sourceId}, ${row.project_id}, ${dimension}, ${`[${vector.join(",")}]`}::public.vector)`,
+    );
+    await tx.$executeRaw`
+      INSERT INTO ${dimensionTable(schema)} (source_id, project_id, dimension, embedding)
+      VALUES ${Prisma.join(values)}`;
+    return row;
+  });
+}
+
+export async function countSourceDimensions(schema: string, sourceId: bigint, db: SqlClient = prisma): Promise<number> {
+  const rows = await db.$queryRaw<{ count: bigint }[]>`
+    SELECT COUNT(*)::bigint AS count FROM ${dimensionTable(schema)} WHERE source_id = ${sourceId}`;
+  return Number(rows[0]?.count ?? 0);
+}
+
+export async function dimensionCosines(
+  schema: string,
+  sourceId: bigint,
+  projectIds: bigint[],
+  candidateId?: bigint,
+  db: SqlClient = prisma,
+): Promise<DimensionCosine[]> {
+  if (!projectIds.length) return [];
+  return db.$queryRaw<DimensionCosine[]>`
+    SELECT c.source_id AS candidate_id, c.dimension,
+      (1 - (c.embedding OPERATOR(public.<=>) s.embedding))::float8 AS cosine
+    FROM ${dimensionTable(schema)} c
+    JOIN ${dimensionTable(schema)} s ON s.dimension = c.dimension AND s.source_id = ${sourceId}
+    WHERE c.source_id <> ${sourceId} AND c.project_id IN (${Prisma.join(projectIds)})
+    ${candidateId === undefined ? Prisma.empty : Prisma.sql`AND c.source_id = ${candidateId}`}`;
+}
+
+export async function findSearchableSources(
+  schema: string,
+  ids: bigint[],
+  db: SqlClient = prisma,
+): Promise<LibraryRow[]> {
+  if (!ids.length) return [];
+  return db.$queryRaw<LibraryRow[]>`
+    SELECT s.id, s.project_id, s.url, s.platform, s.title, s.analysis, p.name AS project_name
+    FROM ${from(schema, "sources")} s
+    JOIN ${tenantTable(schema, "core_project")} p ON p.id = s.project_id AND p.is_deleted = false
+    WHERE s.id IN (${Prisma.join(ids)})`;
+}
+
+function normalisedUrl(url: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`lower(regexp_replace(regexp_replace(btrim(${url}), '#.*$', ''), '/+$', ''))`;
+}
+
+export async function findSourceByUrl(
+  schema: string,
+  projectId: bigint,
+  url: string,
+  db: SqlClient = prisma,
+): Promise<LibraryRow | null> {
+  const rows = await db.$queryRaw<LibraryRow[]>`
+    SELECT ${LIBRARY_KINDS.sources.columns} FROM ${from(schema, "sources")}
+    WHERE project_id = ${projectId} AND ${normalisedUrl(Prisma.sql`url`)} = ${normalisedUrl(Prisma.sql`${url}`)}
+    ORDER BY id LIMIT 1`;
+  return rows[0] ?? null;
+}
+
+export async function insertSourceOnce(
+  schema: string,
+  values: Record<string, unknown> & { project_id: bigint; url: string },
+): Promise<{ row: LibraryRow; created: boolean }> {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`
+      SELECT pg_advisory_xact_lock(hashtext(${`${schema}:viral_source:${values.project_id}:`} || ${normalisedUrl(Prisma.sql`${values.url}`)}))`;
+    const existing = await findSourceByUrl(schema, values.project_id, values.url, tx);
+    if (existing) return { row: existing, created: false };
+    return { row: await insertLibraryItem(schema, "sources", values, tx), created: true };
+  });
 }
