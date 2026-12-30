@@ -917,6 +917,125 @@ paths:
         '503':
           $ref: '#/components/responses/StudioNotReady'
 
+  /ad_copy_variation/library/sources/{id}/analyse/:
+    parameters:
+      - $ref: '#/components/parameters/LibraryItemId'
+    post:
+      tags: [Content library]
+      summary: Analyse a source on the eleven similarity dimensions
+      description: |
+        Reads the page text (falling back to the title and notes), asks the model
+        for the eleven dimensions and saves them in `analysis.dimensions`, keeping
+        any notes. The seven described dimensions are embedded with
+        `OLLAMA_EMBED_MODEL` (default nomic-embed-text). Running it again replaces
+        the previous analysis.
+      responses:
+        '200':
+          description: Analysed, returned with its linked items
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryItem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: The page could not be read and the source has no title or notes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '502':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/StudioNotReady'
+
+  /ad_copy_variation/library/sources/{id}/find-similar/:
+    parameters:
+      - $ref: '#/components/parameters/LibraryItemId'
+    get:
+      tags: [Content library]
+      summary: Find analysed sources that work the same way as this one
+      description: |
+        Searches analysed sources in every project the user is an active member
+        of. Results must share at least one pattern dimension (hook, creative
+        concept, narrative structure or emotional mechanism) and differ on at
+        least one dimension, so wording-only matches and near duplicates are not
+        returned. With fewer than 5 other analysed sources, `results` is empty and
+        `message` explains why.
+      parameters:
+        - name: preset
+          in: query
+          schema:
+            type: string
+            enum: [default, market]
+            default: default
+          description: default weights the pattern dimensions; market weights industry, topic and audience.
+        - name: same_platform
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindSimilarResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The source has not been analysed yet
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '503':
+          $ref: '#/components/responses/StudioNotReady'
+
+  /ad_copy_variation/library/similar/{id}/promote/:
+    parameters:
+      - $ref: '#/components/parameters/LibraryItemId'
+    post:
+      tags: [Content library]
+      summary: Turn similar content into a new analysed source
+      description: |
+        Creates a source in the same project from the similar content and
+        analyses it. If a source with the same URL already exists in the project,
+        it is returned with 200 instead. If the analysis fails, the new source is
+        kept and `analysis_error` says why.
+      responses:
+        '200':
+          description: A source with this URL already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromotedSource'
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromotedSource'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/StudioNotReady'
+
 components:
   securitySchemes:
     BearerAuth:
@@ -1747,7 +1866,11 @@ components:
       description: |
         sources: `url` (required), `platform`, `title`, `analysis` (object).
         patterns: `source_id`, `name` (required), `description`, `tags`.
-        similar: `source_id`, `url` (required), `platform`, `title`, `similarity` (0 to 1).
+        similar: `source_id`, `url` (required), `platform`, `title`, `similarity` (0 to 1). To save a Find similar
+        result, send `source_id`, `match_source_id` (the result's source id) and `match_preset` (`default` or
+        `market`, defaults to `default`) instead. The server recomputes the match, stores it as `match`
+        (SimilarMatch) with its score as `similarity`, and takes `url`, `platform` and `title` from that source.
+        Returns 400 if it is not a match the user can see. A `match` sent by the caller is ignored.
         contents: `pattern_id` or `parent_id`, `brief`, `platform` (registered), `body` (object of strings),
         `score` (0 to 100), `evaluation` (object), `model_name`.
       additionalProperties: true
@@ -1780,6 +1903,92 @@ components:
         platform:
           type: string
           description: Registered platform id; defaults to meta.
+
+    DimensionMatch:
+      type: object
+      properties:
+        dimension:
+          type: string
+        label:
+          type: string
+        similarity:
+          type: number
+          minimum: 0
+          maximum: 1
+        source:
+          type: string
+          description: The value on the searched source.
+        match:
+          type: string
+          description: The value on the result.
+
+    SimilarMatch:
+      type: object
+      properties:
+        summary:
+          type: string
+        reasons:
+          type: array
+          items:
+            $ref: '#/components/schemas/DimensionMatch'
+        shared_patterns:
+          type: array
+          items:
+            $ref: '#/components/schemas/DimensionMatch'
+        differences:
+          type: array
+          items:
+            $ref: '#/components/schemas/DimensionMatch'
+
+    FindSimilarResponse:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/SimilarMatch'
+              - type: object
+                properties:
+                  score:
+                    type: number
+                    minimum: 0
+                    maximum: 1
+                  source:
+                    type: object
+                    properties:
+                      id:
+                        type: integer
+                        format: int64
+                      project_id:
+                        type: integer
+                        format: int64
+                      project_name:
+                        type: string
+                      url:
+                        type: string
+                      title:
+                        type: string
+                      platform:
+                        type: string
+        analysed_count:
+          type: integer
+          description: Other analysed sources searched.
+        message:
+          type: string
+          nullable: true
+
+    PromotedSource:
+      allOf:
+        - $ref: '#/components/schemas/LibraryItem'
+        - type: object
+          properties:
+            created:
+              type: boolean
+              description: False when a source with this URL already existed.
+            analysis_error:
+              type: string
+              nullable: true
 
     LibraryDeleteBlocked:
       type: object

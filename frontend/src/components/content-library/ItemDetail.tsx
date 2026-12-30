@@ -9,10 +9,12 @@ import { CopyFieldMessage } from "@/components/variations-studio/CopyFieldMessag
 import ConfirmModal from "@/components/ui/ConfirmModal";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  analyseLibrarySource,
   applyLibraryPattern,
   deleteLibraryItem,
   getLibraryItem,
   libraryErrorMessage,
+  promoteSimilarContent,
 } from "@/lib/api/contentLibraryApi";
 import { useBuildUrl } from "@/lib/buildUrl";
 import { cn } from "@/lib/utils";
@@ -27,6 +29,7 @@ import type {
 } from "@/types/contentLibrary";
 
 import { SELECT_CLASS, type AddableKind } from "./AddItemDialog";
+import { AnalysisDimensions, FindSimilar, MatchDetails, announcePromoted } from "./SimilarDiscovery";
 
 export const KIND_LABELS: Record<LibraryKind, string> = {
   sources: "Source",
@@ -193,6 +196,34 @@ export default function ItemDetail({
       }
     });
 
+  const reload = () =>
+    getLibraryItem(kind, id)
+      .then(setItem)
+      .catch((err) => toast.error(libraryErrorMessage(err, "Failed to load item.")));
+
+  const analyse = () =>
+    run(async () => {
+      try {
+        setItem(await analyseLibrarySource(id));
+        toast.success("Analysed.");
+        onChanged();
+      } catch (err) {
+        toast.error(libraryErrorMessage(err, "Analysis failed."));
+      }
+    });
+
+  const promote = () =>
+    run(async () => {
+      try {
+        const promoted = await promoteSimilarContent(id);
+        announcePromoted(promoted);
+        onChanged();
+        onOpen("sources", promoted.id);
+      } catch (err) {
+        toast.error(libraryErrorMessage(err, "Failed to add as a source."));
+      }
+    });
+
   const applyPattern = () =>
     run(async () => {
       try {
@@ -245,12 +276,50 @@ export default function ItemDetail({
         </div>
       )}
 
+      {similar && (
+        <>
+          {similar.match && (
+            <Section title="Why it is similar">
+              <MatchDetails match={similar.match} />
+            </Section>
+          )}
+          <Button variant="outline" size="sm" onClick={promote} disabled={busy}>
+            {busy ? <Loader2 className="animate-spin" /> : null}
+            Use as source
+          </Button>
+        </>
+      )}
+
       {source && (
         <>
           <Section title="Analysis">
-            <p className="whitespace-pre-wrap text-[13px] text-gray-700">
-              {source.analysis?.notes || "No analysis saved."}
-            </p>
+            {(source.analysis?.notes || !source.analysis?.dimensions) && (
+              <p className="whitespace-pre-wrap text-[13px] text-gray-700">
+                {source.analysis?.notes || "No analysis saved."}
+              </p>
+            )}
+            {source.analysis?.dimensions && <AnalysisDimensions dimensions={source.analysis.dimensions} />}
+            <Button className="mt-2" variant="outline" size="sm" onClick={analyse} disabled={busy}>
+              {busy ? <Loader2 className="animate-spin" /> : null}
+              {source.analysis?.dimensions ? "Re-analyse" : "Analyse"}
+            </Button>
+          </Section>
+          <Section title="Find similar">
+            {source.analysis?.dimensions ? (
+              <FindSimilar
+                source={source}
+                onSaved={() => {
+                  reload();
+                  onChanged();
+                }}
+                onOpenSource={(sourceId) => {
+                  onChanged();
+                  onOpen("sources", sourceId);
+                }}
+              />
+            ) : (
+              <p className="text-[13px] text-gray-400">Analyse this source to find similar content.</p>
+            )}
           </Section>
           <Section title="Viral patterns">
             <LinkedList kind="patterns" items={source.patterns} empty="No patterns yet." />

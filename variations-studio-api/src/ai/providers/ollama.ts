@@ -8,6 +8,8 @@ const DEFAULT_TIMEOUT_MS = 60_000;
 const DEFAULT_RETRY_DELAYS_MS = '2000,4000';
 const DEFAULT_KEEP_ALIVE = '30m';
 const DEFAULT_NUM_CTX = 8192;
+const DEFAULT_EMBED_MODEL = 'nomic-embed-text';
+export const EMBEDDING_DIMENSIONS = 768;
 // 429 is a rate limit; Ollama answers 503 when its request queue is full.
 const BUSY_STATUSES = [429, 503];
 
@@ -153,16 +155,37 @@ async function readErrorMessage(response: Response): Promise<string | null> {
     }
 }
 
-export async function callOllamaJson(
+export type StructuredOutput<T> = {
+    format: Record<string, unknown>;
+    parse: (raw: unknown) => T;
+    label: string;
+    temperature: number;
+};
+
+export function callOllamaJson(
     systemPrompt: string,
     userPrompt: string,
     spec: PlatformSpec,
     retryParse = true,
     busyAttempt = 0
 ): Promise<CopyJson> {
+    return callOllamaStructured(systemPrompt, userPrompt, {
+        format: buildCopySchema(spec),
+        parse: (raw) => asCopy(raw, spec),
+        label: 'copy',
+        temperature: 0.7,
+    }, retryParse, busyAttempt);
+}
+
+export async function callOllamaStructured<T>(
+    systemPrompt: string,
+    userPrompt: string,
+    output: StructuredOutput<T>,
+    retryParse = true,
+    busyAttempt = 0
+): Promise<T> {
     const config = getOllamaConfig();
     const budgetedUserPrompt = fitExternalUrlPromptToContext(systemPrompt, userPrompt, config.numCtx);
-    const format = buildCopySchema(spec);
 
     let response: Response;
 
@@ -181,9 +204,9 @@ export async function callOllamaJson(
                 stream: false,
                 think: false,
                 keep_alive: config.keepAlive,
-                format,
+                format: output.format,
                 options: {
-                    temperature: 0.7,
+                    temperature: output.temperature,
                     num_ctx: config.numCtx,
                 },
             }),
@@ -213,7 +236,7 @@ export async function callOllamaJson(
         await new Promise((resolve) => {
             setTimeout(resolve, config.retryDelaysMs[busyAttempt]);
         });
-        return callOllamaJson(systemPrompt, userPrompt, spec, retryParse, busyAttempt + 1);
+        return callOllamaStructured(systemPrompt, userPrompt, output, retryParse, busyAttempt + 1);
     }
 
     if (!response.ok) {
@@ -269,10 +292,10 @@ export async function callOllamaJson(
             );
         }
 
-        return asCopy(JSON.parse(content), spec);
+        return output.parse(JSON.parse(content));
     } catch (error) {
         if (retryParse) {
-            return callOllamaJson(systemPrompt, userPrompt, spec, false);
+            return callOllamaStructured(systemPrompt, userPrompt, output, false);
         }
 
         if (error instanceof OllamaError) {
@@ -280,10 +303,68 @@ export async function callOllamaJson(
         }
 
         throw new OllamaError(
-            'Ollama returned malformed copy JSON.',
+            `Ollama returned malformed ${output.label} JSON.`,
             'invalid_output'
         );
     }
+}
+
+export async function embedTexts(texts: string[], busyAttempt = 0): Promise<number[][]> {
+    const config = getOllamaConfig();
+    const model = process.env.OLLAMA_EMBED_MODEL?.trim() || DEFAULT_EMBED_MODEL;
+
+    let response: Response;
+    try {
+        response = await fetch(`${config.baseUrl}/api/embed`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model, input: texts, keep_alive: config.keepAlive }),
+            signal: AbortSignal.timeout(config.timeoutMs),
+        });
+    } catch (error) {
+        if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+            throw new OllamaError(`Ollama request timed out after ${config.timeoutMs} ms.`, 'timeout');
+        }
+        throw new OllamaError(`Unable to connect to Ollama at ${config.baseUrl}.`, 'connection');
+    }
+
+    if (BUSY_STATUSES.includes(response.status) && busyAttempt < config.retryDelaysMs.length) {
+        await new Promise((resolve) => {
+            setTimeout(resolve, config.retryDelaysMs[busyAttempt]);
+        });
+        return embedTexts(texts, busyAttempt + 1);
+    }
+
+    if (!response.ok) {
+        const detail = await readErrorMessage(response);
+        if (response.status === 404) {
+            throw new OllamaError(
+                `The configured Ollama embedding model "${model}" is not available.`,
+                'model_not_found',
+                response.status
+            );
+        }
+        throw new OllamaError(
+            detail ? `Ollama request failed: ${detail}` : `Ollama request failed with HTTP ${response.status}.`,
+            'request_failed',
+            response.status
+        );
+    }
+
+    const payload = (await response.json().catch(() => null)) as { embeddings?: unknown } | null;
+    const embeddings = payload?.embeddings;
+    const valid = Array.isArray(embeddings)
+        && embeddings.length === texts.length
+        && embeddings.every((vector) => Array.isArray(vector)
+            && vector.length === EMBEDDING_DIMENSIONS
+            && vector.every((value) => typeof value === 'number' && Number.isFinite(value)));
+    if (!valid) {
+        throw new OllamaError(
+            `Ollama returned invalid embeddings. The embedding model must produce ${EMBEDDING_DIMENSIONS} dimensions.`,
+            'invalid_output'
+        );
+    }
+    return embeddings as number[][];
 }
 
 export function getOllamaErrorMessage(error: unknown): string | null {
