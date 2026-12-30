@@ -5,7 +5,7 @@ import type { PlatformSpec } from "@/src/platforms";
 import { ApiError } from "@/src/platform/http";
 import { insertLibraryItem, type LibraryRow } from "@/src/repo";
 
-import { draftFields, generateCopies } from "../generate/orchestrator";
+import { generateCopies } from "../generate/orchestrator";
 
 export function buildPatternPrompt(pattern: LibraryRow, brief: string, spec: PlatformSpec): string {
   const tags = pattern.tags as string[];
@@ -48,7 +48,7 @@ export async function applyPattern(args: {
     throw new ApiError(502, providerError ?? fallback);
   }
 
-  const { fields, validation_warning } = draftFields(spec, copies[0]);
+  const { fields, validation_warning } = copies[0];
 
   return insertLibraryItem(args.schema, "contents", {
     project_id: args.pattern.project_id,

@@ -139,10 +139,11 @@ describe('insertVariations', () => {
     const [row] = await insertVariations(fixture.schema, [{ ...draft, validationWarning: warning }]);
     await expect(findVariationById(fixture.schema, row.id)).resolves.toMatchObject({ validationWarning: warning });
 
-    const edited = await updateVariationFields(fixture.schema, row, { fields: { headline: 'Edited' } });
+    const edited = await updateVariationFields(fixture.schema, row, { fields: { cta: 'LEARN_MORE' } });
+    expect(edited.fields.cta).toBe('LEARN_MORE');
     expect(edited.validationWarning).toEqual(warning);
 
-    const cleared = await updateVariationFields(fixture.schema, row, { validationWarning: null });
+    const cleared = await updateVariationFields(fixture.schema, edited, { validationWarning: null });
     expect(cleared.validationWarning).toBeNull();
   });
 

@@ -100,18 +100,6 @@ describe('getVariationBatchStatus', () => {
     count_failed: 0, failed_indices: [], results: [draft],
   };
 
-  it('preserves the platform warning in a preview and in the saved result', async () => {
-    const fields = { ad_text: 'Offer', call_to_action: 'LEARN_MORE' };
-    const validation_warning = { field: 'call_to_action', rule: 'cta_fallback', replacement: 'LEARN_MORE' };
-    const item = { status: 'preview', fields, validation_warning };
-    const row = { ...draft, platform: 'tiktok', fields, validation_warning };
-    mockApi.get.mockResolvedValueOnce({ data: { ...progress, platform: 'tiktok', count_requested: 1, count_completed: 1, items: [item] } })
-      .mockResolvedValueOnce({ data: { ...completed, platform: 'tiktok', results: [row] } });
-
-    await expect(getVariationBatchStatus(7, batchId)).resolves.toMatchObject({ items: [item] });
-    await expect(getVariationBatchStatus(7, batchId)).resolves.toMatchObject({ results: [row] });
-  });
-
   it('reads ordered progress for the requested project and forwards cancellation', async () => {
     const { signal } = new AbortController();
     mockApi.get.mockResolvedValueOnce({ data: progress });

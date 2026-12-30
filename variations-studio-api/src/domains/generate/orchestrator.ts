@@ -62,14 +62,13 @@ export async function generateCopies(
   generator: CopyGenerator,
   progress?: Progress
 ): Promise<{
-  copies: CopyJson[];
+  copies: DraftFields[];
   failedIndices: number[];
   fieldFailures: FieldFailure[];
   providerError?: string;
 }> {
   const systemPrompt = buildSystemPrompt(spec);
-  const ordered: Array<CopyJson | null> = progress?.previews?.map(item => item?.fields ?? null)
-    ?? Array.from({ length: count }, () => null);
+  const ordered: Array<DraftFields | null> = progress?.previews?.slice() ?? Array.from({ length: count }, () => null);
   const failedIndices: number[] = [];
   const fieldFailures: FieldFailure[] = [];
   let providerError: string | undefined;
@@ -103,8 +102,9 @@ export async function generateCopies(
       // Keep validateCopy outside requestCopy so an invalid platform spec stops the batch before saving.
       const violations = validateCopy(spec, first);
       if (violations.length === 0) {
-        ordered[index] = first;
-        if (progress) await progress.record(index, { status: 'preview', ...draftFields(spec, first) });
+        const draft = draftFields(spec, first);
+        ordered[index] = draft;
+        if (progress) await progress.record(index, { status: 'preview', ...draft });
         continue;
       }
 
@@ -116,8 +116,9 @@ export async function generateCopies(
         fieldFailures.push({ index, violations: finalViolations });
         if (progress) await progress.record(index, { status: 'failed', violations: finalViolations });
       } else {
-        ordered[index] = retry;
-        if (progress) await progress.record(index, { status: 'preview', ...draftFields(spec, retry) });
+        const draft = draftFields(spec, retry);
+        ordered[index] = draft;
+        if (progress) await progress.record(index, { status: 'preview', ...draft });
       }
     }
   }
@@ -127,7 +128,7 @@ export async function generateCopies(
   failedIndices.sort((a, b) => a - b);
   fieldFailures.sort((a, b) => a.index - b.index);
   return {
-    copies: ordered.filter((row): row is CopyJson => row !== null),
+    copies: ordered.filter((row): row is DraftFields => row !== null),
     failedIndices,
     fieldFailures,
     providerError,
@@ -139,9 +140,9 @@ type DraftSource = Pick<
   'sourceMode' | 'sourceRef' | 'instruction' | 'creativeId' | 'projectId' | 'createdById' | 'baseCopy'
 >;
 
-export function draftFields(spec: PlatformSpec, copy: CopyJson): DraftFields {
+function draftFields(spec: PlatformSpec, copy: CopyJson): DraftFields {
   const fields = completeDraftFields(spec, copy);
-  if (spec.cta.kind !== 'enum') return { fields };
+  if (spec.cta.kind === 'none') return { fields };
 
   const { field } = spec.cta;
   const { value, usedFallback } = resolveCtaPolicy(spec.cta, fields[field]);
@@ -191,10 +192,7 @@ export async function generateDrafts(args: {
     args.progress
   );
 
-  // Recovered previews already contain the final CTA. Compact them in the same order as successful copies.
-  const previews = args.progress?.previews?.filter((_, index) => !failedIndices.includes(index));
-  const drafts = copies.map((copy, index) => previews?.[index] ?? draftFields(args.spec, copy));
-  const rows = draftRows(args.spec, drafts, args.source, args.batchId, args.generator.modelName);
+  const rows = draftRows(args.spec, copies, args.source, args.batchId, args.generator.modelName);
   const saved = rows.length ? await args.save(rows) : [];
 
   const payload: GenerateBatchResponse = {
