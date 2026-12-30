@@ -74,6 +74,7 @@ function DecisionsV2Content() {
           canCreate={canCreate}
           canDelete={canDelete}
           onNavigateToDecision={navigateToDecision}
+          onOpenPlaybooks={() => router.push(buildUrl('/decisions/playbooks'))}
         />
       </div>
     </DashboardLayout>

@@ -1,10 +1,11 @@
 using Microsoft.AspNetCore.Mvc;
+using DecisionService.Playbooks;
 
 namespace DecisionService.Decisions;
 
 [ApiController]
 [Route("api/decisions/drafts")]
-public sealed class DecisionDraftsController(IDecisionRepository repository, IDecisionAccessService accessService) : ControllerBase
+public sealed class DecisionDraftsController(IDecisionRepository repository, IDecisionAccessService accessService, IPlaybookRepository playbooks) : ControllerBase
 {
     [HttpPost]
     public async Task<ActionResult<DecisionDetailDto>> Create([FromBody] CreateDecisionDraftRequest request, CancellationToken cancellationToken)
@@ -19,6 +20,38 @@ public sealed class DecisionDraftsController(IDecisionRepository repository, IDe
         if (access is not { Allowed: true })
         {
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
+        }
+
+        // When a playbook is referenced, validate it and prefill the blank draft fields from it.
+        if (request.PlaybookId is not null)
+        {
+            var playbook = await playbooks.GetAsync(request.PlaybookId.Value, cancellationToken);
+
+            // A playbook is usable only if it belongs to this project.
+            if (playbook is null || playbook.ProjectId != projectId)
+            {
+                return BadRequest(new Dictionary<string, string[]> { ["playbook_id"] = new[] { "Playbook not found." } });
+            }
+
+            // Archived playbooks cannot start new drafts (existing decisions keep their reference).
+            if (playbook.ArchivedAt is not null)
+            {
+                return BadRequest(new Dictionary<string, string[]> { ["playbook_id"] = new[] { "Playbook is archived." } });
+            }
+
+            // Values sent by the client win; the playbook only fills what is blank.
+            request = request with
+            {
+                Topic = string.IsNullOrWhiteSpace(request.Topic) ? playbook.Topic : request.Topic,
+                RiskLevel = request.RiskLevel ?? playbook.DefaultRiskLevel,
+                Reasoning = string.IsNullOrWhiteSpace(request.Reasoning) ? playbook.ReasoningPrompt : request.Reasoning,
+                Options = request.Options is { Count: > 0 }
+                    ? request.Options
+                    : playbook.Options
+                        .OrderBy(option => option.Order)
+                        .Select(option => new DecisionOptionInput(option.Text, false, option.Order))
+                        .ToList(),
+            };
         }
 
         try

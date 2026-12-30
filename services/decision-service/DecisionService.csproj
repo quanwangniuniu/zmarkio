@@ -17,4 +17,7 @@
     <None Remove="tests/**/*" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="migrations\*.sql" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

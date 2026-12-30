@@ -1,18 +1,43 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace DecisionService.Decisions;
 
 public sealed partial class SchemaMigrator(NpgsqlDataSource dataSource)
 {
-    public async Task<IReadOnlyList<string>> ApplyAsync(string migrationsDirectory, CancellationToken cancellationToken)
+    // MED-556: optional `schema` runs the migrations inside that tenant schema.
+    public async Task<IReadOnlyList<string>> ApplyAsync(string migrationsDirectory, CancellationToken cancellationToken, string? schema = null)
     {
+        // MED-556: the schema name is concatenated into SET LOCAL below, so only allow org_* names.
+        if (schema is not null && !TenantSchemaName().IsMatch(schema))
+        {
+            throw new ArgumentException($"Invalid tenant schema name: {schema}", nameof(schema));
+        }
+
         var migrations = await LoadAsync(migrationsDirectory, cancellationToken);
 
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        // MED-556: one migrator at a time per schema (several replicas can start together).
+        await using (var lockCommand = new NpgsqlCommand(
+            "SELECT pg_advisory_xact_lock(hashtext('decision_schema_migrations'), hashtext(@schema))",
+            connection,
+            transaction))
+        {
+            lockCommand.Parameters.AddWithValue("schema", schema ?? "public");
+            await lockCommand.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        // MED-556: with this, the unqualified ledger table and all migration tables live in the tenant schema.
+        if (schema is not null)
+        {
+            await using var searchPath = new NpgsqlCommand($"SET LOCAL search_path = \"{schema}\", public", connection, transaction);
+            await searchPath.ExecuteNonQueryAsync(cancellationToken);
+        }
 
         await using (var ledger = new NpgsqlCommand(
             """
@@ -78,6 +103,46 @@ public sealed partial class SchemaMigrator(NpgsqlDataSource dataSource)
         return applied;
     }
 
+    // MED-556: applies the migrations to every org_* schema. One broken org must not stop the others
+    // or the service, so failures are logged and returned instead of thrown.
+    public async Task<IReadOnlyList<string>> ApplyToTenantsAsync(string migrationsDirectory, ILogger logger, CancellationToken cancellationToken)
+    {
+        var failed = new List<string>();
+        foreach (var schema in await ListTenantSchemasAsync(cancellationToken))
+        {
+            try
+            {
+                var applied = await ApplyAsync(migrationsDirectory, cancellationToken, schema);
+                if (applied.Count > 0)
+                {
+                    logger.LogInformation("Applied {Count} decision migration(s) to {Schema}: {Names}", applied.Count, schema, string.Join(", ", applied));
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                failed.Add(schema);
+                logger.LogError(ex, "Decision migration failed for schema {Schema}", schema);
+            }
+        }
+        return failed;
+    }
+
+    private async Task<IReadOnlyList<string>> ListTenantSchemasAsync(CancellationToken cancellationToken)
+    {
+        var schemas = new List<string>();
+        await using var command = dataSource.CreateCommand("SELECT nspname FROM pg_namespace WHERE nspname LIKE 'org\\_%' ORDER BY nspname");
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            var name = reader.GetString(0);
+            if (TenantSchemaName().IsMatch(name))
+            {
+                schemas.Add(name);
+            }
+        }
+        return schemas;
+    }
+
     private static async Task<IReadOnlyList<Migration>> LoadAsync(string directory, CancellationToken cancellationToken)
     {
         var migrations = new List<Migration>();
@@ -107,4 +172,8 @@ public sealed partial class SchemaMigrator(NpgsqlDataSource dataSource)
 
     [GeneratedRegex(@"^(\d{3})_[A-Za-z0-9_-]+\.sql$")]
     private static partial Regex MigrationFileName();
+
+    // MED-556: same shape the TenantConnectionFactory whitelists for tenant schemas.
+    [GeneratedRegex(@"^org_[A-Za-z0-9_]+$")]
+    private static partial Regex TenantSchemaName();
 }

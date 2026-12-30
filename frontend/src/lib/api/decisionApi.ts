@@ -10,6 +10,10 @@ import type {
   DecisionSignal,
   DecisionSignalListResponse,
   DecisionReviewPayload,
+  DecisionPlaybook,
+  DecisionPlaybookListResponse,
+  DecisionPlaybookUsage,
+  SavePlaybookPayload,
 } from '@/types/decision';
 
 export interface DecisionDraftPayload {
@@ -22,6 +26,8 @@ export interface DecisionDraftPayload {
   options?: DecisionOptionDraft[];
   topic?: string | null;
   parentDecisionIds?: number[];
+  /** Start the draft from a playbook (prefills topic, options, risk and reasoning). */
+  playbookId?: number | null;
 }
 
 export interface DecisionSignalPayload {
@@ -53,7 +59,7 @@ const withProject = (projectId?: number | string | null) => {
 export const DecisionAPI = {
   createDraft: async (
     projectId: number | string,
-    body?: Pick<DecisionDraftPayload, 'topic' | 'parentDecisionIds'> & { origin_meeting_id?: number },
+    body?: Pick<DecisionDraftPayload, 'topic' | 'parentDecisionIds' | 'playbookId'> & { origin_meeting_id?: number },
   ) => {
     const response = await api.post<DecisionDraftResponse>(
       '/api/decisions/drafts/',
@@ -319,5 +325,69 @@ export const DecisionAPI = {
   },
   deleteDecision: async (decisionId: number | string, projectId?: number | string | null) => {
     await api.delete(`/api/decisions/${decisionId}/`, withProject(projectId));
+  },
+};
+
+const playbookConfig = (
+  projectId: number | string,
+  extraParams: Record<string, unknown> = {},
+) => ({
+  headers: { 'x-project-id': projectId },
+  params: { project_id: projectId, ...extraParams },
+});
+
+export const PlaybookAPI = {
+  /** Archived playbooks are hidden unless includeArchived is true. */
+  list: async (
+    projectId: number | string,
+    includeArchived = false,
+  ): Promise<DecisionPlaybookListResponse> => {
+    const response = await api.get<DecisionPlaybookListResponse>(
+      '/api/decisions/playbooks',
+      playbookConfig(projectId, includeArchived ? { include_archived: true } : {}),
+    );
+    return response.data;
+  },
+  get: async (playbookId: number | string, projectId: number | string) => {
+    const response = await api.get<DecisionPlaybook>(
+      `/api/decisions/playbooks/${playbookId}`,
+      playbookConfig(projectId),
+    );
+    return response.data;
+  },
+  usage: async (projectId: number | string): Promise<DecisionPlaybookUsage[]> => {
+    const response = await api.get<DecisionPlaybookUsage[]>(
+      '/api/decisions/playbooks/usage',
+      playbookConfig(projectId),
+    );
+    return response.data;
+  },
+  create: async (projectId: number | string, payload: SavePlaybookPayload) => {
+    const response = await api.post<DecisionPlaybook>(
+      '/api/decisions/playbooks',
+      payload,
+      playbookConfig(projectId),
+    );
+    return response.data;
+  },
+  update: async (
+    playbookId: number | string,
+    projectId: number | string,
+    payload: SavePlaybookPayload,
+  ) => {
+    const response = await api.put<DecisionPlaybook>(
+      `/api/decisions/playbooks/${playbookId}`,
+      payload,
+      playbookConfig(projectId),
+    );
+    return response.data;
+  },
+  archive: async (playbookId: number | string, projectId: number | string) => {
+    const response = await api.post<DecisionPlaybook>(
+      `/api/decisions/playbooks/${playbookId}/archive`,
+      {},
+      playbookConfig(projectId),
+    );
+    return response.data;
   },
 };

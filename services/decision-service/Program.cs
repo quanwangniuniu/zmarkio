@@ -1,6 +1,7 @@
 using DecisionService.Decisions;
 using DecisionService.Decisions.History;
 using DecisionService.Decisions.Relationships;
+using DecisionService.Playbooks;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Npgsql;
@@ -63,15 +64,37 @@ if (string.Equals(storage, "postgres", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddScoped<IDecisionHistoryOperations>(service =>
         service.GetRequiredService<DecisionHistoryService>());
     builder.Services.AddScoped<IDecisionRepository, PostgresDecisionRepository>();
+    builder.Services.AddScoped<IPlaybookRepository, PostgresPlaybookRepository>();
 }
 else
 {
     builder.Services.AddSingleton<IDecisionRepository, InMemoryDecisionRepository>();
     builder.Services.AddSingleton<IDecisionConnectionsOperations>(service =>
         (IDecisionConnectionsOperations)service.GetRequiredService<IDecisionRepository>());
+    builder.Services.AddSingleton<IPlaybookRepository, InMemoryPlaybookRepository>();
 }
 
 var app = builder.Build();
+if (string.Equals(storage, "postgres", StringComparison.OrdinalIgnoreCase)
+    && !string.Equals(builder.Configuration["DECISION_SERVICE_MIGRATE_ON_STARTUP"], "false", StringComparison.OrdinalIgnoreCase))
+{
+    var migrationsDirectory = builder.Configuration["DECISION_SERVICE_MIGRATIONS_DIR"]
+        ?? Path.Combine(AppContext.BaseDirectory, "migrations");
+    var migrationLogger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("SchemaMigrator");
+    if (!Directory.Exists(migrationsDirectory))
+    {
+        migrationLogger.LogError("Decision migrations directory not found: {Directory}", migrationsDirectory);
+    }
+    else
+    {
+        var failedSchemas = await new SchemaMigrator(app.Services.GetRequiredService<NpgsqlDataSource>())
+            .ApplyToTenantsAsync(migrationsDirectory, migrationLogger, CancellationToken.None);
+        if (failedSchemas.Count > 0)
+        {
+            migrationLogger.LogError("Decision migrations failed for {Count} schema(s): {Schemas}", failedSchemas.Count, string.Join(", ", failedSchemas));
+        }
+    }
+}
 
 app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });

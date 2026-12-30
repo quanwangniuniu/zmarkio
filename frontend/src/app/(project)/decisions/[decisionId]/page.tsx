@@ -1,19 +1,21 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
 import DashboardLayout from '@/components/dashboard/DashboardLayout';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { useActiveProjectForFlatRoute } from '@/lib/useActiveProjectForFlatRoute';
 import { useBuildUrl } from '@/lib/buildUrl';
-import { DecisionAPI } from '@/lib/api/decisionApi';
+import { DecisionAPI, PlaybookAPI } from '@/lib/api/decisionApi';
 import { resolveDraftFields } from '@/lib/decisions/decisionDraftPatch';
+import { extractRequiredSignalsError } from '@/lib/decisions/playbookUtils';
 
 import DecisionDetailHeader from '@/components/decisions/detail/DecisionDetailHeader';
 import DecisionFSMActionBar from '@/components/decisions/detail/DecisionFSMActionBar';
 import DecisionPropertiesAside from '@/components/decisions/detail/DecisionPropertiesAside';
 import DecisionCommitChecklistAside from '@/components/decisions/detail/DecisionCommitChecklistAside';
+import DecisionPlaybookAside from '@/components/decisions/detail/DecisionPlaybookAside';
 import DecisionContextSection from '@/components/decisions/detail/DecisionContextSection';
 import DecisionReasoningSection from '@/components/decisions/detail/DecisionReasoningSection';
 import DecisionOptionsSection from '@/components/decisions/detail/DecisionOptionsSection';
@@ -39,6 +41,7 @@ import { useProjectRole } from '@/components/decisions/detail/hooks/useProjectRo
 import { useDraftOwnerLock } from '@/components/decisions/detail/hooks/useDraftOwnerLock';
 import type {
   DecisionOptionDraft,
+  DecisionPlaybook,
   DecisionRiskLevel,
   DecisionSignal,
 } from '@/types/decision';
@@ -72,6 +75,7 @@ function DecisionDetailContent() {
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState({ commit: false, approve: false, archive: false });
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [playbook, setPlaybook] = useState<DecisionPlaybook | null>(null);
 
   const isEditingStatus = status ? EDITABLE_STATUSES.has(status) : false;
   const editable = isEditingStatus && canEdit;
@@ -98,6 +102,26 @@ function DecisionDetailContent() {
   const commitRecord = (committed as any)?.commitRecord ?? null;
   const stateTransitions = ((committed as any)?.stateTransitions ?? []) as any[];
   const plannedDecisionDate = detail.draft?.plannedDecisionDate ?? null;
+  const playbookId = detail.draft?.playbookId ?? committed?.playbookId ?? null;
+
+  // Load the playbook this decision was created from (required signals, approval rule).
+  useEffect(() => {
+    if (!playbookId || !projectId) {
+      setPlaybook(null);
+      return;
+    }
+    let cancelled = false;
+    PlaybookAPI.get(playbookId, projectId)
+      .then((data) => {
+        if (!cancelled) setPlaybook(data);
+      })
+      .catch(() => {
+        if (!cancelled) setPlaybook(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [playbookId, projectId]);
 
   // ---- Load reviews once committed ----
   const loadReviews = useCallback(async () => {
@@ -163,7 +187,9 @@ function DecisionDetailContent() {
     try {
       await DecisionAPI.commit(decisionId, projectId);
       toast.success(
-        riskLevel === 'HIGH' ? 'Decision submitted for approval' : 'Decision committed',
+        riskLevel === 'HIGH' || playbook?.alwaysRequiresApproval
+          ? 'Decision submitted for approval'
+          : 'Decision committed',
       );
       setFieldErrors({});
       router.replace(buildUrl('/decisions'));
@@ -178,6 +204,12 @@ function DecisionDetailContent() {
         });
         setFieldErrors(mapping);
         return field_errors;
+      }
+      const missingSignals = extractRequiredSignalsError(err);
+      if (missingSignals.length > 0) {
+        toast.error(`Add the required signals first: ${missingSignals.join(', ')}`);
+        handleReviewInPage('signals');
+        return null;
       }
       toast.error(extractError(err, 'Commit failed'));
       return null;
@@ -458,6 +490,18 @@ function DecisionDetailContent() {
                   }}
                 />
               )}
+              {playbook && (
+                <DecisionPlaybookAside
+                  playbook={playbook}
+                  signals={signals}
+                  onJump={
+                    editable
+                      ? (id) =>
+                          document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                      : undefined
+                  }
+                />
+              )}
               <div id="decision-section-properties" />
               <DecisionPropertiesAside
                 status={status}
@@ -502,6 +546,7 @@ function DecisionDetailContent() {
         open={commitOpen}
         onOpenChange={setCommitOpen}
         riskLevel={riskLevel}
+        forceApproval={playbook?.alwaysRequiresApproval ?? false}
         onConfirm={performCommit}
         onReviewInPage={handleReviewInPage}
       />
