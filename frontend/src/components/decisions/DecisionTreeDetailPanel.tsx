@@ -298,6 +298,7 @@ export default function DecisionTreeDetailPanel({
                 <input
                   type="text"
                   value={localTitle}
+                  maxLength={255}
                   onChange={(e) => setLocalTitle(e.target.value)}
                   placeholder="Untitled decision"
                   aria-label="Decision title"

@@ -4,7 +4,7 @@ namespace DecisionService.Decisions;
 
 [ApiController]
 [Route("api/decisions")]
-public sealed class DecisionsController(IDecisionRepository repository, IDecisionAccessService accessService) : ControllerBase
+public sealed class DecisionsController(IDecisionRepository repository, IDecisionAccessService accessService, DecisionValidator validator) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<DecisionListResponse>> List(
@@ -153,6 +153,7 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
 
         try
         {
+            validator.ValidateDecision(request);
             var decision = await repository.UpdateDraftAsync(lookup, access.UserId, request, cancellationToken);
             return decision is null ? BadRequest(new { detail = "Decision cannot be updated in its current state." }) : Ok(decision);
         }

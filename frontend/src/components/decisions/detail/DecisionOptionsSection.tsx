@@ -31,14 +31,15 @@ export default function DecisionOptionsSection({
     if (!editable) return;
     setSaving(true);
     try {
-      await onSave(next);
+      const filled = next.filter((o) => (o.text || '').trim());
+      await onSave(filled.map((o, i) => ({ ...o, order: i })));
     } finally {
       setSaving(false);
     }
   };
 
   const addOption = () => {
-    commit([...local, { text: '', isSelected: false, order: local.length }]);
+    setLocal([...local, { text: '', isSelected: false, order: local.length }]);
   };
 
   const updateText = (index: number, text: string) => {
@@ -127,6 +128,7 @@ export default function DecisionOptionsSection({
               {editable ? (
                 <textarea
                   value={opt.text ?? ''}
+                  maxLength={1000}
                   onChange={(e) => updateText(i, e.target.value)}
                   onBlur={() => commitText(i)}
                   rows={1}

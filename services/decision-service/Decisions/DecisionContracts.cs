@@ -133,6 +133,14 @@ public sealed record DecisionListResponse(
     string? NextPageToken
 );
 
+public interface IDecisionDraftRequest
+{
+    string? Title { get; }
+    int? ConfidenceScore { get; }
+    IReadOnlyList<DecisionOptionInput>? Options { get; }
+    string? Topic { get; }
+}
+
 public sealed record CreateDecisionDraftRequest(
     string? Title,
     string? ContextSummary,
@@ -146,9 +154,9 @@ public sealed record CreateDecisionDraftRequest(
     IReadOnlyList<DecisionOptionInput>? Options,
     IReadOnlyList<int>? ParentDecisionIds,
     [property: JsonPropertyName("origin_meeting_id")] int? OriginMeetingId = null
-);
+) : IDecisionDraftRequest;
 
-public sealed record UpdateDecisionDraftRequest
+public sealed record UpdateDecisionDraftRequest : IDecisionDraftRequest
 {
     [JsonConstructor]
     public UpdateDecisionDraftRequest() { }
