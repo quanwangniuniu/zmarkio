@@ -90,7 +90,7 @@ public sealed class DecisionApiTests
             "Test decision",
             "Move decision API to .NET",
             DecisionRiskLevel.MEDIUM,
-            80,
+            4,
             "Keeps frontend behavior stable while moving ownership.",
             "general",
             false,
@@ -291,6 +291,119 @@ public sealed class DecisionApiTests
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var reloaded = (await client.GetFromJsonAsync<DecisionDetailDto>($"/api/decisions/drafts/{before.Slug}", JsonOptions))!;
         DraftMergePatchTests.AssertApplied(before, reloaded, "{}");
+    }
+
+    public static TheoryData<string, string> InvalidFieldValues => new()
+    {
+        { "title", $$"""{"title":"{{new string('x', 256)}}"}""" },
+        { "confidenceScore", """{"confidenceScore":0}""" },
+        { "confidenceScore", """{"confidenceScore":6}""" },
+        { "topic", $$"""{"topic":"{{new string('a', 65)}}"}""" },
+        { "options", """{"options":[{"text":" ","isSelected":true,"order":0}]}""" },
+        { "options", $$"""{"options":[{"text":"{{new string('x', 1001)}}","isSelected":true,"order":0}]}""" },
+        { "options", """{"options":[{"text":"A","isSelected":true,"order":0},{"text":"B","isSelected":false,"order":0}]}""" },
+    };
+
+    public static TheoryData<string> ValidFieldValues => new()
+    {
+        $$"""{"title":"{{new string('x', 255)}}"}""",
+        """{"confidenceScore":1}""",
+        """{"confidenceScore":5}""",
+        $$"""{"topic":"{{new string('a', 64)}}"}""",
+        """{"topic":" Budget-Shift "}""",
+        """{"topic":"budget shift"}""",
+        $$"""{"options":[{"text":"{{new string('x', 1000)}}","isSelected":true,"order":0}]}""",
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidFieldValues))]
+    public async Task Draft_create_rejects_invalid_field_values(string field, string payload)
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+
+        var response = await client.PostAsync("/api/decisions/drafts",
+            new StringContent(payload, System.Text.Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.True(body.RootElement.TryGetProperty(field, out _));
+    }
+
+    [Theory]
+    [MemberData(nameof(InvalidFieldValues))]
+    public async Task Draft_patch_rejects_invalid_field_values(string field, string payload)
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+        var create = await client.PostAsJsonAsync("/api/decisions/drafts", DraftMergePatchTests.Seed(), JsonOptions);
+        var before = (await create.Content.ReadFromJsonAsync<DecisionDetailDto>(JsonOptions))!;
+
+        var response = await client.PatchAsync($"/api/decisions/drafts/{before.Slug}",
+            new StringContent(payload, System.Text.Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.True(body.RootElement.TryGetProperty(field, out _));
+        var reloaded = (await client.GetFromJsonAsync<DecisionDetailDto>($"/api/decisions/drafts/{before.Slug}", JsonOptions))!;
+        DraftMergePatchTests.AssertApplied(before, reloaded, "{}");
+    }
+
+    [Theory]
+    [MemberData(nameof(InvalidFieldValues))]
+    public async Task Decision_patch_rejects_invalid_field_values(string field, string payload)
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+        var create = await client.PostAsJsonAsync("/api/decisions/drafts", DraftMergePatchTests.Seed(), JsonOptions);
+        var before = (await create.Content.ReadFromJsonAsync<DecisionDetailDto>(JsonOptions))!;
+
+        var response = await client.PatchAsync($"/api/decisions/{before.Slug}",
+            new StringContent(payload, System.Text.Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.True(body.RootElement.TryGetProperty(field, out _));
+        var reloaded = (await client.GetFromJsonAsync<DecisionDetailDto>($"/api/decisions/drafts/{before.Slug}", JsonOptions))!;
+        DraftMergePatchTests.AssertApplied(before, reloaded, "{}");
+    }
+
+    [Theory]
+    [MemberData(nameof(ValidFieldValues))]
+    public async Task Draft_create_accepts_field_values_at_the_limits(string payload)
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+
+        var response = await client.PostAsync("/api/decisions/drafts",
+            new StringContent(payload, System.Text.Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Topic_label_create_turns_the_name_into_a_key()
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+
+        var response = await client.PostAsync("/api/decisions/topic-labels/Budget%20Shift",
+            new StringContent("""{"title":"Budget Shift"}""", System.Text.Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var label = (await response.Content.ReadFromJsonAsync<DecisionTopicLabelResponse>(JsonOptions))!;
+        Assert.Equal("budget_shift", label.Topic);
+        Assert.Equal("Budget Shift", label.Title);
     }
 
     private sealed class DecisionApiFactory(bool authenticated) : WebApplicationFactory<Program>

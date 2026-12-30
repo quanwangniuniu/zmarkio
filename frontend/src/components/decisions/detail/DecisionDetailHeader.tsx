@@ -83,6 +83,7 @@ export default function DecisionDetailHeader({
           <input
             type="text"
             value={local}
+            maxLength={255}
             onChange={(e) => setLocal(e.target.value)}
             onBlur={handleBlur}
             placeholder="Untitled decision"
