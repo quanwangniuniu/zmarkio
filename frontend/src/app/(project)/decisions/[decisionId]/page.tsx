@@ -8,6 +8,7 @@ import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { useActiveProjectForFlatRoute } from '@/lib/useActiveProjectForFlatRoute';
 import { useBuildUrl } from '@/lib/buildUrl';
 import { DecisionAPI } from '@/lib/api/decisionApi';
+import { resolveDraftFields } from '@/lib/decisions/decisionDraftPatch';
 
 import DecisionDetailHeader from '@/components/decisions/detail/DecisionDetailHeader';
 import DecisionFSMActionBar from '@/components/decisions/detail/DecisionFSMActionBar';
@@ -18,6 +19,7 @@ import DecisionReasoningSection from '@/components/decisions/detail/DecisionReas
 import DecisionOptionsSection from '@/components/decisions/detail/DecisionOptionsSection';
 import DecisionSignalsSection from '@/components/decisions/detail/DecisionSignalsSection';
 import DecisionReviewsSection from '@/components/decisions/detail/DecisionReviewsSection';
+import DecisionHistorySection from '@/components/decisions/detail/DecisionHistorySection';
 import DecisionExecutionSummarySection from '@/components/decisions/detail/DecisionExecutionSummarySection';
 import DecisionLinkedTasksSection from '@/components/decisions/detail/DecisionLinkedTasksSection';
 import DecisionOriginMeetingBlock from '@/components/decisions/detail/DecisionOriginMeetingBlock';
@@ -29,10 +31,12 @@ import DecisionApproveDialog from '@/components/decisions/detail/DecisionApprove
 import DecisionArchiveDialog from '@/components/decisions/detail/DecisionArchiveDialog';
 import DecisionReviewDialog from '@/components/decisions/detail/DecisionReviewDialog';
 import DecisionSignalDialog from '@/components/decisions/detail/DecisionSignalDialog';
+import DraftOwnerNotice from '@/components/decisions/detail/DraftOwnerNotice';
 import DecisionDeleteDialog from '@/components/decisions/DecisionDeleteDialog';
 import ConfirmDialog from '@/components/tasks/detail/ConfirmDialog';
 import { useDecisionDetail, extractError } from '@/components/decisions/detail/hooks/useDecisionDetail';
 import { useProjectRole } from '@/components/decisions/detail/hooks/useProjectRole';
+import { useDraftOwnerLock } from '@/components/decisions/detail/hooks/useDraftOwnerLock';
 import type {
   DecisionOptionDraft,
   DecisionRiskLevel,
@@ -72,11 +76,15 @@ function DecisionDetailContent() {
   const isEditingStatus = status ? EDITABLE_STATUSES.has(status) : false;
   const editable = isEditingStatus && canEdit;
   const committed = detail.committed;
-  const title = detail.draft?.title ?? detail.committed?.title ?? '';
-  const contextSummary = detail.draft?.contextSummary ?? committed?.contextSummary ?? '';
-  const reasoning = detail.draft?.reasoning ?? committed?.reasoning ?? '';
-  const riskLevel = (detail.draft?.riskLevel ?? committed?.riskLevel ?? null) as DecisionRiskLevel | null;
-  const confidenceScore = detail.draft?.confidenceScore ?? committed?.confidenceScore ?? null;
+  const ownerId = detail.draft?.createdBy ?? committed?.createdBy ?? null;
+  const ownerLocked = useDraftOwnerLock(status, ownerId, canApproveOrReview);
+  const ownerEditable = editable && !ownerLocked;
+  const draftFields = resolveDraftFields(detail.draft, committed);
+  const title = draftFields.title ?? '';
+  const contextSummary = draftFields.contextSummary ?? '';
+  const reasoning = draftFields.reasoning ?? '';
+  const riskLevel = (draftFields.riskLevel ?? null) as DecisionRiskLevel | null;
+  const confidenceScore = draftFields.confidenceScore ?? null;
   const options: DecisionOptionDraft[] = (detail.draft?.options as any) ?? (committed?.options as any) ?? [];
   const signals = detail.signals;
   const projectSeq = detail.draft?.projectSeq ?? committed?.projectSeq ?? null;
@@ -89,7 +97,8 @@ function DecisionDetailContent() {
     null;
   const commitRecord = (committed as any)?.commitRecord ?? null;
   const stateTransitions = ((committed as any)?.stateTransitions ?? []) as any[];
-  const plannedDecisionDate = (detail.draft as any)?.plannedDecisionDate ?? null;
+  const plannedDecisionDate =
+  (detail.draft ?? detail.committed)?.plannedDecisionDate ?? null;
 
   // ---- Load reviews once committed ----
   const loadReviews = useCallback(async () => {
@@ -141,7 +150,7 @@ function DecisionDetailContent() {
     clearFieldError('confidenceScore');
   };
   const handlePlannedDateChange = async (next: string | null) => {
-    await detail.patchDraft({ plannedDecisionDate: next } as any);
+    await detail.patchDraft({ plannedDecisionDate: next });
   };
   const handleOptionsSave = async (next: DecisionOptionDraft[]) => {
     await detail.patchDraft({ options: next });
@@ -255,7 +264,7 @@ function DecisionDetailContent() {
     setSignalDialogOpen(true);
   };
   const handleSignalSubmit = async (payload: any) => {
-    if (!decisionId) return;
+    if (!decisionId || !ownerEditable) return;
     try {
       if (signalEdit?.id) {
         await DecisionAPI.updateSignal(decisionId, signalEdit.id, payload, projectId);
@@ -270,7 +279,7 @@ function DecisionDetailContent() {
     }
   };
   const handleSignalDelete = async () => {
-    if (!decisionId || !pendingSignalDelete?.id) return;
+    if (!decisionId || !ownerEditable || !pendingSignalDelete?.id) return;
     setSignalDeleting(true);
     try {
       await DecisionAPI.deleteSignal(decisionId, pendingSignalDelete.id, projectId);
@@ -381,22 +390,23 @@ function DecisionDetailContent() {
                 error={fieldErrors.contextSummary}
                 onSave={handleContextSave}
               />
+              {editable && ownerLocked && <DraftOwnerNotice ownerId={ownerId} members={members} />}
               <DecisionOptionsSection
                 value={options}
-                editable={editable}
+                editable={ownerEditable}
                 error={fieldErrors.options}
                 selectedError={fieldErrors.selectedOption}
                 onSave={handleOptionsSave}
               />
               <DecisionReasoningSection
                 value={reasoning ?? ''}
-                editable={editable}
+                editable={ownerEditable}
                 error={fieldErrors.reasoning}
                 onSave={handleReasoningSave}
               />
               <DecisionSignalsSection
                 signals={signals}
-                editable={editable}
+                editable={ownerEditable}
                 topError={fieldErrors.signals}
                 onAdd={openSignalCreate}
                 onEdit={openSignalEdit}
@@ -422,6 +432,11 @@ function DecisionDetailContent() {
                   onAddReview={() => setReviewOpen(true)}
                 />
               )}
+              <DecisionHistorySection
+                decisionId={base.id}
+                projectId={projectId}
+                refreshKey={status}
+              />
             </main>
 
             <aside className="min-w-0 space-y-3 sm:space-y-5">

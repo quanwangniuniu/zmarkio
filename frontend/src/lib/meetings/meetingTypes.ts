@@ -23,11 +23,6 @@ export const MEETING_TYPE_OPTIONS = [
     label: 'Review & Retrospective',
     description: 'Post-campaign or post-sprint review and learnings.',
   },
-  {
-    value: 'Deployment Sync',
-    label: 'Deployment Sync',
-    description: 'Release readiness, rollout, and deployment coordination.',
-  },
 ] as const;
 
 export type MeetingTypeOptionValue = (typeof MEETING_TYPE_OPTIONS)[number]['value'];

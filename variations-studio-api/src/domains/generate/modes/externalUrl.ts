@@ -1,6 +1,5 @@
-import { randomUUID } from 'crypto';
-
 import { buildExternalUrlPrompt } from '@/src/ai/prompts';
+import { ApiError } from '@/src/platform/http';
 import { BrowserlessError, fetchUrlText, parseExternalUrl } from '@/lib/urlFetch';
 
 import type { GenerateContext, SourceModeHandler, SourceModeResult, SourceModeEarlyReturn } from '../types';
@@ -15,19 +14,20 @@ export const externalUrlMode: SourceModeHandler = {
     try {
       const pageText = await fetchUrlText(sourceRef);
       return {
-        userPrompt: buildExternalUrlPrompt(pageText, ctx.instruction),
+        userPrompt: buildExternalUrlPrompt(pageText, ctx.instruction, ctx.spec),
         creativeId: null,
         sourceRef,
       };
     } catch (err) {
+      if (err instanceof ApiError) throw err;
+
       const message =
         err instanceof BrowserlessError ? err.message : 'Browserless fetch failed';
-      const count =
-        typeof body.count === 'number' ? body.count : 1;
+      const { count } = ctx;
       return {
         earlyReturn: true,
         response: {
-          batch_id: randomUUID(),
+          batch_id: null,
           count_requested: count,
           count_succeeded: 0,
           count_failed: count,

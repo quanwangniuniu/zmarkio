@@ -1,4 +1,7 @@
 using DecisionService.Decisions;
+using DecisionService.Decisions.History;
+using DecisionService.Decisions.DueForReview;
+using DecisionService.Decisions.Relationships;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Npgsql;
@@ -50,11 +53,24 @@ if (string.Equals(storage, "postgres", StringComparison.OrdinalIgnoreCase))
     }, tags: ["ready"], timeout: TimeSpan.FromSeconds(3));
     builder.Services.AddHttpContextAccessor();
     builder.Services.AddScoped<TenantConnectionFactory>();
+    builder.Services.AddScoped<PostgresDecisionRelationshipRepository>();
+    builder.Services.AddScoped<PostgresDecisionDueForReviewRepository>();
+    builder.Services.AddScoped<DecisionRelationshipService>();
+    builder.Services.AddScoped<IDecisionConnectionsOperations>(service =>
+        service.GetRequiredService<DecisionRelationshipService>());
+    builder.Services.AddScoped<DapperService>();
+    builder.Services.AddScoped<DecisionHistoryValidator>();
+    builder.Services.AddScoped<PostgresDecisionHistoryRepository>();
+    builder.Services.AddScoped<DecisionHistoryService>();
+    builder.Services.AddScoped<IDecisionHistoryOperations>(service =>
+        service.GetRequiredService<DecisionHistoryService>());
     builder.Services.AddScoped<IDecisionRepository, PostgresDecisionRepository>();
 }
 else
 {
     builder.Services.AddSingleton<IDecisionRepository, InMemoryDecisionRepository>();
+    builder.Services.AddSingleton<IDecisionConnectionsOperations>(service =>
+        (IDecisionConnectionsOperations)service.GetRequiredService<IDecisionRepository>());
 }
 
 var app = builder.Build();
@@ -62,6 +78,8 @@ var app = builder.Build();
 app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
 app.MapControllers();
+app.MapDecisionHistoryRoutes();
+app.MapDecisionDueForReviewRoutes();
 
 app.Run();
 

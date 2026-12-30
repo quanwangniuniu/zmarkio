@@ -9,6 +9,16 @@ export type DecisionStatus =
   | 'REVIEWED'
   | 'ARCHIVED';
 
+// Matches the DecisionStatus enum values in decision-service.
+export enum DecisionStatusCode {
+  PREDRAFT = 1,
+  DRAFT = 2,
+  AWAITING_APPROVAL = 3,
+  COMMITTED = 4,
+  REVIEWED = 5,
+  ARCHIVED = 6,
+}
+
 export type DecisionRiskLevel = 'LOW' | 'MEDIUM' | 'HIGH';
 
 export type SignalMetric =
@@ -109,6 +119,7 @@ export interface DecisionDraftResponse {
   contextSummary?: string | null;
   riskLevel?: DecisionRiskLevel | null;
   confidenceScore?: number | null;
+  plannedDecisionDate?: string | null;
   reasoning?: string | null;
   signals?: DecisionSignalDraft[];
   options?: DecisionOptionDraft[];
@@ -138,6 +149,7 @@ export interface DecisionCommittedResponse {
   reasoning?: string | null;
   createdAt?: string;
   createdBy?: number | null;
+  plannedDecisionDate?: string | null;
   committedAt?: string | null;
   approvedAt?: string | null;
   approvedBy?: number | null;
@@ -239,10 +251,43 @@ export interface DecisionCommitResponse {
 
 export type DecisionQuality = 'GOOD' | 'ACCEPTABLE' | 'POOR';
 
+export interface DecisionHistoryItem {
+  id: number;
+  fromStatus: DecisionStatusCode;
+  toStatus: DecisionStatusCode;
+  actorId: number | null;
+  actorName: string | null;
+  timestamp: string;
+}
+
+export interface DecisionHistoryArgs {
+  decisionId: number;
+  projectId: number;
+  // Part of the cache key, so a status change fetches the history again.
+  refreshKey?: unknown;
+}
+
 export interface DecisionReviewPayload {
   outcomeText: string;
   reflectionText: string;
   decisionQuality: DecisionQuality;
+}
+
+export interface DecisionDueForReviewResponse {
+  items: {
+    id: number;
+    slug: string;
+    projectSeq: number;
+    title: string | null;
+    status: DecisionStatus;
+    riskLevel: DecisionRiskLevel | null;
+    projectId: number;
+    hasReviews: boolean;
+    plannedDecisionDate: string;
+    daysOverdue: number;
+  }[];
+  totalCount: number;
+  nextPageToken: string | null;
 }
 
 export interface DecisionValidationErrorDetail {

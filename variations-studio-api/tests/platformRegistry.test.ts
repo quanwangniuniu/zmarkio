@@ -1,3 +1,4 @@
+import { serializePlatform } from '@/lib/platforms';
 import {
   assertPlatformSpec,
   createPlatformRegistry,
@@ -6,32 +7,10 @@ import {
   type PlatformSpec,
 } from '@/src/platforms';
 import { applyCtaPolicy } from '@/src/platforms/cta';
+import { googleRsaSpec } from '@/src/platforms/googleRsa';
 import { metaSpec } from '@/src/platforms/meta';
 
-const rsaHeadlines = {
-  key: 'headlines', label: 'Headlines', type: 'string[]', required: true,
-  minItems: 3, maxItems: 15, itemLimits: { maxChars: 30, characterCounting: 'double-width' },
-} as const;
-
-/**
- * Design check: one RSA variation is a complete asset set.
- * https://support.google.com/google-ads/answer/7684791?hl=en
- */
-const googleRsaSpec: PlatformSpec = {
-  ...metaSpec,
-  id: 'google_rsa',
-  displayName: 'Google Responsive Search Ads',
-  fields: [
-    rsaHeadlines,
-    { key: 'descriptions', label: 'Descriptions', type: 'string[]', required: true,
-      minItems: 2, maxItems: 4, itemLimits: { maxChars: 90, characterCounting: 'double-width' } },
-  ],
-  cta: { kind: 'none' },
-  aspectRatios: [],
-  language: { mode: 'source', excludedFields: [] },
-  promptFragment: '',
-  slugSource: { field: 'headlines', index: 0 },
-};
+const [rsaHeadlines] = googleRsaSpec.fields;
 
 const freeTextSpec: PlatformSpec = {
   ...metaSpec,
@@ -48,10 +27,10 @@ const freeTextSpec: PlatformSpec = {
 };
 
 describe('platform registry', () => {
-  it('exposes only Meta in production and rejects unknown ids', () => {
-    expect(listPlatformIds()).toEqual(['meta']);
+  it('lists Meta first followed by all six F platforms and rejects unknown ids', () => {
+    expect(listPlatformIds()).toEqual(['meta', 'tiktok', 'youtube', 'reddit', 'x', 'linkedin', 'google_rsa']);
     expect(getPlatformSpec('meta')).toBe(metaSpec);
-    expect(() => getPlatformSpec('google_rsa')).toThrow('Unknown platform "google_rsa"');
+    expect(() => getPlatformSpec('unregistered')).toThrow('Unknown platform "unregistered"');
   });
 
   it('expresses Meta, RSA arrays, free-text CTA and no-CTA platforms', () => {
@@ -61,29 +40,48 @@ describe('platform registry', () => {
       .toEqual(['meta', 'google_rsa', 'custom_free_text', 'custom_no_cta']);
   });
 
+  it('serializes repeated fields and their counting rules using public API keys', () => {
+    expect(serializePlatform(googleRsaSpec).fields[0]).toEqual({
+      key: 'headlines', label: 'Headlines', type: 'string[]', required: true,
+      min_items: 3, max_items: 15, item_limits: { max_chars: 30, character_counting: 'double-width' },
+    });
+  });
+
   it('rejects duplicate platform ids', () => {
     expect(() => createPlatformRegistry([metaSpec, metaSpec])).toThrow('Duplicate platform id');
   });
 });
 
 describe('platform spec validation', () => {
-  const invalidCtaFields: [string, PlatformSpec['fields']][] = [
-    ['missing', metaSpec.fields.filter((field) => field.key !== 'cta')],
+  const invalidCtaFields: [string, PlatformSpec['fields'], string][] = [
+    ['missing', metaSpec.fields.filter((field) => field.key !== 'cta'), 'CTA must reference a string field'],
     ['repeated', metaSpec.fields.map((field) => field.key === 'cta'
       ? { ...field, type: 'string[]', minItems: 1, maxItems: 2, itemLimits: {} }
-      : field)],
+      : field), 'CTA must reference a string field'],
     ['optional', metaSpec.fields.map((field) => field.key === 'cta'
       ? { ...field, required: false }
-      : field)],
+      : field), 'CTA must reference a required string field'],
   ];
 
-  it.each(invalidCtaFields)('rejects a %s CTA field for enum and free-text policies', (_name, fields) => {
+  it.each(invalidCtaFields)('rejects a %s CTA field on writable specs', (_name, fields, reason) => {
     const policies: PlatformSpec['cta'][] = [metaSpec.cta, { kind: 'freeText', field: 'cta' }];
     for (const cta of policies) {
       expect(() => assertPlatformSpec({ ...metaSpec, fields, cta }))
-        .toThrow('CTA must reference a required string field');
+        .toThrow(new Error(`Invalid platform spec "meta": ${reason}`));
     }
   });
+
+  it.each([['youtube', 'freeText'], ['linkedin', 'enum']])(
+    'allows an optional %s CTA only on selection-only specs', (id, kind) => {
+      const spec = getPlatformSpec(id);
+      expect(spec.cta).toMatchObject({ kind, field: 'call_to_action' });
+      expect(spec.fields).toContainEqual(expect.objectContaining({
+        key: 'call_to_action', type: 'string', required: false,
+      }));
+      expect(() => assertPlatformSpec({ ...spec, selectionOnly: undefined }))
+        .toThrow('CTA must reference a required string field');
+    }
+  );
 
   it.each<[string, PlatformSpec, string]>([
     ['duplicate field keys', { ...metaSpec, fields: [...metaSpec.fields, metaSpec.fields[0]] },
@@ -98,6 +96,8 @@ describe('platform spec validation', () => {
       'invalid cardinality'],
     ['an enum fallback outside the values', { ...metaSpec, cta: { ...metaSpec.cta, fallback: 'UNKNOWN' } },
       'CTA fallback is not in the enum'],
+    ['a selection-only CTA pointing at an array', { ...googleRsaSpec, cta: { kind: 'freeText', field: 'headlines' } },
+      'CTA must reference a string field'],
     ['an undeclared slug source', { ...metaSpec, slugSource: { field: 'missing' } },
       'slugSource must reference a required field'],
     ['an array slug without an index', { ...googleRsaSpec, slugSource: { field: 'headlines' } },

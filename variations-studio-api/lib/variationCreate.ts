@@ -1,25 +1,18 @@
-import { ApiError } from '@/lib/bulk';
-import { prisma } from '@/lib/prisma';
-import { MODEL_NAME, PROMPT_VERSION } from '@/lib/prompts';
+import { ApiError, isUuid } from '@/src/platform/http';
+import { loadCreativeForProject } from '@/lib/creatives';
+import { TIKTOK_DRAFT_REF_PREFIX } from '@/lib/tiktokDrafts';
+import { resolveRequestPlatform } from '@/lib/platforms';
+import { MODEL_NAME } from '@/lib/prompts';
 import { allocateSlugs, readSlugSource } from '@/lib/slugs';
+import { completeDraftFields, readDraftFields } from '@/lib/variationCopy';
 import { insertVariation } from '@/lib/variationStore';
-import { getPlatformSpec } from '@/src/platforms';
 
 // Field rules come from AdCopyVariationSerializer plus the model defaults:
 // source_mode is the only required field, project and created_by are set by the
-// view, and the platform spec selects the slug source.
+// view, and the platform spec selects the slug source and default prompt version.
 
 const SOURCE_MODES = new Set(['existing', 'custom', 'external_url']);
 const STATUSES = new Set(['draft', 'reviewed']);
-const TEXT_FIELDS = [
-  'source_ref',
-  'hook',
-  'headline',
-  'description',
-  'cta',
-] as const;
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function optionalText(body: Record<string, unknown>, field: string): string {
   const value = body[field];
@@ -30,9 +23,9 @@ function optionalText(body: Record<string, unknown>, field: string): string {
   return value;
 }
 
-function optionalBatchId(raw: unknown): string | null {
+export function optionalBatchId(raw: unknown): string | null {
   if (raw === undefined || raw === null || raw === '') return null;
-  if (typeof raw !== 'string' || !UUID_PATTERN.test(raw.trim())) {
+  if (typeof raw !== 'string' || !isUuid(raw.trim())) {
     throw new ApiError(400, 'batch_id must be a UUID');
   }
   return raw.trim();
@@ -54,7 +47,8 @@ function optionalBatchPosition(raw: unknown): number | null {
 
 async function resolveCreativeId(
   raw: unknown,
-  projectId: bigint
+  projectId: bigint,
+  organizationId: bigint
 ): Promise<bigint | null> {
   if (raw === undefined || raw === null || raw === '') return null;
 
@@ -68,27 +62,13 @@ async function resolveCreativeId(
     throw new ApiError(404, 'Not found.', 'detail');
   }
 
-  const creative = await prisma.metaAdCreative.findFirst({
-    where: { id: value },
-    select: { id: true, adAccountId: true },
-  });
-  if (!creative) {
-    throw new ApiError(404, 'Not found.', 'detail');
-  }
-
-  const account = await prisma.metaAdAccount.findFirst({
-    where: { id: creative.adAccountId },
-    select: { projectId: true },
-  });
-  if (account?.projectId && account.projectId !== projectId) {
-    throw new ApiError(400, 'creative does not belong to project');
-  }
-
+  const creative = await loadCreativeForProject(value, projectId, organizationId);
   return creative.id;
 }
 
 export async function createVariation(args: {
   schema: string;
+  organizationId: bigint;
   projectId: bigint;
   userId: number;
   body: Record<string, unknown>;
@@ -106,23 +86,25 @@ export async function createVariation(args: {
     throw new ApiError(400, 'status must be draft or reviewed');
   }
 
-  const text = Object.fromEntries(
-    TEXT_FIELDS.map((field) => [field, optionalText(args.body, field)])
-  ) as Record<(typeof TEXT_FIELDS)[number], string>;
+  const spec = resolveRequestPlatform(args.body.platform);
+  const sourceRef = optionalText(args.body, 'source_ref');
+  if (sourceRef.startsWith(TIKTOK_DRAFT_REF_PREFIX)) {
+    throw new ApiError(400, 'TikTok draft references can only be set by generating from a draft.');
+  }
+  const submitted = readDraftFields(args.body, spec, 'create');
+  const fields = completeDraftFields(spec, submitted);
 
-  const creativeId = await resolveCreativeId(args.body.creative, args.projectId);
-  const [slug] = allocateSlugs([readSlugSource(text, getPlatformSpec('meta'))]);
+  const creativeId = await resolveCreativeId(args.body.creative, args.projectId, args.organizationId);
+  const [slug] = allocateSlugs([readSlugSource(fields, spec)]);
 
   return insertVariation(args.schema, {
     sourceMode,
-    sourceRef: text.source_ref,
-    hook: text.hook,
-    headline: text.headline,
-    description: text.description,
-    cta: text.cta,
+    sourceRef,
+    platform: spec.id,
+    fields,
     instruction: optionalText(args.body, 'instruction'),
     modelName: optionalText(args.body, 'model_name') || MODEL_NAME,
-    promptVersion: optionalText(args.body, 'prompt_version') || PROMPT_VERSION,
+    promptVersion: optionalText(args.body, 'prompt_version') || spec.promptVersion,
     batchId: optionalBatchId(args.body.batch_id),
     batchPosition: optionalBatchPosition(args.body.batch_position),
     status,

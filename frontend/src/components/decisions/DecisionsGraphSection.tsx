@@ -8,6 +8,7 @@ import DecisionTree, { type DecisionTreeHandle, type DecisionTreeViewMode } from
 import DecisionFullscreenPanel from '@/components/decisions/DecisionFullscreenPanel';
 import DecisionTreeDetailPanel from '@/components/decisions/DecisionTreeDetailPanel';
 import DecisionTreeNavigator from '@/components/decisions/DecisionTreeNavigator';
+import DueForReviewList from '@/components/decisions/DueForReviewList';
 import { nestedProjectPath } from '@/lib/projectNestedRoutes';
 
 const DecisionTreeFlow = dynamic(() => import('@/components/decisions/DecisionTreeFlow'), {
@@ -31,7 +32,7 @@ import {
 } from '@/components/decisions/decisionMapUrlState';
 import { useDecisionMapUrlState } from '@/components/decisions/hooks/useDecisionMapUrlState';
 import { DecisionAPI } from '@/lib/api/decisionApi';
-import type { DecisionGraphEdge, DecisionGraphNode, DecisionGraphResponse } from '@/types/decision';
+import type { DecisionDueForReviewResponse, DecisionGraphEdge, DecisionGraphNode, DecisionGraphResponse } from '@/types/decision';
 
 type DecisionGraphWindow = Window & {
   __decisionGraphZoomIn?: () => void;
@@ -40,6 +41,10 @@ type DecisionGraphWindow = Window & {
 
 interface Props {
   graph: DecisionGraphResponse | null;
+  dueData?: DecisionDueForReviewResponse | null;
+  dueCount?: number;
+  showDue?: boolean;
+  onShowDueChange?: (show: boolean) => void;
   projectId?: number | string | null;
   canEdit: boolean;
   canCreate?: boolean;
@@ -56,6 +61,10 @@ interface Props {
 
 export default function DecisionsGraphSection({
   graph,
+  dueData,
+  dueCount,
+  showDue = false,
+  onShowDueChange,
   projectId,
   canEdit,
   canCreate = false,
@@ -69,6 +78,7 @@ export default function DecisionsGraphSection({
 
   const [collapsed, setCollapsed] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [followUpError, setFollowUpError] = useState<{ parentId: number; message: string } | null>(null);
   const [startInEditMode, setStartInEditMode] = useState(false);
   const [provisionalDecisionId, setProvisionalDecisionId] = useState<number | null>(null);
   const [focusDateKey, setFocusDateKey] = useState<string | null>(null);
@@ -128,12 +138,15 @@ export default function DecisionsGraphSection({
 
   const selectedGraphNode = useMemo(
     () =>
+      (showDue && fullscreenSelectedId != null
+        ? dueData?.items.find((item) => item.slug === fullscreenSelectedId)
+        : null) ??
       nodes.find(
         (n) =>
           String(n.id) === String(fullscreenSelectedId) ||
           n.slug === fullscreenSelectedId,
       ) ?? null,
-    [nodes, fullscreenSelectedId],
+    [nodes, fullscreenSelectedId, showDue, dueData],
   );
 
   const resolvedSelectedNodeId = useMemo(
@@ -208,21 +221,15 @@ export default function DecisionsGraphSection({
     async (parentNode: DecisionGraphNode) => {
       if (!projectId || creating || !canCreate) return;
       setCreating(true);
+      setFollowUpError(null);
       try {
-        const draft = await DecisionAPI.createDraft(projectId);
+        const draft = await DecisionAPI.createDraft(projectId, {
+          ...(parentNode.topic ? { topic: parentNode.topic } : {}),
+          parentDecisionIds: [parentNode.id],
+        });
         if (draft.id == null) {
           throw new Error('Draft created without id');
         }
-
-        const parentTopic = parentNode.topic || null;
-        await DecisionAPI.patchDraft(
-          draft.slug ?? draft.id,
-          {
-            ...(parentTopic ? { topic: parentTopic } : {}),
-            parentDecisionIds: [parentNode.id],
-          },
-          projectId,
-        );
 
         toast.success('Follow-up decision added');
         await onDecisionUpdated?.({ fullReload: true });
@@ -230,11 +237,14 @@ export default function DecisionsGraphSection({
         setProvisionalDecisionId(draft.id);
         setStartInEditMode(true);
       } catch (err) {
+        const parentErrors = (err as { response?: { data?: { parentDecisionIds?: string[] } } })
+          ?.response?.data?.parentDecisionIds;
         const detail =
+          (parentErrors?.join(' ') && 'The selected parent decision is no longer available.') ||
           (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
           (err as Error)?.message ||
           'Failed to create child decision';
-        toast.error(detail);
+        setFollowUpError({ parentId: parentNode.id, message: detail });
       } finally {
         setCreating(false);
       }
@@ -276,6 +286,7 @@ export default function DecisionsGraphSection({
   };
 
   const handleTimelineModeChange = (mode: DecisionMapMode) => {
+    onShowDueChange?.(false);
     setSelectedTopic(mode === 'auto' ? selectedTopic : null);
     setFocusDateKey(null);
     setFocusNodeId(null);
@@ -438,6 +449,7 @@ export default function DecisionsGraphSection({
       linkingDisabled={links.linkingDisabled}
       onCreateDecision={canCreate ? handleTreeCreateDecision : undefined}
       onCreateChildDecision={canCreate ? handleTreeCreateChildDecision : undefined}
+      followUpError={followUpError}
       onEditDecision={handleEditNodeInTree}
       onDeleteDecision={handleDeleteNodeInTree}
       onCreateTopic={canEdit ? handleCreateTopic : undefined}
@@ -475,6 +487,7 @@ export default function DecisionsGraphSection({
       linkingDisabled={links.linkingDisabled}
       onCreateDecision={canCreate ? handleTreeCreateDecision : undefined}
       onCreateChildDecision={canCreate ? handleTreeCreateChildDecision : undefined}
+      followUpError={followUpError}
       onEditDecision={handleEditNodeInTree}
       onDeleteDecision={handleDeleteNodeInTree}
       onCreateTopic={canEdit ? handleCreateTopic : undefined}
@@ -521,6 +534,7 @@ export default function DecisionsGraphSection({
   };
 
   const closeFullscreen = () => {
+    onShowDueChange?.(false);
     if (provisionalDecisionId != null) {
       void discardProvisionalDecision({ closeFullscreen: true });
       return;
@@ -588,10 +602,21 @@ export default function DecisionsGraphSection({
             viewport={fullscreenViewport}
             timelineMode={timelineMode}
             onTimelineModeChange={handleTimelineModeChange}
+            showDue={showDue}
+            dueCount={dueCount}
+            onToggleDue={() => onShowDueChange?.(!showDue)}
           />
         </div>
         <div className="relative min-h-0 flex-1">
-          {!mapDataReady ? (
+          {showDue ? (
+            <DueForReviewList
+              dueData={dueData}
+              onSelect={(slug) => {
+                setStartInEditMode(false);
+                updateMapUrl({ decisionId: slug });
+              }}
+            />
+          ) : !mapDataReady ? (
             <div className="flex h-full min-h-[240px] items-center justify-center text-sm text-gray-500">
               <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
               Loading decision map…

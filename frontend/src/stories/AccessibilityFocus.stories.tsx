@@ -3,6 +3,7 @@ import { FocusTrapModalDemo } from '@/accessibility/FocusTrapModalDemo';
 import { FocusTrapDrawerDemo } from '@/accessibility/FocusTrapDrawerDemo';
 import { ScreenReaderLabelsDemo } from '@/accessibility/ScreenReaderLabelsDemo';
 import { within, userEvent, expect, waitFor } from '@storybook/test';
+import FilterDropdown from '@/components/ui/FilterDropdown';
 
 const meta: Meta<typeof FocusTrapModalDemo> = {
   title: 'Accessibility/FocusManagement',
@@ -45,4 +46,9 @@ export const FocusTrapDrawer: Story = {
 
 export const ScreenReaderLabels: StoryObj<typeof ScreenReaderLabelsDemo> = {
   render: () => <ScreenReaderLabelsDemo />,
+};
+export const FilterDropdownLabel: StoryObj<typeof FilterDropdown> = {
+  render: () => (
+    <FilterDropdown label="Organization" value="a" onChange={() => {}} options={[{ id: 'a', name: 'AAA' }]} />
+  ),
 };

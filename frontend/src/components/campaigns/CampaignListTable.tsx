@@ -1,17 +1,22 @@
 'use client';
 
-import { Loader2 } from 'lucide-react';
+import { Loader2, Plus , Megaphone} from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import type { CampaignData, CampaignStatus } from '@/types/campaign';
 import { useProjectStore } from '@/lib/projectStore';
 import { nestedProjectPathFromProject } from '@/lib/projectNestedRoutes';
 import CampaignStatusPill from './pills/CampaignStatusPill';
+import EmptyState from '@/components/state-feedback/EmptyState';
+import { CAMPAIGN_OBJECTIVE, CAMPAIGN_PLATFORM, CAMPAIGN_STATUS } from '@/lib/campaigns/campaignConfig';
+import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
+import { optionLabel } from '@/lib/orgCustomization/optionConfig';
 
 interface Props {
   campaigns: CampaignData[];
   loading: boolean;
   errorMessage: string | null;
   onRowClick?: (campaign: CampaignData) => void;
+  onCreate?: () => void;
 }
 
 const STATUS_DOT: Record<CampaignStatus, string> = {
@@ -22,30 +27,6 @@ const STATUS_DOT: Record<CampaignStatus, string> = {
   PAUSED: 'bg-gray-400',
   COMPLETED: 'bg-[#A6E661]',
   ARCHIVED: 'bg-gray-200',
-};
-
-const OBJECTIVE_LABEL: Record<string, string> = {
-  AWARENESS: 'Awareness',
-  CONSIDERATION: 'Consideration',
-  CONVERSION: 'Conversion',
-  RETENTION: 'Retention',
-  ENGAGEMENT: 'Engagement',
-  TRAFFIC: 'Traffic',
-  LEAD_GENERATION: 'Lead Gen',
-  APP_PROMOTION: 'App Promo',
-};
-
-const PLATFORM_LABEL: Record<string, string> = {
-  META: 'Meta',
-  GOOGLE_ADS: 'Google',
-  TIKTOK: 'TikTok',
-  LINKEDIN: 'LinkedIn',
-  SNAPCHAT: 'Snapchat',
-  TWITTER: 'Twitter',
-  PINTEREST: 'Pinterest',
-  REDDIT: 'Reddit',
-  PROGRAMMATIC: 'Programmatic',
-  EMAIL: 'Email',
 };
 
 function formatDate(iso?: string | null) {
@@ -63,7 +44,9 @@ export default function CampaignListTable({
   loading,
   errorMessage,
   onRowClick,
+  onCreate,
 }: Props) {
+  useOptionConfigVersion();
   const router = useRouter();
   const activeProject = useProjectStore((s) => s.activeProject);
 
@@ -77,12 +60,14 @@ export default function CampaignListTable({
       ) : errorMessage ? (
         <div className="px-6 py-12 text-center text-sm text-rose-600">{errorMessage}</div>
       ) : campaigns.length === 0 ? (
-        <div className="px-6 py-16 text-center">
-          <p className="text-sm font-medium text-gray-900">No campaigns yet</p>
-          <p className="mt-1 text-xs text-gray-500">
-            Click <span className="font-medium text-gray-700">Create Campaign</span> to add the first one.
-          </p>
-        </div>
+        <EmptyState
+              icon={<Megaphone className="h-5 w-5" />}
+              title='No campaigns yet'
+              description="Create your first campaign to start planning and tracking performance."
+              actionLabel="Create campaign"
+              onAction={onCreate}
+              actionIcon={<Plus className="h-3.5 w-3.5" /> }
+        />
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[820px] text-sm">
@@ -109,7 +94,11 @@ export default function CampaignListTable({
                     onClick={() => (onRowClick ? onRowClick(c) : router.push(nestedProjectPathFromProject(activeProject, `/campaigns/${c.slug}`)))}
                   >
                     <td className="px-4 py-3">
-                      <span className={`inline-block h-2 w-2 rounded-full ${dot}`} title={c.status} />
+                      <span
+                        className={`inline-block h-2 w-2 rounded-full ${dot}`}
+                        style={{ backgroundColor: CAMPAIGN_STATUS.colors[c.status] }}
+                        title={optionLabel(CAMPAIGN_STATUS, c.status)}
+                      />
                     </td>
                     <td className="px-4 py-3">
                       <div className="font-medium text-gray-900">{c.name || 'Untitled'}</div>
@@ -121,7 +110,7 @@ export default function CampaignListTable({
                       <CampaignStatusPill status={c.status} />
                     </td>
                     <td className="px-4 py-3 text-xs uppercase tracking-wide text-gray-500">
-                      {OBJECTIVE_LABEL[c.objective] || c.objective || '—'}
+                      {optionLabel(CAMPAIGN_OBJECTIVE, c.objective) || '—'}
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap gap-1">
@@ -130,7 +119,7 @@ export default function CampaignListTable({
                             key={p}
                             className="rounded-md border border-gray-200 bg-white px-1.5 py-0.5 text-[11px] text-gray-600"
                           >
-                            {PLATFORM_LABEL[p] || p}
+                            {optionLabel(CAMPAIGN_PLATFORM, p)}
                           </span>
                         ))}
                         {extra > 0 && (

@@ -16,6 +16,7 @@ import { TASK_TYPE_CONFIG_STATIC } from "@/lib/taskTypeConfigRegistry";
 import useAuth from "@/hooks/useAuth";
 import toast from "react-hot-toast";
 import { MeetingsAPI } from "@/lib/api/meetingsApi";
+import { useProjectStore } from "@/lib/projectStore";
 
 const TIMELINE_TASK_TYPE_KEYS = [
   "budget",
@@ -104,15 +105,18 @@ export function TimelineTaskCreateFlow({
     }));
   }, [projectId]);
 
+  // The meetings API takes the numeric project id; `projectId` here may be the project slug.
+  const activeProjectId = useProjectStore((s) => s.activeProject?.id);
+
   useEffect(() => {
-    if (!originMeetingIdNum || !projectId) {
+    if (!originMeetingIdNum || !activeProjectId) {
       setOriginMeetingLabel(null);
       return;
     }
     let cancelled = false;
     (async () => {
       try {
-        const m = await MeetingsAPI.getMeeting(projectId, originMeetingIdNum);
+        const m = await MeetingsAPI.getMeeting(activeProjectId, originMeetingIdNum);
         if (!cancelled) setOriginMeetingLabel(m.title?.trim() || `Meeting ${originMeetingIdNum}`);
       } catch {
         if (!cancelled) setOriginMeetingLabel(`Meeting ${originMeetingIdNum}`);
@@ -121,7 +125,7 @@ export function TimelineTaskCreateFlow({
     return () => {
       cancelled = true;
     };
-  }, [originMeetingIdNum, projectId]);
+  }, [originMeetingIdNum, activeProjectId]);
   useEffect(() => {
     if (!autoOpen || !projectId) return;
     setCreateModalOpen(true);

@@ -86,7 +86,7 @@ const FilterDropdown: React.FC<FilterDropdownProps> = ({
 
   return (
     <div className={`flex items-center w-fit gap-3 ${className}`}>
-      <span className="text-sm font-medium text-gray-700 whitespace-nowrap">
+      <span id = {`${label}-label`} className="text-sm font-medium text-gray-700 whitespace-nowrap">
         {label}:
       </span>
       

@@ -23,10 +23,14 @@ import {
   type SparklinePayload,
 } from '@/components/spreadsheets/sparklineData';
 import { adjustFormulaReferences, colLabelToIndex } from '@/lib/spreadsheet/formulaFill';
+import { getPivotHeaderLayout } from '@/lib/spreadsheet/pivotHeaderLayout';
+import type { PivotConfigDTO } from '@/types/spreadsheet';
 import { ApplyHighlightParams } from '@/types/patterns';
 import BrandSelect from '@/components/ui/BrandSelect';
 import type { SheetPresenceUser } from '@/lib/sheetSocketStore';
-import { create } from 'node:domain';
+import { parseSheetValues } from '@/components/spreadsheets/xlsx_style_import';
+import { mapGoogleSheetStyles } from '@/components/spreadsheets/google_sheet_style_import';
+import { buildGoogleSheetExport, type ExportCell, type ExportHighlight, type ExportPosition } from '@/components/spreadsheets/google_sheet_style_export';
 import {
   isTriggerMeaningfullyVisible,
   placeMenuInViewport,
@@ -48,6 +52,7 @@ interface SpreadsheetGridProps {
   loading?: boolean;
   spreadsheetName?: string;
   sheetName?: string;
+  pivotConfig?: Pick<PivotConfigDTO, 'rows_config' | 'columns_config' | 'values_config'> | null;
   /** Number of rows to freeze (0 = none, 1 = freeze first row). Sheet-level property. */
   frozenRowCount?: number;
   /** Called when freeze header is toggled; parent should update sheet state and pass new frozenRowCount. */
@@ -317,6 +322,9 @@ const DEFAULT_CELL_FORMAT: CellFormat = {
   fontSize: null,
   numberFormat: null,
 };
+const EMPTY_CELL_FORMATS = new Map<CellKey, CellFormat>();
+const pivotHeaderLineHeight = (format: CellFormat) =>
+  Math.max(ROW_HEIGHT - 2 * CELL_PADDING_Y, (format.fontSize ?? CELL_FONT_SIZE) * 1.25);
 
 const parseColumnFilterExpression = (input: string): ParsedColumnFilter | null => {
   const trimmed = input.trim();
@@ -609,6 +617,7 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
   loading = false,
   spreadsheetName,
   sheetName,
+  pivotConfig,
   onFormulaCommit,
   onInsertRowCommit,
   onInsertColumnCommit,
@@ -679,7 +688,11 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
   const cellHighlights = cellHighlightsBySheet[sheetId] ?? new Map();
   const rowHighlights = rowHighlightsBySheet[sheetId] ?? {};
   const colHighlights = colHighlightsBySheet[sheetId] ?? {};
-  const cellFormats = cellFormatsBySheet[sheetId] ?? new Map();
+  const cellFormats = cellFormatsBySheet[sheetId] ?? EMPTY_CELL_FORMATS;
+  const getCellFormat = useCallback(
+    (row: number, col: number): CellFormat => cellFormats.get(getCellKey(row, col)) ?? DEFAULT_CELL_FORMAT,
+    [cellFormats]
+  );
 
   const highlightOpsRef = useRef<HighlightOp[]>([]);
   const highlightFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -737,6 +750,7 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
   const [importProgress, setImportProgress] = useState<{ current: number; total: number } | null>(null);
   const [xlsxImport, setXlsxImport] = useState<XLSXParseResult | null>(null);
   const [selectedXlsxSheet, setSelectedXlsxSheet] = useState<string>('');
+  const [xlsxImportFile, setXlsxImportFile] = useState<File | null>(null);  
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [exportMenuAnchor, setExportMenuAnchor] = useState<{ top: number; left: number; width: number } | null>(null);
   const [sheetsImportModalOpen, setSheetsImportModalOpen] = useState(false);
@@ -824,7 +838,12 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
     const cachedCells = cellCache.get(sheetId) || new Map();
     setCells(new Map(cachedCells));
     
-    // Reset selection when switching sheets
+    // Only switching sheets resets the viewport and the user's manual sizes.
+    setCellCanvasLoading(true);
+    if (gridRef.current) {
+      gridRef.current.scrollTop = 0;
+      gridRef.current.scrollLeft = 0;
+    }
     setActiveCell(null);
     setAnchorCell(null);
     setFocusCell(null);
@@ -914,11 +933,79 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
   // native text editing (typing, Backspace/Delete, Ctrl/Cmd+Z, etc.) works.
   const isEditing = mode === 'edit';
 
-  const rowSizeIndex = useMemo(() => buildSizeIndex(rowHeights, ROW_HEIGHT), [rowHeights]);
-  const colSizeIndex = useMemo(() => buildSizeIndex(colWidths, COLUMN_WIDTH), [colWidths]);
+  const hasPivotConfig = !!pivotConfig?.rows_config.length && !!pivotConfig.values_config.length;
+  const firstMetricColumn = hasPivotConfig ? pivotConfig.rows_config.length : null;
+  const [pivotMeasurement, setPivotMeasurement] = useState<{
+    context: CanvasRenderingContext2D;
+    fontFamily: string;
+  } | null>(null);
+  useEffect(() => {
+    if (!hasPivotConfig || !gridRef.current || typeof CanvasRenderingContext2D === 'undefined') {
+      setPivotMeasurement(null);
+      return;
+    }
+    let context: CanvasRenderingContext2D | null;
+    try {
+      context = document.createElement('canvas').getContext('2d');
+    } catch {
+      context = null;
+    }
+    if (!context) {
+      setPivotMeasurement(null);
+      return;
+    }
+    const fontFamily = getComputedStyle(gridRef.current).fontFamily || 'sans-serif';
+    const updateMeasurement = () => setPivotMeasurement({ context, fontFamily });
+    updateMeasurement();
+    document.fonts?.addEventListener('loadingdone', updateMeasurement);
+    return () => document.fonts?.removeEventListener('loadingdone', updateMeasurement);
+  }, [hasPivotConfig, sheetId]);
 
-  const getRowHeight = useCallback((row: number) => rowHeights[row] ?? ROW_HEIGHT, [rowHeights]);
-  const getColumnWidth = useCallback((col: number) => colWidths[col] ?? COLUMN_WIDTH, [colWidths]);
+  const pivotLayout = useMemo(() => {
+    if (!pivotConfig || !hasPivotConfig || !pivotMeasurement) return null;
+    const [firstTile] = enumerateTilesInRange(0, 1, 0, 0, rowCount, colCount);
+    const firstTileLoaded = loadedRangesCache.get(sheetId)?.has(makeRangeKey(firstTile));
+    const { context, fontFamily } = pivotMeasurement;
+    let measuredFormat: CellFormat | undefined;
+    return getPivotHeaderLayout({
+      config: {
+        rows: pivotConfig.rows_config,
+        columns: pivotConfig.columns_config,
+        values: pivotConfig.values_config,
+      },
+      columnCount: colCount,
+      // A sparse response omits A2 when blank. Until its tile arrives, A2 is unknown.
+      getText: (row, col) => cells.get(getCellKey(row, col))?.rawInput ??
+        (row === 1 && col === 0 && firstTileLoaded ? '' : undefined),
+      measureText: (text, row, col) => {
+        const format = getCellFormat(row, col);
+        if (format !== measuredFormat) {
+          const size = format.fontSize ?? CELL_FONT_SIZE;
+          context.font = `${format.italic ? 'italic' : 'normal'} ${format.bold ? 'bold' : 'normal'} ${size}px ${format.fontFamily || fontFamily}`;
+          measuredFormat = format;
+        }
+        return context.measureText(text).width;
+      },
+      getLineHeight: (row, col) => pivotHeaderLineHeight(getCellFormat(row, col)),
+      columnWidths: colWidths,
+      defaultColumnWidth: COLUMN_WIDTH,
+      defaultRowHeight: ROW_HEIGHT,
+      paddingX: CELL_PADDING_X,
+      paddingY: CELL_PADDING_Y,
+    });
+  }, [pivotConfig, hasPivotConfig, pivotMeasurement, rowCount, colCount, sheetId, cells, getCellFormat, colWidths]);
+
+  const effectiveRowHeights = useMemo(
+    () => pivotLayout ? { ...pivotLayout.rowHeights, ...rowHeights } : rowHeights, [pivotLayout, rowHeights]
+  );
+  const effectiveColWidths = useMemo(
+    () => pivotLayout ? { ...pivotLayout.columnWidths, ...colWidths } : colWidths, [pivotLayout, colWidths]
+  );
+  const rowSizeIndex = useMemo(() => buildSizeIndex(effectiveRowHeights, ROW_HEIGHT), [effectiveRowHeights]);
+  const colSizeIndex = useMemo(() => buildSizeIndex(effectiveColWidths, COLUMN_WIDTH), [effectiveColWidths]);
+
+  const getRowHeight = useCallback((row: number) => effectiveRowHeights[row] ?? ROW_HEIGHT, [effectiveRowHeights]);
+  const getColumnWidth = useCallback((col: number) => effectiveColWidths[col] ?? COLUMN_WIDTH, [effectiveColWidths]);
 
   const getRowOffset = useCallback(
     (rowIndex: number) => {
@@ -1308,7 +1395,7 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
       startColumn: number,
       endColumn: number,
       force: boolean = false,
-      loadOptions?: { includeSheetDimensions?: boolean }
+      loadOptions?: { includeSheetDimensions?: boolean; includePivotHeaders?: boolean }
     ) => {
       const requestGeneration = cellCacheGenerationRef.current;
       const wantSheetDimensions = loadOptions?.includeSheetDimensions !== false;
@@ -1325,10 +1412,20 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
       const tiles = enumerateTilesInRange(startRow, endRow, startColumn, endColumn, rLimit, cLimit);
       if (tiles.length === 0) return;
 
+      const tilesByKey = new Map(tiles.map((tile) => [makeRangeKey(tile), tile]));
       if (force) {
-        for (const t of tiles) {
-          const k = makeRangeKey(t);
-          loadedRanges?.delete(k);
+        for (const key of tilesByKey.keys()) {
+          loadedRanges?.delete(key);
+        }
+      }
+
+      if (loadOptions?.includePivotHeaders && firstMetricColumn !== null) {
+        // A distant viewport still needs the first row label, first metric, and
+        // its own columns' headers. Skip all columns between those ranges.
+        for (const [first, last] of [[0, 0], [firstMetricColumn, firstMetricColumn], [startColumn, endColumn]]) {
+          for (const tile of enumerateTilesInRange(0, 1, first, last, rLimit, cLimit)) {
+            tilesByKey.set(makeRangeKey(tile), tile);
+          }
         }
       }
 
@@ -1336,10 +1433,8 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
       const newTileTasks: Array<() => Promise<void>> = [];
       let willSendSheetDimensions = wantSheetDimensions;
 
-      for (const tile of tiles) {
-        const rangeKey = makeRangeKey(tile);
-        const cacheHit = !force && !!loadedRanges && loadedRanges.has(rangeKey);
-        if (cacheHit) {
+      for (const [rangeKey, tile] of tilesByKey) {
+        if (loadedRanges?.has(rangeKey)) {
           continue;
         }
 
@@ -1448,7 +1543,7 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
             console.error('Failed to load cell range:', error);
           } finally {
             const currentForSheet = inFlightRangeRequests.get(sheetId);
-            if (currentForSheet) {
+            if (currentForSheet?.get(rangeKey) === p) {
               currentForSheet.delete(rangeKey);
             }
             completeTileRead();
@@ -1463,7 +1558,7 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
         await Promise.all(toAwait);
       }
     },
-    [spreadsheetId, sheetId, markTileLoaded, resizeGrid, rowCount, colCount]
+    [spreadsheetId, sheetId, markTileLoaded, resizeGrid, rowCount, colCount, firstMetricColumn]
   );
 
   const applyCellsFromResponse = useCallback(
@@ -1549,6 +1644,56 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
       setCells(new Map());
     }
   }, [sheetId]);
+
+  const reloadSheetDecorations = useCallback(async (): Promise<boolean> => {
+    try {
+      const [highlightResponse, formatResponse] = await Promise.all([
+        SpreadsheetAPI.getHighlights(spreadsheetId, sheetId),
+        SpreadsheetAPI.getCellFormats(spreadsheetId, sheetId),
+      ]);
+      const cells = new Map<CellKey, string>();
+      const rows: Record<number, string> = {};
+      const cols: Record<number, string> = {};
+      highlightResponse.highlights.forEach((highlight) => {
+        if (highlight.scope === 'CELL' && highlight.row_index != null && highlight.col_index != null) {
+          cells.set(getCellKey(highlight.row_index, highlight.col_index), highlight.color);
+        } else if (highlight.scope === 'ROW' && highlight.row_index != null) {
+          rows[highlight.row_index] = highlight.color;
+        } else if (highlight.scope === 'COLUMN' && highlight.col_index != null) {
+          cols[highlight.col_index] = highlight.color;
+        }
+      });
+      setCellHighlightsBySheet((prev) => ({ ...prev, [sheetId]: cells }));
+      setRowHighlightsBySheet((prev) => ({ ...prev, [sheetId]: rows }));
+      setColHighlightsBySheet((prev) => ({ ...prev, [sheetId]: cols }));
+  
+      const map = new Map<CellKey, CellFormat>();
+      formatResponse.formats.forEach((f) => {
+        const nf = f.number_format;
+        map.set(getCellKey(f.row_index, f.column_index), {
+          bold: f.bold,
+          italic: f.italic,
+          strikethrough: f.strikethrough,
+          textColor: f.text_color ?? null,
+          fontFamily: f.font_family ?? null,
+          fontSize: f.font_size ?? null,
+          numberFormat:
+            nf && nf.type
+              ? {
+                  type: nf.type as NumberFormatType,
+                  currencyCode: nf.currency_code ?? null,
+                  decimalPlaces: nf.decimal_places ?? null,
+                }
+              : null,
+        });
+      });
+      setCellFormatsBySheet((prev) => ({ ...prev, [sheetId]: map }));
+      return true;
+    } catch (error) {
+      console.error('Failed to reload sheet decorations:', error);
+      return false;
+    }
+  }, [spreadsheetId, sheetId]);
 
   useEffect(() => {
     if (isGridLoading) return;
@@ -1672,7 +1817,8 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
       range.endRow,
       range.startColumn,
       range.endColumn,
-      true
+      true,
+      { includePivotHeaders: true }
     );
     const finishLoading = () => {
       canonicalRefreshInFlightRef.current = Math.max(
@@ -1783,20 +1929,36 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
   }, [addRowsInputValue, rowCount, colCount, resizeGrid]);
 
   const handleInsertRow = useCallback(
-    async (position: number, count: number = 1) => {
+    async (position: number, count: number = 1, preserveRedo: boolean = false) => {
       if (rowCount + count > MAX_ROWS) {
+        if (preserveRedo) {
+          throw new Error('Row limit reached');
+        }
         toast.error('Row limit reached');
         return;
       }
-
+  
+      let response;
       try {
-        const response = await SpreadsheetAPI.insertRows(spreadsheetId, sheetId, position, count);
-        const nextRowCount = rowCount + count;
-        setRowCount(nextRowCount);
-        dimensionsCache.set(sheetId, { rowCount: nextRowCount, colCount });
-        setUndoStack((prev) => [...prev, { type: 'structure', op: { id: response.operation_id, type: 'row_insert', count, position } }]);
+        response = await SpreadsheetAPI.insertRows(spreadsheetId, sheetId, position, count);
+      } catch (error: any) {
+        console.error('Failed to insert row:', error);
+        if (preserveRedo) {
+          throw error;
+        }
+        toast.error('Failed to insert row');
+        return;
+      }
+  
+      const nextRowCount = rowCount + count;
+      setRowCount(nextRowCount);
+      dimensionsCache.set(sheetId, { rowCount: nextRowCount, colCount });
+      setUndoStack((prev) => [...prev, { type: 'structure', op: { id: response.operation_id, type: 'row_insert', count, position } }]);
+      if (!preserveRedo) {
         setRedoStack([]);
-        resetSheetCaches();
+      }
+      resetSheetCaches();
+      try {
         await loadCellRange(
           visibleRange.startRow,
           visibleRange.endRow,
@@ -1804,21 +1966,29 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
           visibleRange.endCol,
           true
         );
+        await reloadSheetDecorations();
       } catch (error: any) {
-        console.error('Failed to insert row:', error);
-        toast.error('Failed to insert row');
+        console.error('Failed to refresh after inserting row:', error);
+        toast.error('Row inserted, but the grid could not refresh. Reload the sheet.');
+        if (preserveRedo) {
+          throw Object.assign(new Error('refresh failed'), { structureCommitted: true });
+        }
       }
     },
-    [rowCount, colCount, spreadsheetId, sheetId, resetSheetCaches, loadCellRange, visibleRange]
+    [rowCount, colCount, spreadsheetId, sheetId, resetSheetCaches, loadCellRange, visibleRange, reloadSheetDecorations]
   );
 
   const handleInsertColumn = useCallback(
-    async (position: number, count: number = 1) => {
+    async (position: number, count: number = 1, preserveRedo: boolean = false) => {
       if (colCount + count > MAX_COLUMNS) {
+        if (preserveRedo) {
+          throw new Error('Column limit reached');
+        }
         toast.error('Column limit reached');
         return;
       }
-
+  
+      let response;
       try {
         // Ensure backend has at least `position` columns (insert at position needs columns 0..position-1 to exist)
         const minColsNeeded = position;
@@ -1828,13 +1998,25 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
           setColCount(targetCols);
           dimensionsCache.set(sheetId, { rowCount, colCount: targetCols });
         }
-        const response = await SpreadsheetAPI.insertColumns(spreadsheetId, sheetId, position, count);
-        const nextColCount = colCount + count;
-        setColCount(nextColCount);
-        dimensionsCache.set(sheetId, { rowCount, colCount: nextColCount });
-        setUndoStack((prev) => [...prev, { type: 'structure', op: { id: response.operation_id, type: 'col_insert', count, position } }]);
+        response = await SpreadsheetAPI.insertColumns(spreadsheetId, sheetId, position, count);
+      } catch (error: any) {
+        console.error('Failed to insert column:', error);
+        if (preserveRedo) {
+          throw error;
+        }
+        toast.error('Failed to insert column');
+        return;
+      }
+  
+      const nextColCount = colCount + count;
+      setColCount(nextColCount);
+      dimensionsCache.set(sheetId, { rowCount, colCount: nextColCount });
+      setUndoStack((prev) => [...prev, { type: 'structure', op: { id: response.operation_id, type: 'col_insert', count, position } }]);
+      if (!preserveRedo) {
         setRedoStack([]);
-        resetSheetCaches();
+      }
+      resetSheetCaches();
+      try {
         await loadCellRange(
           visibleRange.startRow,
           visibleRange.endRow,
@@ -1842,12 +2024,16 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
           visibleRange.endCol,
           true
         );
+        await reloadSheetDecorations();
       } catch (error: any) {
-        console.error('Failed to insert column:', error);
-        toast.error('Failed to insert column');
+        console.error('Failed to refresh after inserting column:', error);
+        toast.error('Column inserted, but the grid could not refresh. Reload the sheet.');
+        if (preserveRedo) {
+          throw Object.assign(new Error('refresh failed'), { structureCommitted: true });
+        }
       }
     },
-    [rowCount, colCount, spreadsheetId, sheetId, resetSheetCaches, loadCellRange, visibleRange]
+    [rowCount, colCount, spreadsheetId, sheetId, resetSheetCaches, loadCellRange, visibleRange, reloadSheetDecorations]
   );
 
   const openHeaderMenu = useCallback(
@@ -1858,20 +2044,41 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
   );
 
   const handleDeleteRow = useCallback(
-    async (position: number, count: number = 1) => {
+    async (position: number, count: number = 1, preserveRedo: boolean = false) => {
       if (rowCount - count < 0) {
+        if (preserveRedo) {
+          throw new Error('Row limit reached');
+        }
         toast.error('Row limit reached');
         return;
       }
-
+  
+      let response;
       try {
-        const response = await SpreadsheetAPI.deleteRows(spreadsheetId, sheetId, position, count);
-        const nextRowCount = Math.max(0, rowCount - count);
-        setRowCount(nextRowCount);
-        dimensionsCache.set(sheetId, { rowCount: nextRowCount, colCount });
-        setUndoStack((prev) => [...prev, { type: 'structure', op: { id: response.operation_id, type: 'row_delete', count, position } }]);
+        response = await SpreadsheetAPI.deleteRows(spreadsheetId, sheetId, position, count);
+      } catch (error: any) {
+        console.error('Failed to delete row:', error);
+        if (preserveRedo) {
+          throw error;
+        }
+        const msg =
+          error?.response?.data?.error ||
+          error?.response?.data?.detail ||
+          error?.message ||
+          'Delete failed.';
+        toast.error(msg);
+        return;
+      }
+  
+      const nextRowCount = Math.max(0, rowCount - count);
+      setRowCount(nextRowCount);
+      dimensionsCache.set(sheetId, { rowCount: nextRowCount, colCount });
+      setUndoStack((prev) => [...prev, { type: 'structure', op: { id: response.operation_id, type: 'row_delete', count, position } }]);
+      if (!preserveRedo) {
         setRedoStack([]);
-        resetSheetCaches();
+      }
+      resetSheetCaches();
+      try {
         await loadCellRange(
           Math.max(0, visibleRange.startRow - count),
           Math.max(0, visibleRange.endRow - count),
@@ -1879,35 +2086,58 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
           visibleRange.endCol,
           true
         );
-        toast.success(count === 1 ? 'Deleted row.' : 'Deleted.');
+        await reloadSheetDecorations();
       } catch (error: any) {
-        console.error('Failed to delete row:', error);
+        console.error('Failed to refresh after deleting row:', error);
+        toast.error('Row deleted, but the grid could not refresh. Reload the sheet.');
+        if (preserveRedo) {
+          throw Object.assign(new Error('refresh failed'), { structureCommitted: true });
+        }
+        return;
+      }
+      if (!preserveRedo) {
+        toast.success(count === 1 ? 'Deleted row.' : 'Deleted.');
+      }
+    },
+    [rowCount, colCount, spreadsheetId, sheetId, resetSheetCaches, loadCellRange, visibleRange, reloadSheetDecorations]
+  );
+
+  const handleDeleteColumn = useCallback(
+    async (position: number, count: number = 1, preserveRedo: boolean = false) => {
+      if (colCount - count < 0) {
+        if (preserveRedo) {
+          throw new Error('Column limit reached');
+        }
+        toast.error('Column limit reached');
+        return;
+      }
+  
+      let response;
+      try {
+        response = await SpreadsheetAPI.deleteColumns(spreadsheetId, sheetId, position, count);
+      } catch (error: any) {
+        console.error('Failed to delete column:', error);
+        if (preserveRedo) {
+          throw error;
+        }
         const msg =
           error?.response?.data?.error ||
           error?.response?.data?.detail ||
           error?.message ||
           'Delete failed.';
         toast.error(msg);
-      }
-    },
-    [rowCount, colCount, spreadsheetId, sheetId, resetSheetCaches, loadCellRange, visibleRange]
-  );
-
-  const handleDeleteColumn = useCallback(
-    async (position: number, count: number = 1) => {
-      if (colCount - count < 0) {
-        toast.error('Column limit reached');
         return;
       }
-
-      try {
-        const response = await SpreadsheetAPI.deleteColumns(spreadsheetId, sheetId, position, count);
-        const nextColCount = Math.max(0, colCount - count);
-        setColCount(nextColCount);
-        dimensionsCache.set(sheetId, { rowCount, colCount: nextColCount });
-        setUndoStack((prev) => [...prev, { type: 'structure', op: { id: response.operation_id, type: 'col_delete', count, position } }]);
+  
+      const nextColCount = Math.max(0, colCount - count);
+      setColCount(nextColCount);
+      dimensionsCache.set(sheetId, { rowCount, colCount: nextColCount });
+      setUndoStack((prev) => [...prev, { type: 'structure', op: { id: response.operation_id, type: 'col_delete', count, position } }]);
+      if (!preserveRedo) {
         setRedoStack([]);
-        resetSheetCaches();
+      }
+      resetSheetCaches();
+      try {
         await loadCellRange(
           visibleRange.startRow,
           visibleRange.endRow,
@@ -1915,18 +2145,20 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
           Math.max(0, visibleRange.endCol - count),
           true
         );
-        toast.success(count === 1 ? 'Deleted column.' : 'Deleted.');
+        await reloadSheetDecorations();
       } catch (error: any) {
-        console.error('Failed to delete column:', error);
-        const msg =
-          error?.response?.data?.error ||
-          error?.response?.data?.detail ||
-          error?.message ||
-          'Delete failed.';
-        toast.error(msg);
+        console.error('Failed to refresh after deleting column:', error);
+        toast.error('Column deleted, but the grid could not refresh. Reload the sheet.');
+        if (preserveRedo) {
+          throw Object.assign(new Error('refresh failed'), { structureCommitted: true });
+        }
+        return;
+      }
+      if (!preserveRedo) {
+        toast.success(count === 1 ? 'Deleted column.' : 'Deleted.');
       }
     },
-    [rowCount, colCount, spreadsheetId, sheetId, resetSheetCaches, loadCellRange, visibleRange]
+    [rowCount, colCount, spreadsheetId, sheetId, resetSheetCaches, loadCellRange, visibleRange, reloadSheetDecorations]
   );
 
   const selectRow = useCallback(
@@ -2086,41 +2318,50 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
       if (isReverting) return;
       setIsReverting(true);
       try {
-        await SpreadsheetAPI.revertStructureOperation(spreadsheetId, sheetId, op.id);
-        if (op.type === 'row_insert') {
-          const nextRowCount = Math.max(0, rowCount - op.count);
-          setRowCount(nextRowCount);
-          dimensionsCache.set(sheetId, { rowCount: nextRowCount, colCount });
-        } else if (op.type === 'row_delete') {
-          const nextRowCount = rowCount + op.count;
-          setRowCount(nextRowCount);
-          dimensionsCache.set(sheetId, { rowCount: nextRowCount, colCount });
-        } else if (op.type === 'col_insert') {
-          const nextColCount = Math.max(0, colCount - op.count);
-          setColCount(nextColCount);
-          dimensionsCache.set(sheetId, { rowCount, colCount: nextColCount });
-        } else if (op.type === 'col_delete') {
-          const nextColCount = colCount + op.count;
-          setColCount(nextColCount);
-          dimensionsCache.set(sheetId, { rowCount, colCount: nextColCount });
+        try {
+          await SpreadsheetAPI.revertStructureOperation(spreadsheetId, sheetId, op.id);
+          if (op.type === 'row_insert') {
+            const nextRowCount = Math.max(0, rowCount - op.count);
+            setRowCount(nextRowCount);
+            dimensionsCache.set(sheetId, { rowCount: nextRowCount, colCount });
+          } else if (op.type === 'row_delete') {
+            const nextRowCount = rowCount + op.count;
+            setRowCount(nextRowCount);
+            dimensionsCache.set(sheetId, { rowCount: nextRowCount, colCount });
+          } else if (op.type === 'col_insert') {
+            const nextColCount = Math.max(0, colCount - op.count);
+            setColCount(nextColCount);
+            dimensionsCache.set(sheetId, { rowCount, colCount: nextColCount });
+          } else if (op.type === 'col_delete') {
+            const nextColCount = colCount + op.count;
+            setColCount(nextColCount);
+            dimensionsCache.set(sheetId, { rowCount, colCount: nextColCount });
+          }
+          resetSheetCaches();
+        } catch (error: any) {
+          console.error('Failed to revert operation:', error);
+          toast.error('Failed to undo');
+          throw error;
         }
-        resetSheetCaches();
-        await loadCellRange(
-          visibleRange.startRow,
-          visibleRange.endRow,
-          visibleRange.startCol,
-          visibleRange.endCol,
-          true
-        );
-      } catch (error: any) {
-        console.error('Failed to revert operation:', error);
-        toast.error('Failed to undo');
-        throw error;
+        try {
+          await loadCellRange(
+            visibleRange.startRow,
+            visibleRange.endRow,
+            visibleRange.startCol,
+            visibleRange.endCol,
+            true
+          );
+          await reloadSheetDecorations();
+        } catch (error: any) {
+          console.error('Failed to refresh after undo:', error);
+          toast.error('Undo saved, but the grid could not refresh. Reload the sheet.');
+          throw Object.assign(new Error('refresh failed'), { structureCommitted: true });
+        }
       } finally {
         setIsReverting(false);
       }
     },
-    [isReverting, spreadsheetId, sheetId, rowCount, colCount, resetSheetCaches, loadCellRange, visibleRange]
+    [isReverting, spreadsheetId, sheetId, rowCount, colCount, resetSheetCaches, loadCellRange, visibleRange, reloadSheetDecorations]
   );
 
   const applyUndoColor = useCallback((entry: ColorHistoryEntry) => {
@@ -2292,17 +2533,10 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
     ]
   );
 
-  // Load initial visible range on mount and when sheetId changes
+  // Width and height changes can reveal new cells without a sheet switch.
   useEffect(() => {
-    setCellCanvasLoading(true);
     if (isGridLoading) return;
     let cancelled = false;
-
-    // Reset scroll position to top when switching sheets (only on sheetId change)
-    if (gridRef.current) {
-      gridRef.current.scrollTop = 0;
-      gridRef.current.scrollLeft = 0;
-    }
     
     // Small delay to ensure DOM is ready and table height is calculated
     const timer = setTimeout(() => {
@@ -2314,10 +2548,6 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
         finishLoading();
         return;
       }
-      // Ensure scroll position is still at top (prevent any auto-scroll)
-      if (gridRef.current.scrollTop !== 0) {
-        gridRef.current.scrollTop = 0;
-      }
       const range = computeVisibleRange();
       setVisibleRange({
         startRow: range.startRow,
@@ -2325,7 +2555,9 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
         startCol: range.startColumn,
         endCol: range.endColumn,
       });
-      const maybePromise = loadCellRange(range.startRow, range.endRow, range.startColumn, range.endColumn);
+      const maybePromise = loadCellRange(range.startRow, range.endRow, range.startColumn, range.endColumn, false, {
+        includePivotHeaders: true,
+      });
       if (maybePromise && typeof (maybePromise as Promise<void>).then === 'function') {
         void (maybePromise as Promise<void>).finally(finishLoading);
       } else {
@@ -2356,6 +2588,7 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
       const range = computeVisibleRange();
       loadCellRange(range.startRow, range.endRow, range.startColumn, range.endColumn, false, {
         includeSheetDimensions: false,
+        includePivotHeaders: true,
       });
       setVisibleRange({
         startRow: range.startRow,
@@ -2527,14 +2760,6 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
       return cellHighlights.get(key) ?? rowHighlights[row] ?? colHighlights[col] ?? null;
     },
     [cellHighlights, rowHighlights, colHighlights]
-  );
-
-  const getCellFormat = useCallback(
-    (row: number, col: number): CellFormat => {
-      const key = getCellKey(row, col);
-      return cellFormats.get(key) ?? DEFAULT_CELL_FORMAT;
-    },
-    [cellFormats]
   );
 
   const normalizeHeader = useCallback((value: string) => value.trim().replace(/\s+/g, ' '), []);
@@ -3086,9 +3311,18 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
       await applyUndoFormat(last.entry);
       toast.success('Undo complete');
     } else if (last.type === 'structure') {
-      setRedoStack((prev) => [...prev, { type: 'structure', entry: { type: last.op.type, count: last.op.count, position: last.op.position } }]);
-      await performUndoStructure(last.op);
-      toast.success('Undo complete');
+      const redoEntry = { type: 'structure' as const, entry: { type: last.op.type, count: last.op.count, position: last.op.position } };
+      try {
+        await performUndoStructure(last.op);
+        setRedoStack((prev) => [...prev, redoEntry]);
+        toast.success('Undo complete');
+      } catch (error: any) {
+        if (error?.structureCommitted) {
+          setRedoStack((prev) => [...prev, redoEntry]);
+          return;
+        }
+        setUndoStack((prev) => [...prev, last]);
+      }
     } else if (last.type === 'sort') {
       setRedoStack((prev) => [...prev, last]);
       await applyUndoSort(last.entry);
@@ -3258,17 +3492,20 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
       const entry = last.entry;
       try {
         if (entry.type === 'row_insert') {
-          await handleInsertRow(entry.position, entry.count);
+          await handleInsertRow(entry.position, entry.count, true);
         } else if (entry.type === 'col_insert') {
-          await handleInsertColumn(entry.position, entry.count);
+          await handleInsertColumn(entry.position, entry.count, true);
         } else if (entry.type === 'row_delete') {
-          await handleDeleteRow(entry.position, entry.count);
+          await handleDeleteRow(entry.position, entry.count, true);
         } else if (entry.type === 'col_delete') {
-          await handleDeleteColumn(entry.position, entry.count);
+          await handleDeleteColumn(entry.position, entry.count, true);
         }
         toast.success('Redo complete');
       } catch (error: any) {
         console.error('Failed to redo structure:', error);
+        if (error?.structureCommitted) {
+          return;
+        }
         toast.error('Failed to redo');
         setRedoStack((prev) => [...prev, last]);
       }
@@ -4508,7 +4745,7 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
     async (matrix: string[][]) => {
       if (!matrix.length) {
         toast.error('Import file is empty');
-        return;
+        return false;
       }
 
       setHydrationStatus('importing');
@@ -4535,7 +4772,7 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
       });
       if (!operations.length) {
         toast.error('No non-empty cells found to import');
-        return;
+        return false;
       }
 
       // Calculate required dimensions (1-based to 0-based conversion: maxRow/maxCol are already 0-based from buildCellOperations)
@@ -4545,11 +4782,11 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
       // Check if import exceeds max limits
       if (requiredRows > MAX_ROWS) {
         toast.error(`Import requires ${requiredRows} rows, but maximum is ${MAX_ROWS}. Please split the file.`);
-        return;
+        return false;
       }
       if (requiredCols > MAX_COLUMNS) {
         toast.error(`Import requires ${requiredCols} columns, but maximum is ${MAX_COLUMNS}. Please split the file.`);
-        return;
+        return false;
       }
 
       // Step 1: update the grid's local dimensions synchronously so optimistic apply
@@ -4562,7 +4799,7 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
       );
       if (wasClamped) {
         toast.error('Failed to resize grid for import');
-        return;
+        return false;
       }
 
       // Step 2: record the reverse history entry (prev -> next) so the user can undo,
@@ -4643,7 +4880,7 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
         }
         importAbortControllerRef.current = null;
         toast.error('Failed to resize grid for import');
-        return;
+        return false;
       }
 
       // Error reporting strategy:
@@ -4744,6 +4981,7 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
           }
         }
         importAbortControllerRef.current = null;
+        return true;
       } catch (error: any) {
         importAbortControllerRef.current = null;
         setHydrationStatus('ready');
@@ -4784,7 +5022,7 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
               true
             );
             // Return successfully - caller will show success toast
-            return;
+            return true;
           } else {
             // Import didn't succeed, show network error
             console.log('[Import] Reconciliation failed - import did not complete');
@@ -4820,6 +5058,62 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
     ]
   );
 
+  const applyImportedStyles = async (
+    formatOps: Array<{
+      row: number;
+      column: number;
+      bold: boolean;
+      italic: boolean;
+      strikethrough: boolean;
+      text_color: string | null;
+      font_family: string | null;
+      font_size: number | null;
+      number_format: { type?: NumberFormatType; currency_code?: string | null; decimal_places?: number | null } | null;
+    }>,
+    highlightOps: Array<{ scope: 'CELL'; operation: 'SET'; row: number; col: number; color: string }>,
+  ) => {
+    // save the imported cell formating to the backend for both the format and highlight
+    for (let i = 0; i < formatOps.length; i += 2000) {
+      await SpreadsheetAPI.batchUpdateCellFormats(spreadsheetId, sheetId, formatOps.slice(i, i + 2000));
+    }
+    for (let i = 0; i < highlightOps.length; i += 2000) {
+      await SpreadsheetAPI.batchUpdateHighlights(spreadsheetId, sheetId, highlightOps.slice(i, i + 2000));
+    }
+    
+    // reflect the new cell formating to frontend/local state for both format and highlight
+    if (formatOps.length) {
+      setCellFormatsBySheet((prev) => {
+        const next = new Map(prev[sheetId] ?? new Map());
+        for (const op of formatOps) {
+          const nf = op.number_format;
+          next.set(getCellKey(op.row, op.column), {
+            bold: op.bold,
+            italic: op.italic,
+            strikethrough: op.strikethrough,
+            textColor: op.text_color,
+            fontFamily: op.font_family,
+            fontSize: op.font_size,
+            numberFormat: nf?.type
+              ? { type: nf.type, currencyCode: nf.currency_code ?? null, decimalPlaces: nf.decimal_places ?? null }
+              : null,
+          });
+        }
+        return { ...prev, [sheetId]: next };
+      });
+    }
+  
+    if (highlightOps.length) {
+      setCellHighlightsBySheet((prev) => {
+        const next = new Map(prev[sheetId] ?? new Map());
+        for (const op of highlightOps) {
+          next.set(getCellKey(op.row, op.col), op.color);
+        }
+        return { ...prev, [sheetId]: next };
+      });
+    }
+  };
+
+
   const handleFileChange = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
@@ -4854,13 +5148,32 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
         }
 
         if (parsed.sheetNames.length === 1) {
-          const matrix = parsed.sheets[parsed.sheetNames[0]] || [];
-          await runImportMatrix(matrix);
-          toast.success('Import complete');
+          const sheetname = parsed.sheetNames[0];
+          // ExcelJS reads this worksheet's values in the browser.
+          const matrix = await parseSheetValues(file, sheetname);
+          const imported = await runImportMatrix(matrix);
+          if (!imported) return;
+          // The backend reads the Excel formatting from the uploaded file.
+          try {
+            await SpreadsheetAPI.saveExcelImportSource(spreadsheetId, sheetId, file, sheetname);
+          } catch (sourceError) {
+            console.error('[Import] Source save failed:', sourceError);
+            toast.error('Values imported, but the Excel formatting could not be imported.');
+            return;
+          }
+          if (await reloadSheetDecorations()) {
+            toast.success('Import complete');
+          } else {
+            toast.error('Import complete, but the formatting could not be displayed. Reload the page to see it.');
+          }
           return;
         }
 
+        // Several worksheets: keep the names for the picker.
         setXlsxImport(parsed);
+        // Keep the file until the user picks a worksheet. ExcelJS reads it in the browser after they confirm.
+        setXlsxImportFile(file);   
+        // Start the picker on the first worksheet.
         setSelectedXlsxSheet(parsed.sheetNames[0]);
       } catch (error: any) {
         if (error?.name === 'AbortError') return;
@@ -4884,21 +5197,45 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
         e.target.value = '';
       }
     },
-    [runImportMatrix, parseImportError]
+    [runImportMatrix, parseImportError, spreadsheetId, sheetId, reloadSheetDecorations]
   );
 
   const handleConfirmXlsxImport = useCallback(async () => {
-    if (!xlsxImport || !selectedXlsxSheet) {
+    if (!xlsxImportFile || !selectedXlsxSheet) {
       return;
-    }
+    }   
 
-    const matrix = xlsxImport.sheets[selectedXlsxSheet] || [];
     try {
       setIsImporting(true);
       setImportProgress({ current: 0, total: 0 });
-      await runImportMatrix(matrix);
-      toast.success('Import complete');
+      // ExcelJS reads the chosen worksheet's values in the browser.
+      // ExcelJS reads the chosen worksheet's values in the browser.
+      const matrix = await parseSheetValues(xlsxImportFile, selectedXlsxSheet);
+      const imported = await runImportMatrix(matrix);
+      if (!imported) return;
+      // The backend reads the Excel formatting from the uploaded file.
+      let sourceSaved = true;
+      try {
+        await SpreadsheetAPI.saveExcelImportSource(
+          spreadsheetId,
+          sheetId,
+          xlsxImportFile,
+          selectedXlsxSheet,
+        );
+      } catch (sourceError) {
+        sourceSaved = false;
+        console.error('[Import] Source save failed:', sourceError);
+        toast.error('Values imported, but the Excel formatting could not be imported.');
+      }
+      if (sourceSaved) {
+        if (await reloadSheetDecorations()) {
+          toast.success('Import complete');
+        } else {
+          toast.error('Import complete, but the formatting could not be displayed. Reload the page to see it.');
+        }
+      }
       setXlsxImport(null);
+      setXlsxImportFile(null);
       setSelectedXlsxSheet('');
     } catch (error: any) {
       if (error?.name === 'AbortError') {
@@ -4917,11 +5254,12 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
       setIsImporting(false);
       setImportProgress(null);
     }
-  }, [xlsxImport, selectedXlsxSheet, runImportMatrix, parseImportError]);
+  }, [xlsxImport, xlsxImportFile, selectedXlsxSheet, runImportMatrix, parseImportError, spreadsheetId, sheetId, reloadSheetDecorations]);
 
   const handleCancelXlsxImport = useCallback(() => {
     importAbortControllerRef.current?.abort();
     setXlsxImport(null);
+    setXlsxImportFile(null);
     setSelectedXlsxSheet('');
   }, []);
 
@@ -4930,12 +5268,29 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
     if (!url) return;
     setSheetsImportLoading(true);
     try {
-      const { matrix } = await googleDocsApi.importFromGoogleSheets(url);
+      const imported = await googleDocsApi.importFromGoogleSheets(url);
+      const preview = mapGoogleSheetStyles(imported); 
       setSheetsImportModalOpen(false);
       setSheetsImportUrl('');
       setIsImporting(true);
       setImportProgress({ current: 0, total: 0 });
-      await runImportMatrix(matrix);
+      const importedOk = await runImportMatrix(preview.matrix);
+      if (!importedOk) return;
+      await applyImportedStyles(preview.format_ops, preview.highlight_ops); 
+      try {
+        if (imported.google_spreadsheet_id && imported.google_sheet_id != null && imported.worksheet_name) {
+          await SpreadsheetAPI.saveGoogleImportSource(spreadsheetId, sheetId, {
+            google_spreadsheet_id: imported.google_spreadsheet_id,
+            google_sheet_id: imported.google_sheet_id,
+            worksheet_name: imported.worksheet_name,
+            source_url: url,
+          });
+        } else {
+          console.error('[Import] Google source ids were missing from the import response.');
+        }
+      } catch (sourceError) {
+        console.error('[Import] Google source save failed:', sourceError);
+      }
       toast.success('Google Sheets import complete');
     } catch (err: any) {
       const msg = err?.response?.data?.error || 'Google Sheets import failed. Please try again.';
@@ -4945,14 +5300,50 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
       setIsImporting(false);
       setImportProgress(null);
     }
-  }, [sheetsImportUrl, runImportMatrix]);
+  }, [sheetsImportUrl, runImportMatrix, spreadsheetId, sheetId]);
 
   const handleExportGoogleSheets = useCallback(async () => {
-    const matrix = buildUsedRangeMatrix();
+    const exportCells: ExportCell[] = [];
+    cells.forEach((cell, key) => {
+      if (!cell.rawInput) return;
+      const { row, col } = parseCellKey(key);
+      exportCells.push({ row, column: col, raw: cell.rawInput });
+    });
+    
+    // Positions only: they size the grid. The backend builds the formatting from stored formats.
+    const exportFormats: ExportPosition[] = [];
+    cellFormats.forEach((_format, key) => {
+      const { row, col } = parseCellKey(key);
+      exportFormats.push({ row, column: col });
+    });
+
+    const exportHighlights: ExportHighlight[] = [];
+    cellHighlights.forEach((color, key) => {
+      const { row, col } = parseCellKey(key);
+      exportHighlights.push({ scope: 'CELL', row, column: col, color });
+    });
+    Object.entries(rowHighlights).forEach(([row, color]) => {
+      exportHighlights.push({ scope: 'ROW', row: Number(row), color });
+    });
+    Object.entries(colHighlights).forEach(([column, color]) => {
+      exportHighlights.push({ scope: 'COLUMN', column: Number(column), color });
+    });
+    const { matrix } = buildGoogleSheetExport({
+      cells: exportCells,
+      formats: exportFormats,
+      highlights: exportHighlights,
+    });
+    
     const title = getExportFileBaseName();
     const toastId = toast.loading('Exporting to Google Sheets...');
+
     try {
-      const result = await googleDocsApi.exportToGoogleSheets(title, matrix);
+      const result = await googleDocsApi.exportToGoogleSheets(
+        title,
+        matrix,
+        spreadsheetId,
+        sheetId,
+      );
       toast.dismiss(toastId);
       toast.success(
         (t) => (
@@ -4976,7 +5367,7 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
       const msg = err?.response?.data?.error || 'Google Sheets export failed. Please try again.';
       toast.error(msg);
     }
-  }, [buildUsedRangeMatrix, getExportFileBaseName]);
+  }, [cells, cellFormats, cellHighlights, rowHighlights, colHighlights, getExportFileBaseName, spreadsheetId, sheetId]);
 
   useEffect(() => {
     if (!exportMenuOpen) return;
@@ -5666,11 +6057,22 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
     minHeight: `${height}px`,
   });
 
-  const getCellContentStyle = (height: number): React.CSSProperties => ({
-    ...cellContentBaseStyle,
-    height: `${height}px`,
-    lineHeight: `${Math.max(0, height - CELL_PADDING_Y * 2)}px`,
-  });
+  const getCellContentStyle = (row: number, col: number, height: number): React.CSSProperties => {
+    const format = getCellFormat(row, col);
+    const wraps = pivotLayout?.wrappedCells.has(getCellKey(row, col));
+    return {
+      ...cellContentBaseStyle,
+      height,
+      lineHeight: `${wraps ? pivotHeaderLineHeight(format) : Math.max(0, height - CELL_PADDING_Y * 2)}px`,
+      ...(wraps && { display: 'block', whiteSpace: 'normal', overflowWrap: 'anywhere', textOverflow: 'clip' }),
+      fontWeight: format.bold ? 700 : undefined,
+      fontStyle: format.italic ? 'italic' : undefined,
+      textDecoration: format.strikethrough ? 'line-through' : undefined,
+      color: format.textColor ?? undefined,
+      fontFamily: format.fontFamily ?? undefined,
+      fontSize: format.fontSize ?? CELL_FONT_SIZE,
+    };
+  };
 
   const getCellInputStyle = (height: number): React.CSSProperties => ({
     ...cellInputBaseStyle,
@@ -6900,15 +7302,7 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
                         ) : (
                           <div
                             className="text-gray-900"
-                            style={{
-                              ...getCellContentStyle(rowHeight),
-                              fontWeight: getCellFormat(row, col).bold ? 700 : undefined,
-                              fontStyle: getCellFormat(row, col).italic ? 'italic' : undefined,
-                              textDecoration: getCellFormat(row, col).strikethrough ? 'line-through' : undefined,
-                              color: getCellFormat(row, col).textColor ?? undefined,
-                              fontFamily: getCellFormat(row, col).fontFamily ?? undefined,
-                              fontSize: getCellFormat(row, col).fontSize != null ? `${getCellFormat(row, col).fontSize}px` : undefined,
-                            }}
+                            style={getCellContentStyle(row, col, rowHeight)}
                           >
                             {sparkline ? (
                               <SparklineCell payload={sparkline} width={colWidth} height={rowHeight} />
@@ -7126,15 +7520,7 @@ const SpreadsheetGrid = forwardRef<SpreadsheetGridHandle, SpreadsheetGridProps>(
                         ) : (
                           <div
                             className="text-gray-900"
-                            style={{
-                              ...getCellContentStyle(rowHeight),
-                              fontWeight: getCellFormat(row, col).bold ? 700 : undefined,
-                              fontStyle: getCellFormat(row, col).italic ? 'italic' : undefined,
-                              textDecoration: getCellFormat(row, col).strikethrough ? 'line-through' : undefined,
-                              color: getCellFormat(row, col).textColor ?? undefined,
-                              fontFamily: getCellFormat(row, col).fontFamily ?? undefined,
-                              fontSize: getCellFormat(row, col).fontSize != null ? `${getCellFormat(row, col).fontSize}px` : undefined,
-                            }}
+                            style={getCellContentStyle(row, col, rowHeight)}
                           >
                             {sparkline ? (
                               <SparklineCell payload={sparkline} width={colWidth} height={rowHeight} />

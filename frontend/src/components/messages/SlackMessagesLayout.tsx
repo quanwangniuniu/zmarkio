@@ -1,14 +1,16 @@
 'use client';
 
-import { useState } from 'react';
 import { X } from 'lucide-react';
 import type { Chat } from '@/types/chat';
 import type { ProjectMemberData } from '@/lib/api/projectApi';
-import type { MessagesNavView } from '@/components/messages/LeftSidebar/NavRail';
 import HomeSidebar from '@/components/messages/LeftSidebar/HomeSidebar';
+import type { ChatNavConfig } from '@/types/orgCustomization';
+import { defaultMessagesTab, visibleMessagesTabs } from '@/lib/messages/messagesModuleConfig';
+import { useChatStore } from '@/lib/chatStore';
 
 interface SlackMessagesLayoutProps {
   selectedProjectId: number | string | null;
+  navItems?: ChatNavConfig[];
 
   chats: Chat[];
   currentChatId: number | null;
@@ -35,6 +37,7 @@ interface SlackMessagesLayoutProps {
 
 export default function SlackMessagesLayout({
   selectedProjectId,
+  navItems,
   chats,
   currentChatId,
   onSelectChat,
@@ -54,13 +57,23 @@ export default function SlackMessagesLayout({
   onSearchInChat,
   onOpenChannelDetails,
 }: SlackMessagesLayoutProps) {
-  const [navView, setNavView] = useState<MessagesNavView>('home');
+  const storedNavView = useChatStore((state) => state.messagesNavView);
+  const setMessagesNavView = useChatStore((state) => state.setMessagesNavView);
+
+  const defaultTab = defaultMessagesTab(navItems);
+  const navView = storedNavView ?? defaultTab;
+
+  // Fall back to the default available tab if the selected tab is disabled.
+  const activeView = visibleMessagesTabs(navItems).includes(navView)
+    ? navView
+    : defaultTab;
 
   const sidebarContent = (
     <HomeSidebar
-      view={navView}
-      onChangeView={setNavView}
+      view={activeView}
+      onChangeView={setMessagesNavView}
       selectedProjectId={selectedProjectId}
+      navItems={navItems}
       chats={chats}
       currentChatId={currentChatId}
       onSelectChat={(chatId) => {

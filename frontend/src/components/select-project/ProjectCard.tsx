@@ -225,9 +225,9 @@ export default function ProjectCard({ project, isDefault, onSetDefault, onSelect
           </div>
           <DropdownMenu onOpenChange={setMenuOpen}>
             <DropdownMenuTrigger asChild>
-         <button className="p-1 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded transition-colors"
+         <button type="button" aria-label="Project configuration" className="p-1 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded transition-colors"
           onClick={(e) => e.stopPropagation()}>
-          <Settings2 className="w-3.5 h-3.5" />
+          <Settings2 aria-hidden="true" className="w-3.5 h-3.5" />
          </button>
          </DropdownMenuTrigger>
          <DropdownMenuContent side="bottom" align="start" sideOffset={4} className="w-48 p-1">

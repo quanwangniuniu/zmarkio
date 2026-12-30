@@ -3,13 +3,16 @@ import { POST as generate } from '@/app/api/ad_copy_variation/variations/generat
 import { prisma } from '@/lib/prisma';
 import { MAX_BATCH } from '@/lib/prompts';
 import { findVariationById, findVariationsByIdsAnyProject } from '@/lib/variationStore';
+import { existingMode } from '@/src/domains/generate/modes/existing';
 
 import {
   setupStudioFixture,
   teardownStudioFixture,
   type StudioFixture,
 } from './support/fixtures';
+import { finishedBatch } from './support/generation';
 import { readJson, studioRequest } from './support/requests';
+import { testTextSpec } from './support/textPlatform';
 import { accessToken } from './support/tokens';
 
 jest.mock('@/src/ai/providers/ollama', () => {
@@ -66,6 +69,12 @@ function customBody(overrides: Record<string, unknown> = {}) {
 }
 
 describe('generate input validation', () => {
+  it.each(['not-a-uuid', 17])('rejects invalid batch_id %j', async (batch_id) => {
+    const response = await generateRequest(customBody({ batch_id }));
+    expect(response.status).toBe(400);
+    expect(await readJson(response)).toEqual({ error: 'batch_id must be a UUID' });
+  });
+
   it('rejects an unknown source_mode', async () => {
     const response = await generateRequest(customBody({ source_mode: 'telepathy' }));
 
@@ -111,15 +120,23 @@ describe('generate input validation', () => {
 });
 
 describe('generate creative ownership', () => {
+  it('uses the Meta creative as the source for a target with different field keys', async () => {
+    const result = await existingMode.resolve({
+      schema: fixture.schema, organizationId: fixture.organizationId, projectId: fixture.projectA,
+      userId: fixture.memberUserId, count: 1, instruction: '', spec: testTextSpec,
+    }, { creative_id: Number(fixture.creativeA) });
+
+    expect(result).toHaveProperty('userPrompt', expect.stringContaining('- Headline: Fixture creative title'));
+    expect(result).toHaveProperty('userPrompt', expect.stringContaining('ad_text'));
+  });
+
   it('rejects a creative owned by a different project', async () => {
     const response = await generateRequest(
       customBody({ source_mode: 'existing', creative_id: Number(fixture.creativeB) })
     );
 
-    expect(response.status).toBe(400);
-    await expect(readJson(response)).resolves.toEqual({
-      error: 'creative_id does not belong to project_id',
-    });
+    expect(response.status).toBe(404);
+    await expect(readJson(response)).resolves.toEqual({ detail: 'Not found.' });
   });
 
   it('requires a creative_id when source_mode is existing', async () => {
@@ -141,8 +158,7 @@ describe('generate creative ownership', () => {
       customBody({ source_mode: 'existing', creative_id: Number(fixture.creativeA) })
     );
 
-    expect(response.status).toBe(200);
-    const payload = await readJson(response);
+    const payload = await finishedBatch(response, token, fixture.projectA);
     expect(payload).toMatchObject({ count_succeeded: 1, count_failed: 0 });
 
     const results = payload.results as { id: number }[];

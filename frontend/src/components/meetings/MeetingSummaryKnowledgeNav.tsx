@@ -9,7 +9,7 @@ import { useBuildUrl } from '@/lib/buildUrl';
 export interface MeetingSummaryKnowledgeNavProps {
   generatedDecisions?: KnowledgeNavigationLink[];
   generatedTasks?: KnowledgeNavigationLink[];
-  projectId?: number | string;
+  projectId?: number;
   meetingId?: number | string;
 }
 

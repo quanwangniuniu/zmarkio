@@ -17,7 +17,8 @@ import CollaborativeEditor, {
 
 export default function MeetingDocumentPage() {
   const params = useParams<{ meetingId: string }>();
-  const { projectId } = useActiveProjectForFlatRoute();
+  const { activeProject } = useActiveProjectForFlatRoute();
+  const projectId = activeProject?.id ?? null;
   const token = useAuthStore((s) => s.token);
   const hasHydrated = useAuthStore((s) => s.hasHydrated);
 

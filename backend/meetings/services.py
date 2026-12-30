@@ -220,7 +220,18 @@ def hub_split_meeting_pks_for_project(project: Project) -> Tuple[set[int], set[i
 def ensure_meeting_type_definition(project: Project, label: str) -> MeetingTypeDefinition:
     """
     Resolve a human-entered meeting type string to a **project-scoped** structured row.
+    A built-in type's default name or its renamed name (system config) maps back to the built-in row.
     """
+    from org_customization.services import resolve_meeting_type_key
+
+    system_key = resolve_meeting_type_key(project, label)
+    if system_key:
+        mtd, _ = MeetingTypeDefinition.objects.get_or_create(
+            project_id=project.id,
+            slug=system_key,
+            defaults={"label": dict(MeetingTypeDefinition.SYSTEM_TYPES)[system_key]},
+        )
+        return mtd
 
     raw = (label or "").strip() or "general"
     safe_label = raw[:160]
