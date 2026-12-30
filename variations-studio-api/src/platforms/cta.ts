@@ -14,7 +14,3 @@ export function resolveCtaPolicy(policy: CtaPolicy, raw: string) {
     ? { value: normalized, usedFallback: false }
     : { value: policy.fallback, usedFallback: true };
 }
-
-export function applyCtaPolicy(policy: CtaPolicy, raw: string): string {
-  return resolveCtaPolicy(policy, raw).value;
-}

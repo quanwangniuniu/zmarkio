@@ -5,7 +5,7 @@ import { readDraftFields } from '@/lib/variationCopy';
 import { deleteVariationById, updateVariationFields } from '@/lib/variationStore';
 import { loadOwnedVariation, serializeVariation } from '@/lib/variations';
 import { getPlatformSpec, listPlatformIds, type PlatformSpec } from '@/src/platforms';
-import { applyCtaPolicy } from '@/src/platforms/cta';
+import { resolveCtaPolicy } from '@/src/platforms/cta';
 import { formatCopyViolation, validateCopy } from '@/src/platforms/validateCopy';
 
 export const dynamic = 'force-dynamic';
@@ -27,7 +27,7 @@ function copyEditErrors(spec: PlatformSpec, copy: Readonly<Record<string, string
   if (cta.kind === 'enum') {
     const value = copy[cta.field];
     if (value !== undefined && !cta.values.includes(value)) {
-      const example = applyCtaPolicy(cta, value);
+      const example = resolveCtaPolicy(cta, value).value;
       errors.push(`${cta.field} must exactly match an allowed value (for example, ${example})`);
     }
   }

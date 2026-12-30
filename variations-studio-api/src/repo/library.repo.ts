@@ -58,7 +58,7 @@ export const LIBRARY_KINDS: Record<LibraryKind, KindConfig> = {
   contents: {
     table: "viral_content",
     columns: Prisma.raw(
-      "id, project_id, pattern_id, parent_id, brief, platform, body, score::float8 AS score, evaluation, model_name, created_by_id, created_at, updated_at",
+      "id, project_id, pattern_id, parent_id, brief, platform, body, validation_warning, score::float8 AS score, evaluation, model_name, created_by_id, created_at, updated_at",
     ),
     search: Prisma.raw("concat_ws(' ', brief, body::text)"),
     filters: ["platform"],

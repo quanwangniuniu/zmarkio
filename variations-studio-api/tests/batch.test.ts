@@ -78,6 +78,8 @@ beforeEach(() => {
   );
 });
 
+const metaWarning = { field: 'cta', rule: 'cta_fallback', replacement: 'SHOP_NOW' } as const;
+
 function copy(label: string) {
   return {
     hook: `${label} hook`,
@@ -139,7 +141,7 @@ describe('generate platform selection', () => {
     const adText = '茶'.repeat(50);
     const baseCopy = { ad_text: 'Launch a new tea blend', call_to_action: 'SHOP_NOW' };
     mockBatchReplies([
-      { ad_text: adText + '茶', call_to_action: 'SHOP_NOW' },
+      { ad_text: adText + '茶', call_to_action: 'unknown' },
       { ad_text: 'Join our tea tasting', call_to_action: 'unlisted button' },
     ], () => ({ ad_text: adText, call_to_action: 'download now' }));
 
@@ -154,8 +156,11 @@ describe('generate platform selection', () => {
     const rows = await findBatchVariations(fixture.schema, fixture.projectA, String(body.batch_id));
     expect(body.results).toMatchObject(rows.map(row => ({ prompt_version: row.promptVersion })));
     expect(rows).toMatchObject([
-      { platform: 'tiktok', fields: { ad_text: adText, call_to_action: 'DOWNLOAD_NOW' } },
-      { platform: 'tiktok', fields: { ad_text: 'Join our tea tasting', call_to_action: 'LEARN_MORE' } },
+      { platform: 'tiktok', fields: { ad_text: adText, call_to_action: 'DOWNLOAD_NOW' }, validationWarning: null },
+      {
+        platform: 'tiktok', fields: { ad_text: 'Join our tea tasting', call_to_action: 'LEARN_MORE' },
+        validationWarning: { field: 'call_to_action', rule: 'cta_fallback', replacement: 'LEARN_MORE' },
+      },
     ]);
   });
 });
@@ -167,7 +172,7 @@ describe('generation progress', () => {
     jest.replaceProperty(process, 'env', { ...process.env, OLLAMA_CONCURRENCY: '3' });
     let release!: (copy: CopyJson) => void;
     const slow = new Promise<CopyJson>(resolve => { release = resolve; });
-    const fast = { ...copy('Fast'), cta: 'shop now' };
+    const fast = { ...copy('Fast'), cta: 'Unsupported' };
     ollamaMock.mockReturnValueOnce(slow)
       .mockRejectedValueOnce(new Error('Model busy'))
       .mockResolvedValueOnce(fast);
@@ -192,14 +197,14 @@ describe('generation progress', () => {
         items: [
           null,
           { status: 'failed', error: 'Model busy' },
-          { status: 'preview', fields: { ...fast, cta: 'SHOP_NOW' } },
+          { status: 'preview', fields: { ...fast, cta: 'SHOP_NOW' }, validation_warning: metaWarning },
         ],
         results: [],
       });
       expect(await findBatchVariations(fixture.schema, fixture.projectA, id)).toHaveLength(0);
       expect(await readLatestBatch(token, fixture.projectA)).toEqual({ batch_id: id, count: 0, results: [] });
     } finally {
-      release(copy('Slow'));
+      release({ ...copy('Slow'), cta: 'shop now' });
     }
 
     const done = await finishedBatch(response, token, fixture.projectA);
@@ -207,8 +212,8 @@ describe('generation progress', () => {
     expect(done).toMatchObject({
       status: 'completed', count_completed: 3, count_succeeded: 2, failed_indices: [1],
       results: [
-        { batch_position: 0, headline: 'Slow headline' },
-        { batch_position: 1, headline: 'Fast headline', cta: 'SHOP_NOW' },
+        { batch_position: 0, headline: 'Slow headline', cta: 'SHOP_NOW', validation_warning: null },
+        { batch_position: 1, headline: 'Fast headline', cta: 'SHOP_NOW', validation_warning: metaWarning },
       ],
     });
     const replay = await generateBatch(3, { batch_id: id });
@@ -398,13 +403,19 @@ describe('manual batch recovery', () => {
   });
 
   it('reports new failures at original indices and compacts only saved positions', async () => {
-    const { resume } = await interruptBatch(fixture, token, source(), [preview(0), failed, preview(2)]);
+    const saved = { ...copy('Saved 2'), cta: 'SHOP_NOW' };
+    const { resume } = await interruptBatch(fixture, token, source(), [
+      preview(0), failed, { status: 'preview', fields: saved, validation_warning: metaWarning },
+    ]);
     ollamaMock.mockResolvedValue({ ...copy('Long'), headline: 'x'.repeat(41) });
     const done = await finishedBatch(await resume(), token, fixture.projectA);
     expect(done).toMatchObject({
       status: 'completed', count_succeeded: 2, count_failed: 1, failed_indices: [1],
       field_failures: [{ index: 1, violations: [{ field: 'headline', actual: 41 }] }],
-      results: [{ batch_position: 0, fields: copy('Saved 0') }, { batch_position: 1, fields: copy('Saved 2') }],
+      results: [
+        { batch_position: 0, fields: copy('Saved 0'), validation_warning: null },
+        { batch_position: 1, fields: saved, validation_warning: metaWarning },
+      ],
     });
     expect(ollamaMock).toHaveBeenCalledTimes(2);
   });
@@ -628,8 +639,8 @@ describe('batch generate failure handling', () => {
   });
 
   it('retries only over-limit items and saves the two compliant copies', async () => {
-    const direct = copy('Direct');
-    const corrected = copy('Corrected');
+    const direct = { ...copy('Direct'), cta: 'SHOP_NOW' };
+    const corrected = { ...copy('Corrected'), cta: 'Unsupported' };
     mockBatchReplies([
       direct,
       { ...copy('Rejected'), hook: Array(11).fill('a').join(' ') },
@@ -643,6 +654,10 @@ describe('batch generate failure handling', () => {
     expect(body).toMatchObject({
       status: 'completed',
       count_succeeded: 2, count_failed: 1, failed_indices: [1],
+      results: [
+        { cta: 'SHOP_NOW', validation_warning: null },
+        { cta: 'SHOP_NOW', validation_warning: metaWarning },
+      ],
       field_failures: [
         { index: 1, violations: [{ field: 'description', rule: 'max_chars', actual: 126, limit: 125 }] },
       ],
@@ -663,7 +678,7 @@ describe('batch generate failure handling', () => {
     expect(headlineFeedback).not.toMatch(/hook|description|cta/);
 
     const rows = await findBatchVariations(fixture.schema, fixture.projectA, String(body.batch_id));
-    expect(rows).toMatchObject([{ ...direct, batchPosition: 0 }, { ...corrected, batchPosition: 1 }]);
+    expect(rows).toMatchObject([{ ...direct, batchPosition: 0 }, { ...corrected, cta: 'SHOP_NOW', batchPosition: 1 }]);
   });
 
   it('reports both hook violations when only length checks fail', async () => {

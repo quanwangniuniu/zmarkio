@@ -6,7 +6,7 @@ import {
   listPlatformIds,
   type PlatformSpec,
 } from '@/src/platforms';
-import { applyCtaPolicy, resolveCtaPolicy } from '@/src/platforms/cta';
+import { resolveCtaPolicy } from '@/src/platforms/cta';
 import { googleRsaSpec } from '@/src/platforms/googleRsa';
 import { metaSpec } from '@/src/platforms/meta';
 
@@ -109,7 +109,7 @@ describe('platform spec validation', () => {
   });
 });
 
-describe('applyCtaPolicy', () => {
+describe('resolveCtaPolicy', () => {
   it.each<[string, PlatformSpec['cta'], string, string, boolean]>([
     ['keeps a Meta value', metaSpec.cta, 'LEARN_MORE', 'LEARN_MORE', false],
     ['keeps an explicit SHOP_NOW without a fallback', metaSpec.cta, 'SHOP_NOW', 'SHOP_NOW', false],
@@ -120,6 +120,5 @@ describe('applyCtaPolicy', () => {
     ['leaves free text unchanged', { kind: 'freeText', field: 'action' }, ' Learn More ', ' Learn More ', false],
   ])('%s', (_name, policy, raw, expected, usedFallback) => {
     expect(resolveCtaPolicy(policy, raw)).toEqual({ value: expected, usedFallback });
-    expect(applyCtaPolicy(policy, raw)).toBe(expected);
   });
 });

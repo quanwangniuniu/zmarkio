@@ -555,6 +555,8 @@ paths:
         means the lookup succeeded, including when generation failed.
         Previews are read-only. An item over a platform limit is retried once.
         A second violation appears in `field_failures` at the original index.
+        When Studio replaces an unsupported CTA, the preview and saved draft
+        carry `validation_warning`. This does not trigger a retry or count as a failure.
 
         Studio instances share progress in Redis. If the execution lease
         expires before saving, the batch becomes interrupted. Stop polling
@@ -887,6 +889,8 @@ paths:
       description: |
         Uses the stored pattern directly; the source is not fetched or analysed
         again. The result is saved as generated content linked to the pattern.
+        Any CTA replacement is recorded in `validation_warning` and returned
+        when the generated content is reopened.
       requestBody:
         required: true
         content:
@@ -1165,6 +1169,8 @@ components:
             four legacy columns, including on older rows. New non-Meta drafts
             store their copy here and have empty strings in the four legacy columns.
           additionalProperties: true
+        validation_warning:
+          $ref: '#/components/schemas/CopyWarning'
         hook:
           type: string
         headline:
@@ -1440,6 +1446,12 @@ components:
                   fields:
                     type: object
                     additionalProperties: { type: string }
+                  validation_warning:
+                    $ref: '#/components/schemas/CopyWarning'
+                example:
+                  status: preview
+                  fields: { ad_text: Try our new blend, call_to_action: LEARN_MORE }
+                  validation_warning: { field: call_to_action, rule: cta_fallback, replacement: LEARN_MORE }
               - type: object
                 required: [status]
                 properties:
@@ -1540,6 +1552,28 @@ components:
         error:
           type: string
           description: An optional error message from model generation or URL fetching. It can appear alongside `field_failures` on partial or total failure.
+
+    CopyWarning:
+      type: object
+      readOnly: true
+      nullable: true
+      description: |
+        Studio substituted the target platform's fallback CTA during generation.
+        Absent or null when no substitution was recorded, including when the model
+        supplied the fallback value directly or through normalisation. Manual edits
+        preserve the recorded replacement. Regenerating in place replaces or clears it.
+      required: [field, rule, replacement]
+      properties:
+        field:
+          type: string
+          description: CTA field key from the target platform specification.
+        rule:
+          type: string
+          enum: [cta_fallback]
+        replacement:
+          type: string
+          description: Value used at generation time, even if the copy was later edited.
+      example: { field: cta, rule: cta_fallback, replacement: SHOP_NOW }
 
     CopyFieldViolation:
       type: object
@@ -1671,9 +1705,11 @@ components:
       description: |
         Columns of the stored item plus, on single-item responses, its linked
         items. Common fields are `id`, `project_id`, `created_by_id`,
-        `created_at` and `updated_at`.
+        `created_at` and `updated_at`. Only content items include `validation_warning`.
       additionalProperties: true
       properties:
+        validation_warning:
+          $ref: '#/components/schemas/CopyWarning'
         id:
           type: integer
           format: int64

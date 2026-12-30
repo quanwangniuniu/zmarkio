@@ -27,10 +27,10 @@ jest.mock('react-hot-toast', () => ({
 const BASE = '/api/ad_copy_variation/library';
 const platforms: StudioPlatformSpec[] = [{
   id: 'meta', display_name: 'Meta', supports_copy_writes: true,
-  fields: ['Hook', 'Headline', 'Description'].map(label => ({
+  fields: ['Hook', 'Headline', 'Description', 'CTA'].map(label => ({
     key: label.toLowerCase(), label, required: true, type: 'string', limits: {},
   })),
-  cta: { kind: 'none' },
+  cta: { kind: 'enum', field: 'cta', values: ['SHOP_NOW'] },
 }];
 const stamp = { project_id: 1, created_by_id: 2, created_at: '2026-12-15T00:00:00Z', updated_at: '2026-12-15T00:00:00Z' };
 const pattern = {
@@ -43,6 +43,7 @@ const source = {
 const content = {
   ...stamp, id: 9, pattern_id: 5, parent_id: null, brief: 'Running shoe launch', platform: 'meta',
   body: { cta: 'SHOP_NOW', hook: 'Ever run on air?', headline: 'Meet Cloud', description: 'Light, fast and dry' }, score: 74.5, evaluation: { notes: 'Strong hook' },
+  validation_warning: { field: 'cta', rule: 'cta_fallback', replacement: 'SHOP_NOW' },
   model_name: 'qwen', pattern, source, parent: null, versions: [],
 };
 
@@ -124,6 +125,7 @@ it('applies a saved pattern to a new brief and opens the result', async () => {
   expect(await screen.findByText('Brief: Running shoe launch')).toBeInTheDocument();
   expect(screen.getByText('Score: 74.5 / 100')).toBeInTheDocument();
   expect(screen.getByText('Strong hook')).toBeInTheDocument();
+  expect(screen.getByText('CTA').parentElement).toHaveTextContent('Studio replaced an unsupported CTA with SHOP_NOW during generation.');
   expect(screen.getByRole('heading', { name: 'Ever run on air?' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Generated content' })).toHaveAttribute('aria-current', 'page');
 });

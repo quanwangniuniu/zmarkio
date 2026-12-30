@@ -7,7 +7,7 @@ import type { CopyJson } from '@/src/ai/types';
 import type { CopyViolation } from '@/src/platforms/validateCopy';
 import { findBatchVariations, insertVariations, lockBatch, type SqlClient, type VariationInsert } from '@/src/repo';
 import * as store from './batchRedis';
-import type { GenerateBatchResponse, GenerateResponse } from './orchestrator';
+import type { DraftFields, GenerateBatchResponse, GenerateResponse } from './orchestrator';
 
 type BatchKey = store.BatchKey & { schema: string };
 type Registration = BatchKey & { platform: string; count: number };
@@ -21,7 +21,7 @@ type RecoveryRequest = {
   url?: string;
 };
 export type BatchItem =
-  | { status: 'preview'; fields: CopyJson }
+  | ({ status: 'preview' } & DraftFields)
   | { status: 'failed'; error?: string; violations?: CopyViolation[] };
 
 type Summary = Pick<GenerateBatchResponse,
@@ -151,7 +151,7 @@ export async function readBatchRecovery(key: BatchKey, userId: number, retryUnti
   const { request, count, platform, fields } = current;
   return {
     body: { ...request, count, platform },
-    previews: batchItems(fields, count).map(item => item?.status === 'preview' ? item.fields : null),
+    previews: batchItems(fields, count).map(item => item?.status === 'preview' ? item : null),
   };
 }
 

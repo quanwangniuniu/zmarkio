@@ -292,6 +292,7 @@ describe('applying a saved pattern', () => {
       platform: 'meta',
       model_name: 'test-model',
       body: { hook: 'New hook', headline: 'New headline', cta: 'LEARN_MORE' },
+      validation_warning: null,
       source: { id: source.id },
     });
     expect(fetchMock).not.toHaveBeenCalled();
@@ -300,6 +301,20 @@ describe('applying a saved pattern', () => {
     expect(prompt).toContain('apply pattern');
     expect(prompt).toContain('Open with a question, then reveal the answer');
     expect(prompt).toContain('Launch our new running shoe');
+  });
+
+  it('keeps the fallback warning when reopening generated content', async () => {
+    const { pattern } = await createChain('apply-fallback');
+    ollamaMock.mockResolvedValue({ ...tooLong, headline: 'Short headline', cta: 'Unsupported' });
+
+    const content = await readJson(await apply(pattern.id, { brief: 'Brief', platform: 'meta' }));
+    const expected = {
+      body: { cta: 'SHOP_NOW' },
+      validation_warning: { field: 'cta', rule: 'cta_fallback', replacement: 'SHOP_NOW' },
+    };
+    expect(content).toMatchObject(expected);
+    expect(await readJson(await item('contents', content.id))).toMatchObject(expected);
+    expect(ollamaMock).toHaveBeenCalledTimes(1);
   });
 
   it('retries copy that breaks a platform limit once', async () => {

@@ -5,6 +5,7 @@ import toast from "react-hot-toast";
 import { ExternalLink, Loader2, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { CopyFieldMessage } from "@/components/variations-studio/CopyFieldMessage";
 import ConfirmModal from "@/components/ui/ConfirmModal";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -330,6 +331,7 @@ export default function ItemDetail({
                     ) : (
                       content.body[key] || "—"
                     )}
+                    <CopyFieldMessage issue={content.validation_warning} field={key} />
                   </dd>
                 </div>
               ))}
