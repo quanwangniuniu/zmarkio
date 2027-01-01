@@ -1035,7 +1035,7 @@ public sealed class PostgresDecisionRepository(
             AddNullableInteger(command, "reviewer_id", actorId);
             command.Parameters.AddWithValue("outcome_text", input.OutcomeText);
             command.Parameters.AddWithValue("reflection_text", input.ReflectionText);
-            command.Parameters.AddWithValue("quality", string.IsNullOrWhiteSpace(input.DecisionQuality) ? "ACCEPTABLE" : input.DecisionQuality);
+            command.Parameters.AddWithValue("quality", input.DecisionQuality);
             await command.ExecuteNonQueryAsync(ct);
         }
 

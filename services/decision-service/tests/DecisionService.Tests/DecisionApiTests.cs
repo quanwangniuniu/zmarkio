@@ -406,6 +406,93 @@ public sealed class DecisionApiTests
         Assert.Equal("Budget Shift", label.Title);
     }
 
+    public static TheoryData<string, string> InvalidReviews => new()
+    {
+        { "outcomeText", """{"outcomeText":"","reflectionText":"Cap budgets","decisionQuality":"GOOD"}""" },
+        { "outcomeText", """{"outcomeText":"   ","reflectionText":"Cap budgets","decisionQuality":"GOOD"}""" },
+        { "outcomeText", $$"""{"outcomeText":"{{new string('x', 2001)}}","reflectionText":"Cap budgets","decisionQuality":"GOOD"}""" },
+        { "reflectionText", """{"outcomeText":"CPA dropped","reflectionText":"","decisionQuality":"GOOD"}""" },
+        { "reflectionText", $$"""{"outcomeText":"CPA dropped","reflectionText":"{{new string('x', 2001)}}","decisionQuality":"GOOD"}""" },
+        { "decisionQuality", """{"outcomeText":"CPA dropped","reflectionText":"Cap budgets","decisionQuality":""}""" },
+        { "decisionQuality", """{"outcomeText":"CPA dropped","reflectionText":"Cap budgets","decisionQuality":"good"}""" },
+        { "decisionQuality", """{"outcomeText":"CPA dropped","reflectionText":"Cap budgets","decisionQuality":"great"}""" },
+    };
+
+    // Rejected by model binding, so the body is ASP.NET's own error format.
+    public static TheoryData<string> ReviewsWithMissingFields => new()
+    {
+        """{"reflectionText":"Cap budgets","decisionQuality":"GOOD"}""",
+        """{"outcomeText":null,"reflectionText":"Cap budgets","decisionQuality":"GOOD"}""",
+        """{"outcomeText":"CPA dropped","decisionQuality":"GOOD"}""",
+        """{"outcomeText":"CPA dropped","reflectionText":"Cap budgets"}""",
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidReviews))]
+    public async Task Review_create_rejects_invalid_field_values(string field, string payload)
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+        var slug = await CreateCommittedDecisionAsync(client);
+
+        var response = await client.PostAsync($"/api/decisions/{slug}/reviews",
+            new StringContent(payload, System.Text.Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.True(body.RootElement.TryGetProperty(field, out _));
+        var decision = (await client.GetFromJsonAsync<DecisionDetailDto>($"/api/decisions/{slug}", JsonOptions))!;
+        Assert.Equal(DecisionStatus.COMMITTED, decision.Status);
+    }
+
+    [Theory]
+    [MemberData(nameof(ReviewsWithMissingFields))]
+    public async Task Review_create_rejects_missing_fields(string payload)
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+        var slug = await CreateCommittedDecisionAsync(client);
+
+        var response = await client.PostAsync($"/api/decisions/{slug}/reviews",
+            new StringContent(payload, System.Text.Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("GOOD")]
+    [InlineData("ACCEPTABLE")]
+    [InlineData("POOR")]
+    public async Task Review_create_accepts_text_at_the_limit_and_marks_decision_reviewed(string quality)
+    {
+        await using var factory = new DecisionApiFactory(authenticated: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "test-token");
+        client.DefaultRequestHeaders.Add("x-project-id", "12");
+        var slug = await CreateCommittedDecisionAsync(client);
+        var text = new string('x', 2000);
+
+        var response = await client.PostAsJsonAsync($"/api/decisions/{slug}/reviews",
+            new DecisionReviewInput(text, text, quality));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var result = (await response.Content.ReadFromJsonAsync<DecisionActionResponse>(JsonOptions))!;
+        Assert.Equal(DecisionStatus.REVIEWED, result.Status);
+    }
+
+    private static async Task<string> CreateCommittedDecisionAsync(HttpClient client)
+    {
+        var create = await client.PostAsJsonAsync("/api/decisions/drafts", new { title = "Shift budget to TikTok" });
+        var decision = (await create.Content.ReadFromJsonAsync<DecisionDetailDto>(JsonOptions))!;
+        var commit = await client.PostAsync($"/api/decisions/{decision.Slug}/commit", null);
+        Assert.Equal(HttpStatusCode.OK, commit.StatusCode);
+        return decision.Slug;
+    }
+
     private sealed class DecisionApiFactory(bool authenticated) : WebApplicationFactory<Program>
     {
         protected override IHost CreateHost(IHostBuilder builder)

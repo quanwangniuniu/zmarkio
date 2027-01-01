@@ -324,10 +324,18 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
         {
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
-        var decision = await repository.CreateReviewAsync(lookup, access.UserId, input, cancellationToken);
-        return decision is null
-            ? BadRequest(new { detail = "Decision cannot be reviewed in its current state." })
-            : Created($"/api/decisions/{lookup}/reviews", ActionResponse("Decision reviewed", decision));
+        try
+        {
+            validator.ValidateReview(input);
+            var decision = await repository.CreateReviewAsync(lookup, access.UserId, input, cancellationToken);
+            return decision is null
+                ? BadRequest(new { detail = "Decision cannot be reviewed in its current state." })
+                : Created($"/api/decisions/{lookup}/reviews", ActionResponse("Decision reviewed", decision));
+        }
+        catch (DecisionValidationException ex)
+        {
+            return BadRequest(new Dictionary<string, string[]> { [ex.Field] = new[] { ex.Message } });
+        }
     }
 
     private async Task<ActionResult<DecisionActionResponse>> Transition(

@@ -24,4 +24,22 @@ public sealed class DecisionValidator
         if (request.Topic?.Length > 64)
             throw new DecisionValidationException("topic", "Topic must be 64 characters or fewer.");
     }
+
+    public void ValidateReview(DecisionReviewInput input)
+    {
+        ValidateText("outcomeText", input.OutcomeText);
+        ValidateText("reflectionText", input.ReflectionText);
+
+        if (input.DecisionQuality is not ("GOOD" or "ACCEPTABLE" or "POOR"))
+            throw new DecisionValidationException("decisionQuality", "Decision quality must be GOOD, ACCEPTABLE or POOR.");
+    }
+
+    private void ValidateText(string field, string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            throw new DecisionValidationException(field, "This field is required.");
+
+        if (text.Length > 2000)
+            throw new DecisionValidationException(field, "Must be 2000 characters or fewer.");
+    }
 }
