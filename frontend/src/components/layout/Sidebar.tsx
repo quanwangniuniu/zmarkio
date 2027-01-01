@@ -41,6 +41,7 @@ import {
   History,
 } from "lucide-react";
 import { AgentPanelToggleIcon } from "@/components/agent/AgentPanelToggleIcon";
+import { RovingFocusGroup, RovingFocusItem } from "@/components/ui/roving-focus";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { usePathname } from "next/navigation";
 
@@ -375,7 +376,9 @@ const Sidebar: FC<SidebarProps> = ({
       </div>
 
       {/* Navigation menu */}
-      <nav
+      <RovingFocusGroup asChild orientation="vertical" loop>
+        <nav
+        aria-label="Main navigation"
         className={`min-h-0 flex-1 space-y-1 overflow-y-auto px-2 py-4 ${
           collapsed ? "pb-28" : "pb-44"
         }`}
@@ -392,7 +395,11 @@ const Sidebar: FC<SidebarProps> = ({
               {/* Main menu item */}
               <div className="relative">
                 {hasChildren ? (
-                  <button
+                  <RovingFocusItem
+                    asChild
+                    active={(isItemActive || hasActiveChildItem) && !isExpanded}
+                  >
+                    <button
                     onClick={() => handleItemToggle(item.name)}
                     className={`
                       w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-all duration-200
@@ -424,11 +431,13 @@ const Sidebar: FC<SidebarProps> = ({
                         }`}
                       />
                     )}
-                  </button>
+                    </button>
+                  </RovingFocusItem>
                 ) : (
                   // TODO: In actual projects, replace with Next.js Link component
                   // <Link href={item.href} className={...}>
-                  <a
+                  <RovingFocusItem asChild active={isItemActive}>
+                    <a
                     href={item.href}
                     onClick={(e) => handleLinkClick(e, item.href)}
                     className={`
@@ -452,7 +461,8 @@ const Sidebar: FC<SidebarProps> = ({
                         )}
                       </>
                     )}
-                  </a>
+                    </a>
+                  </RovingFocusItem>
                   // </Link>
                 )}
 
@@ -479,22 +489,23 @@ const Sidebar: FC<SidebarProps> = ({
                     return (
                       // TODO: In actual projects, replace with Next.js Link component
                       // <Link key={child.href} href={child.href} className={...}>
-                      <a
-                        key={child.href}
-                        href={child.href}
-                        onClick={(e) => handleLinkClick(e, child.href)}
-                        className={`
-                          flex items-center gap-3 px-3 py-2 text-sm rounded-lg transition-all duration-200
-                          ${
-                            isChildActive
-                              ? "bg-[#3CCED7]/10 text-[#1a9ba3] font-medium"
-                              : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
-                          }
-                        `}
-                      >
-                        <ChildIcon className="h-4 w-4" />
-                        <span>{child.name}</span>
-                      </a>
+                      <RovingFocusItem key={child.href} asChild active={isChildActive}>
+                        <a
+                          href={child.href}
+                          onClick={(e) => handleLinkClick(e, child.href)}
+                          className={`
+                            flex items-center gap-3 px-3 py-2 text-sm rounded-lg transition-all duration-200
+                            ${
+                              isChildActive
+                                ? "bg-[#3CCED7]/10 text-[#1a9ba3] font-medium"
+                                : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+                            }
+                          `}
+                        >
+                          <ChildIcon className="h-4 w-4" />
+                          <span>{child.name}</span>
+                        </a>
+                      </RovingFocusItem>
                       // </Link>
                     );
                   })}
@@ -503,8 +514,8 @@ const Sidebar: FC<SidebarProps> = ({
             </div>
           );
         })}
-      </nav>
-
+        </nav>
+      </RovingFocusGroup>
       {/* Agent AI Link + footer*/}
       <div
         className={`fixed bottom-0 left-0 z-30 flex flex-col border-t border-r border-gray-200 bg-white transition-all duration-300 ease-in-out ${
