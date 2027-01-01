@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import BrandDialog from '@/components/tasks/detail/BrandDialog';
+import FormFieldError from '@/components/ticket-form/FormFieldError';
+import { parseFieldErrors } from '@/components/ticket-form/formErrors';
 import { REVIEW_QUALITY } from '@/lib/decisions/decisionConfig';
 import { useOptionConfigVersion } from '@/lib/orgCustomization/configLoader';
 import { optionColorStyle } from '@/lib/orgCustomization/optionConfig';
@@ -29,18 +31,20 @@ export default function DecisionReviewDialog({ open, onOpenChange, onConfirm }: 
   useOptionConfigVersion();
   const [outcomeText, setOutcomeText] = useState('');
   const [reflectionText, setReflectionText] = useState('');
-  const [quality, setQuality] = useState<Quality>('ACCEPTABLE');
+  const [quality, setQuality] = useState<Quality | null>(null);
   const [busy, setBusy] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (open) {
       setOutcomeText('');
       setReflectionText('');
-      setQuality('ACCEPTABLE');
+      setQuality(null);
+      setFieldErrors({});
     }
   }, [open]);
 
-  const valid = outcomeText.trim().length > 0 && reflectionText.trim().length > 0;
+  const valid = outcomeText.trim().length > 0 && reflectionText.trim().length > 0 && quality !== null;
 
   const handleConfirm = async () => {
     if (!valid) return;
@@ -52,6 +56,8 @@ export default function DecisionReviewDialog({ open, onOpenChange, onConfirm }: 
         decisionQuality: quality,
       });
       onOpenChange(false);
+    } catch (err: any) {
+      setFieldErrors(parseFieldErrors(err?.response?.data));
     } finally {
       setBusy(false);
     }
@@ -76,6 +82,7 @@ export default function DecisionReviewDialog({ open, onOpenChange, onConfirm }: 
             placeholder="What actually happened after this decision?"
             className="mt-1 w-full resize-y rounded-md border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 outline-none transition focus:border-[#3CCED7] focus:ring-2 focus:ring-[#3CCED7]/30"
           />
+          <FormFieldError message={fieldErrors.outcomeText} />
         </div>
         <div>
           <label className="text-[11px] font-medium uppercase tracking-wide text-gray-500">
@@ -88,18 +95,21 @@ export default function DecisionReviewDialog({ open, onOpenChange, onConfirm }: 
             placeholder="What would you do differently?"
             className="mt-1 w-full resize-y rounded-md border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 outline-none transition focus:border-[#3CCED7] focus:ring-2 focus:ring-[#3CCED7]/30"
           />
+          <FormFieldError message={fieldErrors.reflectionText} />
         </div>
         <div>
           <label className="text-[11px] font-medium uppercase tracking-wide text-gray-500">
             Decision quality
           </label>
-          <div className="mt-1.5 flex gap-2">
+          <div className="mt-1.5 flex gap-2" role="radiogroup" aria-label="Decision quality">
             {QUALITY_OPTIONS.map((opt) => {
               const active = quality === opt.value;
               return (
                 <button
                   key={opt.value}
                   type="button"
+                  role="radio"
+                  aria-checked={active}
                   onClick={() => setQuality(opt.value)}
                   className={`inline-flex items-center rounded-full px-3 py-1 text-[12px] font-medium transition ${
                     active
