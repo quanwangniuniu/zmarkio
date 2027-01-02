@@ -42,12 +42,11 @@ class ExperienceGroup(SluggedResourceModelMixin, models.Model):
         choices=PublishStatus.choices,                                                                                                                             
         default=PublishStatus.DRAFT,                                                                                                                             
         protected=True,
-    )                                                                                                                                                              
+    )
 
-                                                                                               
+    branding = models.JSONField(default=dict, blank=True)
     draft_snapshot = models.JSONField(null=True, blank=True)
-                                                                                                                                                                                                            
-                                                                                                                                                                   
+
     created_by = models.ForeignKey(                                                                                                                                
         User,                                                                                                                                                      
         on_delete=models.SET_NULL,                                                                                                                                 

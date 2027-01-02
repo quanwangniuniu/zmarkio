@@ -1,10 +1,25 @@
 export type ExperienceGroupStatus = 'DRAFT' | 'PUBLISHED';
 
+export interface BrandingFooterLink {
+  label: string;
+  url: string;
+}
+
+export interface ExperienceGroupBranding {
+  logo_url?: string;
+  primary_color?: string;
+  launcher_icon?: string;
+  welcome_headline?: string;
+  welcome_subtext?: string;
+  footer_links?: BrandingFooterLink[];
+}
+
 export interface ExperienceGroup {
   id: number;
   slug: string;
   name: string;
   description: string;
+  branding?: ExperienceGroupBranding;
   status: ExperienceGroupStatus;
   draft_snapshot: UpdateExperienceGroupData | null;
   created_by: number | null;
@@ -32,4 +47,5 @@ export interface CreateExperienceGroupData {
 export interface UpdateExperienceGroupData {
   name?: string;
   description?: string;
+  branding?: ExperienceGroupBranding;
 }

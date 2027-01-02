@@ -6,7 +6,9 @@ import DashboardLayout from '@/components/dashboard/DashboardLayout';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
 import Modal from '@/components/ui/Modal';
 import { ExperienceGroupAPI } from '@/lib/api/experienceGroupApi';
-import { ExperienceGroup, ExperienceGroupListItem, CreateExperienceGroupData } from '@/types/experienceGroup';
+import { resolveApiBaseUrl } from '@/lib/api';
+import { parseFieldErrors } from '@/components/ticket-form/formErrors';
+import { ExperienceGroup, ExperienceGroupListItem, CreateExperienceGroupData, ExperienceGroupBranding } from '@/types/experienceGroup';
 import Link from 'next/link';
 import { Plus, Pencil, Trash2, Send, Eye, AlertCircle, X, Users, FileText, Settings } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -128,15 +130,98 @@ const EditForm: React.FC<EditFormProps> = ({ groupId, projectId, onSaved, onClos
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [branding, setBranding] = useState<ExperienceGroupBranding>({});
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'general' | 'branding'>('general');
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [savedMessage, setSavedMessage] = useState(false);
+
+  useEffect(() => {
+    if (!logoFile) {
+      setLogoPreviewUrl(null);
+      return;
+    }
+
+    const url = URL.createObjectURL(logoFile);
+    setLogoPreviewUrl(url);
+
+    return () => URL.revokeObjectURL(url);
+  }, [logoFile]);
+
+  const savedLogoUrl = branding.logo_url
+    ? `${resolveApiBaseUrl().replace(/\/+$/, '')}${branding.logo_url}`
+    : null;
+
+  const displayedLogoUrl = logoPreviewUrl || savedLogoUrl;
+
+  const brandingSignature = (config: ExperienceGroupBranding) =>
+    JSON.stringify({
+      logo_url: config.logo_url ?? '',
+      primary_color: (config.primary_color ?? '#3CCED7').toLowerCase(),
+      welcome_headline: config.welcome_headline ?? '',
+      welcome_subtext: config.welcome_subtext ?? '',
+      footer_links: (config.footer_links ?? []).map((link) => ({
+        label: link.label,
+        url: link.url,
+      })),
+    });
+
+  const savedBranding =
+    group?.draft_snapshot?.branding ?? group?.branding ?? {};
+
+  const isBrandingDirty =
+    logoFile !== null ||
+    brandingSignature(branding) !== brandingSignature(savedBranding);
 
   const isDirty = group !== null && (
     name !== (group.draft_snapshot?.name ?? group.name) ||
-    description !== (group.draft_snapshot?.description ?? group.description)
+    description !== (group.draft_snapshot?.description ?? group.description) ||
+    isBrandingDirty
   );
+
+  const clearFieldError = (field: string) => {
+    setFieldErrors((prev) => {
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
+  const handleAddFooterLink = () => {
+    setBranding((prev) => ({
+      ...prev,
+      footer_links: [
+        ...(prev.footer_links ?? []),
+        { label: '', url: '' },
+      ],
+    }));
+  };
+
+  const handleUpdateFooterLink = (
+    index: number,
+    field: 'label' | 'url',
+    value: string
+  ) => {
+    setBranding((prev) => ({
+      ...prev,
+      footer_links: (prev.footer_links ?? []).map((link, i) =>
+        i === index ? { ...link, [field]: value } : link
+      ),
+    }));
+  };
+
+  const handleRemoveFooterLink = (index: number) => {
+    setBranding((prev) => ({
+      ...prev,
+      footer_links: (prev.footer_links ?? []).filter(
+        (_, i) => i !== index
+      ),
+    }));
+  };
 
   const fetchGroup = useCallback(async () => {
     setLoading(true);
@@ -146,6 +231,7 @@ const EditForm: React.FC<EditFormProps> = ({ groupId, projectId, onSaved, onClos
       setGroup(res.data);
       setName(res.data.draft_snapshot?.name ?? res.data.name);
       setDescription(res.data.draft_snapshot?.description ?? res.data.description);
+      setBranding(res.data.draft_snapshot?.branding ?? res.data.branding ?? {});
     } catch {
       setFetchError('Failed to load group details.');
     } finally {
@@ -157,24 +243,156 @@ const EditForm: React.FC<EditFormProps> = ({ groupId, projectId, onSaved, onClos
     fetchGroup();
   }, [fetchGroup]);
 
+  const validate = (): Record<string, string> => {
+    const errors: Record<string, string> = {};
+
+    if (!name.trim()) {
+      errors.name = 'Enter an experience group name.';
+    }
+
+    if (isBrandingDirty) {
+      const footerErrors: string[] = [];
+
+      for (const [index, link] of (branding.footer_links ?? []).entries()) {
+        if (!link.label.trim()) {
+          footerErrors.push(
+            `Footer link ${index + 1} requires a label.`
+          );
+        }
+
+        if (!link.url.trim()) {
+          footerErrors.push(
+            `Footer link ${index + 1} requires a URL.`
+          );
+        } else {
+          try {
+            const url = new URL(link.url.trim());
+
+            if (
+              !['http:', 'https:'].includes(url.protocol) ||
+              !/^https?:\/\//i.test(link.url.trim())
+            ) {
+              footerErrors.push(
+                `Footer link ${index + 1} must use a valid HTTP or HTTPS URL.`
+              );
+            }
+          } catch {
+            footerErrors.push(
+              `Footer link ${index + 1} requires a valid URL.`
+            );
+          }
+        }
+      }
+
+      if (footerErrors.length > 0) {
+        errors.footer_links = footerErrors.join('\n');
+      }
+    }
+
+    return errors;
+  };
+
   const handleSave = async () => {
     if (!isDirty) return;
-    setSaving(true);
+
     setSaveError(null);
+    setSavedMessage(false);
+
+    const errors = validate();
+    setFieldErrors(errors);
+
+    if (Object.keys(errors).length > 0) {
+      if (errors.name) {
+        setActiveTab('general');
+      } else {
+        setActiveTab('branding');
+      }
+
+      return;
+    }
+
+    setSaving(true);
+
     try {
-      const res = await ExperienceGroupAPI.update(groupId, { name, description });
+      const nextBranding = { ...branding };
+
+      if (nextBranding.footer_links) {
+        nextBranding.footer_links = nextBranding.footer_links.map(
+          (link) => ({
+            label: link.label.trim(),
+            url: link.url.trim(),
+          })
+        );
+      }
+
+      if (logoFile) {
+        const uploadRes = await ExperienceGroupAPI.uploadLogo(
+          groupId,
+          logoFile
+        );
+        nextBranding.logo_url = uploadRes.data.logo_url;
+      }
+
+      const res = await ExperienceGroupAPI.update(groupId, {
+        name,
+        description,
+        ...(isBrandingDirty ? { branding: nextBranding } : {}),
+      });
+
       setGroup(res.data);
       setName(res.data.draft_snapshot?.name ?? res.data.name);
       setDescription(res.data.draft_snapshot?.description ?? res.data.description);
+      setBranding(
+        res.data.draft_snapshot?.branding ?? res.data.branding ?? {}
+      );
+      setLogoFile(null);
+
       onSaved(res.data);
       setSavedMessage(true);
       setTimeout(() => setSavedMessage(false), 2500);
     } catch (err: any) {
-      const detail =
-        err?.response?.data?.name?.[0] ||
-        err?.response?.data?.detail ||
-        'Failed to save changes.';
-      setSaveError(detail);
+      const data = err?.response?.data;
+      const brandingErrors = data?.branding;
+
+      const nested =
+        brandingErrors &&
+        typeof brandingErrors === 'object' &&
+        !Array.isArray(brandingErrors)
+          ? brandingErrors
+          : {};
+
+      const parsed = parseFieldErrors({
+        ...data,
+        ...nested,
+      });
+
+      if (parsed.logo_url) {
+        parsed.logo = parsed.logo_url;
+        delete parsed.logo_url;
+      }
+
+      const generalError =
+        data?.detail ||
+        parsed.non_field_errors ||
+        parsed.branding;
+
+      delete parsed.non_field_errors;
+      delete parsed.branding;
+
+      setFieldErrors(parsed);
+
+      if (parsed.name || parsed.description) {
+        setActiveTab('general');
+      } else if (Object.keys(parsed).length > 0) {
+        setActiveTab('branding');
+      }
+
+      if (typeof generalError === 'string' && generalError.trim()) {
+        setSaveError(generalError);
+      } else if (Object.keys(parsed).length === 0) {
+        setSaveError('Failed to save changes.');
+      }
+
     } finally {
       setSaving(false);
     }
@@ -205,7 +423,7 @@ const EditForm: React.FC<EditFormProps> = ({ groupId, projectId, onSaved, onClos
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center h-48 gap-3">
+      <div className="flex flex-col items-center justify-center flex-1 gap-3">
         <LoadingSpinner />
         <p className="text-sm text-gray-500">Loading...</p>
       </div>
@@ -230,10 +448,10 @@ const EditForm: React.FC<EditFormProps> = ({ groupId, projectId, onSaved, onClos
   }
 
   return (
-    <div className="flex flex-col gap-0">
+    <div className="flex flex-col flex-1 min-h-0">
       {/* Draft notice */}
       {group.status === 'DRAFT' && (
-        <div className="flex items-center justify-between px-6 py-3 bg-yellow-50 border-b border-yellow-200 text-sm text-yellow-800">
+        <div className="flex items-center justify-between px-6 py-3 bg-yellow-50 border-b border-yellow-200 text-sm text-yellow-800 shrink-0">
           <span>This group has unpublished changes.</span>
           <button
             onClick={handlePublish}
@@ -247,10 +465,10 @@ const EditForm: React.FC<EditFormProps> = ({ groupId, projectId, onSaved, onClos
         </div>
       )}
 
-      <div className="flex flex-col gap-5 p-6">
+      <div className="flex flex-col flex-1 min-h-0 gap-5 p-6">
         {/* Error */}
         {saveError && (
-          <div className="flex items-center gap-2 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
+          <div className="flex items-center gap-2 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700 shrink-0">
             <AlertCircle className="h-4 w-4 shrink-0" />
             {saveError}
           </div>
@@ -258,36 +476,339 @@ const EditForm: React.FC<EditFormProps> = ({ groupId, projectId, onSaved, onClos
 
         {/* Saved confirmation */}
         {savedMessage && (
-          <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-700">
+          <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-700 shrink-0">
             Changes saved.
           </div>
         )}
 
-        <div className="flex flex-col gap-1.5">
-          <label className="text-sm font-medium text-gray-700">
-            Name <span className="text-red-500">*</span>
-          </label>
-          <input
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            disabled={saving || publishing}
-          />
+        {/* Configuration tabs */}
+        <div className="flex gap-6 border-b border-gray-200 shrink-0">
+          <button
+            type="button"
+            onClick={() => setActiveTab('general')}
+            aria-pressed={activeTab === 'general'}
+            className={`pb-3 text-sm font-medium border-b-2 ${
+              activeTab === 'general'
+                ? 'border-indigo-600 text-indigo-600'
+                : 'border-transparent text-gray-500 hover:text-gray-700'
+            }`}
+          >
+            General
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('branding')}
+            aria-pressed={activeTab === 'branding'}
+            className={`pb-3 text-sm font-medium border-b-2 ${
+              activeTab === 'branding'
+                ? 'border-indigo-600 text-indigo-600'
+                : 'border-transparent text-gray-500 hover:text-gray-700'
+            }`}
+          >
+            Branding
+          </button>
         </div>
 
-        <div className="flex flex-col gap-1.5">
-          <label className="text-sm font-medium text-gray-700">Description</label>
-          <textarea
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            rows={4}
-            className="px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
-            disabled={saving || publishing}
-          />
+        <div className="flex-1 min-h-0 overflow-y-auto pr-2 pl-1 -ml-1 py-1">
+          <div className="flex flex-col gap-5">
+            {/* General tab */}
+            {activeTab === 'general' && (
+              <>
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-sm font-medium text-gray-700">
+                    Name <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    disabled={saving || publishing}
+                  />
+                  {fieldErrors.name && (
+                    <p className="text-xs text-red-600">
+                      {fieldErrors.name}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-sm font-medium text-gray-700">Description</label>
+                  <textarea
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    rows={4}
+                    className="px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+                    disabled={saving || publishing}
+                  />
+                  {fieldErrors.description && (
+                    <p className="text-xs text-red-600">
+                      {fieldErrors.description}
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
+
+            {/* Branding tab */}
+            {activeTab === 'branding' && (
+              <div className="flex flex-col gap-5">
+                <p className="text-sm text-gray-500">
+                  Customise the appearance of the customer-facing portal.
+                </p>
+
+                {/* Logo and primary colour */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                  {/* Logo */}
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-sm font-medium text-gray-700">
+                      Logo
+                    </label>
+
+                    <div className="flex items-center gap-3">
+                      <div className="flex items-center justify-center w-14 h-14 shrink-0 border border-gray-300 rounded-lg bg-gray-50 overflow-hidden">
+                        {displayedLogoUrl ? (
+                          <img
+                            src={displayedLogoUrl}
+                            alt="Logo preview"
+                            className="w-full h-full object-contain"
+                          />
+                        ) : (
+                          <span className="text-xs text-gray-400">
+                            No logo
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-col gap-1">
+                        <label className="relative inline-flex items-center justify-center px-3 py-2 text-sm font-medium text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50 cursor-pointer focus-within:ring-2 focus-within:ring-indigo-500">
+                          {logoFile || branding.logo_url ? 'Replace logo' : 'Upload logo'}
+
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                            onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+
+                            if (!file) return;
+
+                            if (file.size > 5 * 1024 * 1024) {
+                              setFieldErrors((prev) => ({
+                                ...prev,
+                                logo: 'Logo must be no larger than 5 MB.',
+                              }));
+                              return;
+                            }
+
+                            if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+                              setFieldErrors((prev) => ({
+                                ...prev,
+                                logo: 'Logo must be a PNG, JPG or WebP image.',
+                              }));
+                              return;
+                            }
+
+                            clearFieldError('logo');
+                            setLogoFile(file);
+                          }}
+                            disabled={saving || publishing}
+                          />
+                        </label>
+
+                        {(logoFile || branding.logo_url) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              clearFieldError('logo');
+
+                              if (logoFile) {
+                                setLogoFile(null);
+                              } else {
+                                setBranding((prev) => ({
+                                  ...prev,
+                                  logo_url: '',
+                                }));
+                              }
+                            }}
+                            disabled={saving || publishing}
+                            className="text-xs text-red-500 hover:text-red-700"
+                          >
+                            {logoFile ? 'Cancel selection' : 'Remove'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-gray-400">
+                      PNG, JPG or WebP. Maximum 5 MB.
+                    </p>
+                    {fieldErrors.logo && (
+                      <p className="text-xs text-red-600">
+                        {fieldErrors.logo}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Primary colour */}
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-sm font-medium text-gray-700">
+                      Primary colour
+                    </label>
+
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="color"
+                        aria-label="Primary colour"
+                        value={branding.primary_color ?? '#3CCED7'}
+                        onChange={(e) =>
+                          setBranding((prev) => ({
+                            ...prev,
+                            primary_color: e.target.value,
+                          }))
+                        }
+                        className="h-10 w-14 p-1 border border-gray-300 rounded-lg cursor-pointer"
+                        disabled={saving || publishing}
+                      />
+                      <span className="text-sm text-gray-600">
+                        {branding.primary_color ?? '#3CCED7'}
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-gray-400">
+                      The main colour used throughout the customer portal.
+                    </p>
+
+                    {fieldErrors.primary_color && (
+                      <p className="text-xs text-red-600">
+                        {fieldErrors.primary_color}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Welcome headline */}
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-sm font-medium text-gray-700">
+                    Welcome headline
+                  </label>
+                  <input
+                    type="text"
+                    value={branding.welcome_headline ?? ''}
+                    onChange={(e) =>
+                      setBranding((prev) => ({
+                        ...prev,
+                        welcome_headline: e.target.value,
+                      }))
+                    }
+                    placeholder="Welcome to our support portal"
+                    className="px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    disabled={saving || publishing}
+                  />
+                  {fieldErrors.welcome_headline && (
+                    <p className="text-xs text-red-600">
+                      {fieldErrors.welcome_headline}
+                    </p>
+                  )}
+                </div>
+
+                {/* Welcome subtext */}
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-sm font-medium text-gray-700">
+                    Welcome subtext
+                  </label>
+                  <textarea
+                    value={branding.welcome_subtext ?? ''}
+                    onChange={(e) =>
+                      setBranding((prev) => ({
+                        ...prev,
+                        welcome_subtext: e.target.value,
+                      }))
+                    }
+                    placeholder="How can we help you today?"
+                    rows={3}
+                    className="px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+                    disabled={saving || publishing}
+                  />
+                  {fieldErrors.welcome_subtext && (
+                    <p className="text-xs text-red-600">
+                      {fieldErrors.welcome_subtext}
+                    </p>
+                  )}
+                </div>
+
+                {/* Footer links */}
+                <div className="flex flex-col gap-3 pt-4 border-t border-gray-200">
+                  <label className="text-sm font-medium text-gray-700">
+                    Footer links
+                  </label>
+
+                  {(branding.footer_links ?? []).map((link, index) => (
+                    <div key={index} className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        aria-label={`Footer link ${index + 1} label`}
+                        value={link.label}
+                        placeholder="Link label"
+                        onChange={(e) =>
+                          handleUpdateFooterLink(index, 'label', e.target.value)
+                        }
+                        className="w-1/3 min-w-0 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        disabled={saving || publishing}
+                      />
+
+                      <input
+                        type="url"
+                        aria-label={`Footer link ${index + 1} URL`}
+                        value={link.url}
+                        placeholder="https://example.com"
+                        onChange={(e) =>
+                          handleUpdateFooterLink(index, 'url', e.target.value)
+                        }
+                        className="flex-1 min-w-0 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        disabled={saving || publishing}
+                      />
+
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveFooterLink(index)}
+                        disabled={saving || publishing}
+                        title="Remove link"
+                        aria-label={`Remove footer link ${index + 1}`}
+                        className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))}
+                  {fieldErrors.footer_links && (
+                    <p className="text-xs text-red-600 whitespace-pre-line">
+                      {fieldErrors.footer_links}
+                    </p>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleAddFooterLink}
+                    disabled={saving || publishing}
+                    className="self-start text-sm font-medium text-indigo-600 hover:text-indigo-700"
+                  >
+                    + Add link
+                  </button>
+
+                  <p className="text-xs text-gray-400">
+                    Links displayed at the bottom of the customer portal.
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
-        <div className="flex items-center justify-between pt-2 border-t border-gray-100">
+
+        <div className="flex items-center justify-between pt-2 border-t border-gray-100 shrink-0">
           <div className="text-xs text-gray-400 flex gap-4 items-center">
             <span>Status: <strong className="text-gray-500">{group.status}</strong></span>
             {group.published_at && (
@@ -635,8 +1156,8 @@ const ExperienceGroupsPage: React.FC = () => {
           onClose={() => setEditingGroupId(null)}
           disableBackdropClose={true}
         >
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
+          <div className="bg-white rounded-xl shadow-xl w-[42rem] max-w-[calc(100vw-2rem)] h-[42rem] max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 shrink-0">
               <div>
                 <h2 className="text-lg font-semibold text-gray-900">Edit Experience Group</h2>
                 <p className="text-sm text-gray-500 mt-0.5">

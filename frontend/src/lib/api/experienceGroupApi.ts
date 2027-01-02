@@ -22,6 +22,16 @@ export const ExperienceGroupAPI = {
   update: (id: number | string, data: UpdateExperienceGroupData) =>
     api.patch<ExperienceGroup>(`${BASE}/${id}/`, data),
 
+  uploadLogo: (id: number | string, logo: File) => {
+    const formData = new FormData();
+    formData.append('logo', logo);
+
+    return api.post<{ logo_url: string }>(
+      `${BASE}/${id}/upload-logo/`,
+      formData
+    );
+  },
+
   destroy: (id: number | string) =>
     api.delete(`${BASE}/${id}/`),
 

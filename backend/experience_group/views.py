@@ -1,3 +1,6 @@
+from uuid import uuid4
+
+from django.core.files.storage import default_storage
 from django.db.models import Q
 from core.models import Project
 from csm.services.routing_rules import project_organization_id
@@ -25,7 +28,7 @@ from csm.services import (
 )
 
 from .models import ExperienceGroup
-from .serializers import ExperienceGroupSerializer, ExperienceGroupListSerializer
+from .serializers import ExperienceGroupSerializer, ExperienceGroupListSerializer, ExperienceGroupLogoUploadSerializer
 
 
 class ExperienceGroupViewSet(SlugLookupViewSetMixin, ProjectScopedViewSetMixin, viewsets.ModelViewSet):
@@ -90,7 +93,7 @@ class ExperienceGroupViewSet(SlugLookupViewSetMixin, ProjectScopedViewSetMixin, 
             serializer = self.get_serializer(instance, data=request.data, partial=partial)
             serializer.is_valid(raise_exception=True)
 
-            allowed_fields = ['name', 'description']
+            allowed_fields = ['name', 'description', 'branding']
             changes = {k: serializer.validated_data[k] for k in allowed_fields if k in serializer.validated_data}
 
             instance.draft_snapshot = {
@@ -139,7 +142,7 @@ class ExperienceGroupViewSet(SlugLookupViewSetMixin, ProjectScopedViewSetMixin, 
 
         if instance.draft_snapshot:
             snapshot = instance.draft_snapshot
-            allowed_fields = ['name', 'description']
+            allowed_fields = ['name', 'description', 'branding']
             for field in allowed_fields:
                 if field in snapshot:
                     setattr(instance, field, snapshot[field])
@@ -170,6 +173,37 @@ class ExperienceGroupViewSet(SlugLookupViewSetMixin, ProjectScopedViewSetMixin, 
 
         preview_data['is_preview'] = True
         return Response(preview_data)
+
+    @action(detail=True, methods=['post'], url_path='upload-logo')
+    def upload_logo(self, request, pk=None):
+        group = self.get_object()
+
+        serializer = ExperienceGroupLogoUploadSerializer(
+            data=request.data
+        )
+        serializer.is_valid(raise_exception=True)
+
+        logo = serializer.validated_data['logo']
+
+        extensions = {
+            'JPEG': 'jpg',
+            'PNG': 'png',
+            'WEBP': 'webp',
+        }
+        extension = extensions[logo.image.format]
+
+        filename = (
+            f'experience_group_logos/{group.pk}/'
+            f'{uuid4().hex}.{extension}'
+        )
+
+        logo.seek(0)
+        storage_path = default_storage.save(filename, logo)
+
+        return Response(
+            {'logo_url': default_storage.url(storage_path)},
+            status=status.HTTP_201_CREATED,
+        )
 
     @action(detail=True, methods=['get'], url_path='request-form')
     def request_form(self, request, pk=None):
