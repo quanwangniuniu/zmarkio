@@ -28,9 +28,10 @@ public sealed class PostgresDecisionDueForReviewTests(MigratedDatabase database)
         }, Ct);
         if (status != DecisionStatus.DRAFT)
             decision = (await repository.TransitionAsync(decision.Slug, 1, DecisionTransitionAction.Commit, Ct))!;
-        if (status is DecisionStatus.REVIEWED or DecisionStatus.ARCHIVED)
-            decision = (await repository.TransitionAsync(decision.Slug, 1,
-                status == DecisionStatus.REVIEWED ? DecisionTransitionAction.MarkReviewed : DecisionTransitionAction.Archive, Ct))!;
+        if (status == DecisionStatus.REVIEWED)
+            decision = (await repository.CreateReviewAsync(decision.Slug, 1, new DecisionReviewInput("Outcome", "Reflection", "ACCEPTABLE"), Ct))!;
+        if (status == DecisionStatus.ARCHIVED)
+            decision = (await repository.TransitionAsync(decision.Slug, 1, DecisionTransitionAction.Archive, Ct))!;
         Assert.Equal(status, decision.Status);
         return decision;
     }

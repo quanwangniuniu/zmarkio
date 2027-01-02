@@ -2,6 +2,7 @@ using DecisionService.Decisions;
 using DecisionService.Decisions.Relationships;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using System.Text.Json;
@@ -132,16 +133,19 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
 
         if (status != DecisionStatus.COMMITTED)
         {
-            var action = status == DecisionStatus.REVIEWED
-                ? DecisionTransitionAction.MarkReviewed
-                : DecisionTransitionAction.Archive;
-
-            var transitioned = await repository.TransitionAsync(
-                decision.Slug,
-                TestUser,
-                action,
-                CancellationToken.None
-            );
+            var transitioned = status == DecisionStatus.REVIEWED
+                ? await repository.CreateReviewAsync(
+                    decision.Slug,
+                    TestUser,
+                    new DecisionReviewInput("Outcome", "Reflection", "ACCEPTABLE"),
+                    CancellationToken.None
+                )
+                : await repository.TransitionAsync(
+                    decision.Slug,
+                    TestUser,
+                    DecisionTransitionAction.Archive,
+                    CancellationToken.None
+                );
 
             Assert.NotNull(transitioned);
         }
@@ -475,7 +479,8 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
                 Connections(TestUser),
                 Validator()
             ),
-            new DecisionValidator()
+            new DecisionValidator(),
+            NullLogger<DecisionsController>.Instance
         );
 
         controller.ControllerContext = new ControllerContext
@@ -612,7 +617,8 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
         var controller = new DecisionsController(
             repository,
             Access(TestUser),
-            new DecisionValidator()
+            new DecisionValidator(),
+            NullLogger<DecisionsController>.Instance
         );
 
         controller.ControllerContext = new ControllerContext
@@ -705,7 +711,8 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
         var controller = new DecisionsController(
             repository,
             Access(TestUser),
-            new DecisionValidator()
+            new DecisionValidator(),
+            NullLogger<DecisionsController>.Instance
         );
 
         controller.ControllerContext = new ControllerContext
@@ -763,7 +770,7 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
 
         await command.ExecuteNonQueryAsync();
 
-        var controller = new DecisionsController(repository, Access(TestUser), new DecisionValidator());
+        var controller = new DecisionsController(repository, Access(TestUser), new DecisionValidator(), NullLogger<DecisionsController>.Instance);
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = Request(TestUser).HttpContext
@@ -802,8 +809,6 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
                 = DecisionStatus.COMMITTED,
             [(DecisionStatus.AWAITING_APPROVAL, DecisionTransitionAction.Approve)]
                 = DecisionStatus.COMMITTED,
-            [(DecisionStatus.COMMITTED, DecisionTransitionAction.MarkReviewed)]
-                = DecisionStatus.REVIEWED,
             [(DecisionStatus.COMMITTED, DecisionTransitionAction.Archive)]
                 = DecisionStatus.ARCHIVED,
             [(DecisionStatus.REVIEWED, DecisionTransitionAction.Archive)]
@@ -894,7 +899,7 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
             DecisionStatus.AWAITING_APPROVAL,
             submitted.Status);
         Assert.NotNull(submitted.CommittedAt);
-        var submitterController = new DecisionsController(repository, Access(TestUser), new DecisionValidator())
+        var submitterController = new DecisionsController(repository, Access(TestUser), new DecisionValidator(), NullLogger<DecisionsController>.Instance)
         {
             ControllerContext = new ControllerContext
             {
@@ -907,7 +912,7 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
         var forbidden = Assert.IsType<ObjectResult>(selfApproval.Result);
         Assert.Equal(StatusCodes.Status403Forbidden, forbidden.StatusCode);
 
-        var controller = new DecisionsController(Repository(2), Access(2), new DecisionValidator())
+        var controller = new DecisionsController(Repository(2), Access(2), new DecisionValidator(), NullLogger<DecisionsController>.Instance)
         {
             ControllerContext = new ControllerContext
             {
@@ -1259,7 +1264,7 @@ public sealed class DecisionCommitIntegrityTests : IAsyncLifetime
         }
 
         var controller = new DecisionsController(
-    Repository(transitionUser), Access(transitionUser), new DecisionValidator())
+    Repository(transitionUser), Access(transitionUser), new DecisionValidator(), NullLogger<DecisionsController>.Instance)
         {
             ControllerContext = new ControllerContext
             {

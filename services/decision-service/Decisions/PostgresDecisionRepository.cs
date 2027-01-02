@@ -439,7 +439,6 @@ public sealed class PostgresDecisionRepository(
             (DecisionStatus.PREDRAFT, DecisionTransitionAction.Commit) => true,
             (DecisionStatus.DRAFT, DecisionTransitionAction.Commit) => true,
             (DecisionStatus.AWAITING_APPROVAL, DecisionTransitionAction.Approve) => true,
-            (DecisionStatus.COMMITTED, DecisionTransitionAction.MarkReviewed) => true,
             (DecisionStatus.COMMITTED, DecisionTransitionAction.Archive) => true,
             (DecisionStatus.REVIEWED, DecisionTransitionAction.Archive) => true,
             _ => false,
@@ -478,9 +477,6 @@ public sealed class PostgresDecisionRepository(
                 break;
             case DecisionTransitionAction.PromoteToDraft:
                 targetStatus = DecisionStatus.DRAFT;
-                break;
-            case DecisionTransitionAction.MarkReviewed:
-                targetStatus = DecisionStatus.REVIEWED;
                 break;
             case DecisionTransitionAction.Archive:
                 targetStatus = DecisionStatus.ARCHIVED;

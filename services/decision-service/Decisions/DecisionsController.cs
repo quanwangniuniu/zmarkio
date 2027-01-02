@@ -4,7 +4,7 @@ namespace DecisionService.Decisions;
 
 [ApiController]
 [Route("api/decisions")]
-public sealed class DecisionsController(IDecisionRepository repository, IDecisionAccessService accessService, DecisionValidator validator) : ControllerBase
+public sealed class DecisionsController(IDecisionRepository repository, IDecisionAccessService accessService, DecisionValidator validator, ILogger<DecisionsController> logger) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<DecisionListResponse>> List(
@@ -176,12 +176,6 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
         return Transition(lookup, DecisionTransitionAction.Approve, "Decision approved", DecisionAccessAction.Approve, cancellationToken);
     }
 
-    [HttpPost("{lookup}/mark_reviewed")]
-    public Task<ActionResult<DecisionActionResponse>> MarkReviewed([FromRoute] string lookup, [FromBody] DecisionActionRequest? _ = null, CancellationToken cancellationToken = default)
-    {
-        return Transition(lookup, DecisionTransitionAction.MarkReviewed, "Decision marked reviewed", DecisionAccessAction.Edit, cancellationToken);
-    }
-
     [HttpPost("{lookup}/archive")]
     public Task<ActionResult<DecisionActionResponse>> Archive([FromRoute] string lookup, [FromBody] DecisionActionRequest? _ = null, CancellationToken cancellationToken = default)
     {
@@ -322,6 +316,12 @@ public sealed class DecisionsController(IDecisionRepository repository, IDecisio
         var access = await accessService.AuthorizeAsync(Request, existing.ProjectId ?? ProjectId(), DecisionAccessAction.Approve, cancellationToken);
         if (access is not { Allowed: true })
         {
+            if (access is not null)
+            {
+                logger.LogWarning(
+                    "Refused decision review: user {UserId} with role {Role} (level {RoleLevel}) on decision {DecisionId}",
+                    access.UserId, access.Role, access.RoleLevel, existing.Id);
+            }
             return DecisionAccessResponses.UnauthorizedOrForbidden(access);
         }
         var decision = await repository.CreateReviewAsync(lookup, access.UserId, input, cancellationToken);

@@ -228,7 +228,7 @@ public sealed class MigratedRepositoryTests(MigratedDatabase database) : IClassF
         Assert.Null(await repository.TransitionAsync(
             created.Slug,
             UserId,
-            DecisionTransitionAction.MarkReviewed,
+            DecisionTransitionAction.Archive,
             CancellationToken.None
         ));
 

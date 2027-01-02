@@ -50,7 +50,6 @@ The service validates the JWT itself and checks Decision project membership dire
 - `PATCH /api/decisions/{id}`
 - `POST /api/decisions/{id}/commit`
 - `POST /api/decisions/{id}/approve`
-- `POST /api/decisions/{id}/mark_reviewed`
 - `POST /api/decisions/{id}/archive`
 - `POST /api/decisions/drafts`
 - `GET /api/decisions/drafts/{id}`

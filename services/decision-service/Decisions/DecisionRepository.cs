@@ -8,7 +8,6 @@ public enum DecisionTransitionAction
     PromoteToDraft,
     Commit,
     Approve,
-    MarkReviewed,
     Archive,
 }
 public interface IDecisionRepository
@@ -216,7 +215,6 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
             (DecisionStatus.PREDRAFT, DecisionTransitionAction.Commit) => true,
             (DecisionStatus.DRAFT, DecisionTransitionAction.Commit) => true,
             (DecisionStatus.AWAITING_APPROVAL, DecisionTransitionAction.Approve) => true,
-            (DecisionStatus.COMMITTED, DecisionTransitionAction.MarkReviewed) => true,
             (DecisionStatus.COMMITTED, DecisionTransitionAction.Archive) => true,
             (DecisionStatus.REVIEWED, DecisionTransitionAction.Archive) => true,
             _ => false,
@@ -246,10 +244,6 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
 
             case DecisionTransitionAction.PromoteToDraft:
                 targetStatus = DecisionStatus.DRAFT;
-                break;
-
-            case DecisionTransitionAction.MarkReviewed:
-                targetStatus = DecisionStatus.REVIEWED;
                 break;
 
             case DecisionTransitionAction.Archive:
@@ -528,14 +522,30 @@ public sealed class InMemoryDecisionRepository : IDecisionRepository, IDecisionC
         return Task.FromResult<IReadOnlyList<DecisionReviewDto>?>(Find(lookup) is null ? null : Array.Empty<DecisionReviewDto>());
     }
 
-    public async Task<DecisionDetailDto?> CreateReviewAsync(string lookup, int? actorId, DecisionReviewInput input, CancellationToken ct)
+    public Task<DecisionDetailDto?> CreateReviewAsync(string lookup, int? actorId, DecisionReviewInput input, CancellationToken ct)
     {
-        return await TransitionAsync(
-        lookup,
-        actorId,
-        DecisionTransitionAction.MarkReviewed,
-        ct
-        ) ?? await GetAsync(lookup, ct);
+        if (Find(lookup) is not { } existing ||
+            existing.Status is not (DecisionStatus.COMMITTED or DecisionStatus.REVIEWED))
+        {
+            return Task.FromResult<DecisionDetailDto?>(null);
+        }
+        if (existing.Status == DecisionStatus.REVIEWED)
+        {
+            return Task.FromResult<DecisionDetailDto?>(ToDetail(existing));
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var reviewed = existing with
+        {
+            Status = DecisionStatus.REVIEWED,
+            LastEditedAt = now,
+            LastEditedBy = actorId,
+            StateTransitions = existing.StateTransitions
+                .Append(new DecisionStateTransitionRecord(existing.Id, existing.Status, DecisionStatus.REVIEWED, actorId, now))
+                .ToArray(),
+        };
+        return Task.FromResult<DecisionDetailDto?>(
+            _decisions.TryUpdate(existing.Id, reviewed, existing) ? ToDetail(reviewed) : null);
     }
 
     private DecisionRecord? Find(string lookup)
