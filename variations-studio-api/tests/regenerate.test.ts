@@ -140,21 +140,6 @@ describe('regenerate', () => {
     });
   });
 
-  it('clears the fallback warning when a replacement supplies the same CTA directly', async () => {
-    const { batchId, rows: [draft] } = await createBatch(['draft']);
-    ollamaMock.mockResolvedValueOnce({ ...copy('First'), cta: 'Unsupported' })
-      .mockResolvedValueOnce({ ...copy('Second'), cta: 'SHOP_NOW' });
-
-    const first = await readJson(await callRegenerate(draft.slug));
-    expect(first.results).toMatchObject([{
-      cta: 'SHOP_NOW', validation_warning: { field: 'cta', rule: 'cta_fallback', replacement: 'SHOP_NOW' },
-    }]);
-
-    const second = await readJson(await callRegenerate(draft.slug));
-    expect(second.results).toMatchObject([{ cta: 'SHOP_NOW', validation_warning: null }]);
-    expect(await batchRows(batchId)).toMatchObject([{ id: draft.id, validationWarning: null }]);
-  });
-
   it('adds a sibling at the same batch_position, including for a reviewed row', async () => {
     const { batchId, rows } = await createBatch(['draft', 'reviewed']);
     const before = await batchRows(batchId);

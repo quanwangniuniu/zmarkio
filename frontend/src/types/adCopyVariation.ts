@@ -3,12 +3,6 @@ export type AdCopyVariationStatus = 'draft' | 'reviewed';
 
 export type AdCopyVariationCopy = Record<string, string>;
 
-export interface CopyWarning {
-  field: string;
-  rule: 'cta_fallback';
-  replacement: string;
-}
-
 interface StudioTextLimits {
   max_chars?: number;
   max_words?: number;
@@ -47,7 +41,6 @@ export interface AdCopyVariation extends LegacyMetaCopy {
   slug: string;
   platform: string;
   fields: Record<string, string | string[]>;
-  readonly validation_warning?: CopyWarning | null;
   project: number | null;
   creative: number | null;
   source_mode: AdCopyVariationSourceMode;
@@ -106,7 +99,7 @@ export type VariationBatchStatus = {
       count_completed: number;
       items: (
         | null
-        | { status: 'preview'; fields: AdCopyVariationCopy; readonly validation_warning?: CopyWarning | null }
+        | { status: 'preview'; fields: AdCopyVariationCopy }
         | { status: 'failed'; error?: string; violations?: BatchFieldFailure['violations'] }
       )[];
     } & (

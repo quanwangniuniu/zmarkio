@@ -131,22 +131,6 @@ describe('insertVariations', () => {
     expect(counter.queries()).toBe(2);
   });
 
-  it('keeps a saved CTA fallback warning through edits until explicitly cleared', async () => {
-    const batchId = randomUUID();
-    const draft = variation(`cta-${batchId}`, batchId, 0);
-    const warning = { field: 'cta', rule: 'cta_fallback', replacement: 'SHOP_NOW' } as const;
-    draft.fields.cta = warning.replacement;
-    const [row] = await insertVariations(fixture.schema, [{ ...draft, validationWarning: warning }]);
-    await expect(findVariationById(fixture.schema, row.id)).resolves.toMatchObject({ validationWarning: warning });
-
-    const edited = await updateVariationFields(fixture.schema, row, { fields: { cta: 'LEARN_MORE' } });
-    expect(edited.fields.cta).toBe('LEARN_MORE');
-    expect(edited.validationWarning).toEqual(warning);
-
-    const cleared = await updateVariationFields(fixture.schema, edited, { validationWarning: null });
-    expect(cleared.validationWarning).toBeNull();
-  });
-
   it('keeps platform fields and merges concurrent edits to distinct keys', async () => {
     const batchId = randomUUID();
     const meta = variation(`meta-${batchId}`, batchId, 0);

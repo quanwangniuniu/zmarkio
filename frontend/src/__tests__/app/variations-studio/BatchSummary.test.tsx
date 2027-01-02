@@ -36,7 +36,7 @@ const platforms: StudioPlatformSpec[] = [
     fields: ['Hook', 'Headline', 'Description', 'CTA'].map(label => ({
       key: label.toLowerCase(), label, required: true, type: 'string', limits: {},
     })),
-    cta: { kind: 'enum', field: 'cta', values: ['SHOP_NOW', 'LEARN_MORE'] },
+    cta: { kind: 'enum', field: 'cta', values: ['SHOP_NOW'] },
   },
   {
     id: 'text_only', display_name: 'Text only', supports_copy_writes: true,
@@ -52,9 +52,6 @@ const metaDraft = {
   id: 7, slug: 'saved-headline', platform: 'meta', status: 'draft', source_mode: 'custom',
   batch_id: 'batch-1', ...metaCopy, fields: metaCopy,
 };
-const ctaWarning = { field: 'cta', rule: 'cta_fallback', replacement: 'SHOP_NOW' } as const;
-const warnedDraft = { ...metaDraft, validation_warning: ctaWarning };
-const warningText = 'Studio replaced an unsupported CTA with SHOP_NOW during generation.';
 const textDraft = {
   id: 8, slug: 'saved-main-line', platform: 'text_only', status: 'draft', source_mode: 'custom',
   batch_id: 'batch-2', hook: '', headline: '', description: '', cta: '',
@@ -70,7 +67,7 @@ const runningBatch = {
   items: [
     null,
     { status: 'failed', error: 'No copy returned' },
-    { status: 'preview', fields: { ...metaCopy, headline: 'Third preview' }, validation_warning: ctaWarning },
+    { status: 'preview', fields: { ...metaCopy, headline: 'Third preview' } },
   ],
 };
 const headlineFailure = {
@@ -143,7 +140,7 @@ it('keeps out-of-order previews read-only until saved drafts replace them', asyn
     const { batch_id, platform } = body as GenerateVariationRequest;
     jest.mocked(api.get).mockResolvedValueOnce({ data: { ...runningBatch, batch_id, platform } });
     return acceptBatch(body, {
-      count_requested: 3, count_succeeded: 1, count_failed: 2, failed_indices: [0, 1], results: [warnedDraft],
+      count_requested: 3, count_succeeded: 1, count_failed: 2, failed_indices: [0, 1], results: [metaDraft],
     });
   });
   render(<VariationsStudioPage />);
@@ -156,7 +153,6 @@ it('keeps out-of-order previews read-only until saved drafts replace them', asyn
   const [failure, preview] = screen.getAllByRole('article');
   expect(failure).toHaveTextContent(/Variation 2.*No copy returned/);
   expect(preview).toHaveTextContent(/Variation 3.*Preview.*Third preview/);
-  expect(within(preview).getByText(warningText)).toBeVisible();
   expect(screen.queryByRole('button', { name: /Edit variation|Review selected/ })).not.toBeInTheDocument();
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
 
@@ -164,7 +160,6 @@ it('keeps out-of-order previews read-only until saved drafts replace them', asyn
   expect(screen.getByText('Saved headline')).toBeVisible();
   expect(screen.queryByText('Third preview')).not.toBeInTheDocument();
   expect(screen.queryByText(/2 of 3 completed/)).not.toBeInTheDocument();
-  expect(screen.getByText(warningText)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Edit variation 1' })).toBeEnabled();
   expect(screen.getByRole('checkbox', { name: 'Select variation 1 for review' })).toBeEnabled();
 });
@@ -367,63 +362,14 @@ it('keeps the loaded creative and its poll when the sidebar removes the query pa
   expect(get.mock.calls.at(-1)![1]?.signal).toBe(signal);
 });
 
-it('shows the recorded replacement only on the affected draft even when all items succeeded', async () => {
-  const edited = { ...metaCopy, cta: 'LEARN_MORE' };
-  const patch = jest.spyOn(api, 'patch').mockResolvedValue({ data: { ...warnedDraft, fields: edited } });
-  await generate({
-    count_requested: 2, count_succeeded: 2, count_failed: 0, failed_indices: [],
-    results: [{ ...metaDraft, id: 6, slug: 'direct' }, warnedDraft],
-  });
-
-  const [direct, replaced] = await screen.findAllByRole('article');
-  expect(direct).toHaveTextContent('SHOP_NOW');
-  expect(direct).not.toHaveTextContent(warningText);
-  const card = within(replaced);
-  expect(card.getByText('SHOP_NOW').parentElement).toHaveTextContent(warningText);
-  expect(screen.queryByText(/was not saved|0 failed/)).not.toBeInTheDocument();
-
-  fireEvent.click(card.getByRole('button', { name: 'Edit variation 2' }));
-  fireEvent.change(card.getByRole('textbox', { name: 'CTA' }), { target: { value: edited.cta } });
-  fireEvent.click(card.getByRole('button', { name: 'Update' }));
-  expect(await card.findByText('LEARN_MORE')).toBeVisible();
-  expect(card.getByText(warningText)).toBeVisible();
-  expect(patch).toHaveBeenCalledWith(`${draftsUrl}${warnedDraft.slug}/`, { fields: edited });
-});
-
-it('shows the recorded fallback under the TikTok CTA when reopening an AI draft', async () => {
-  const tiktok: StudioPlatformSpec = {
-    id: 'tiktok', display_name: 'TikTok', supports_copy_writes: true,
-    fields: [
-      { key: 'ad_text', label: 'Ad text', required: true, type: 'string', limits: {} },
-      { key: 'call_to_action', label: 'Call to action', required: true, type: 'string', limits: {} },
-    ],
-    cta: { kind: 'enum', field: 'call_to_action', values: ['LEARN_MORE'] },
-  };
-  const row = {
-    ...textDraft, platform: 'tiktok', fields: { ad_text: 'Offer', call_to_action: 'LEARN_MORE' },
-    validation_warning: { field: 'call_to_action', rule: 'cta_fallback', replacement: 'LEARN_MORE' },
-  };
-  jest.spyOn(api, 'post').mockResolvedValue({ data: {} });
-  jest.mocked(api.get).mockResolvedValueOnce({ data: { platforms: [tiktok] } })
-    .mockResolvedValueOnce({ data: { results: [row], count: 1 } });
-  render(<VariationsStudioPage />);
-  await screen.findByRole('textbox', { name: 'Ad text' });
-  fireEvent.click(screen.getByRole('button', { name: 'AI Drafts' }));
-
-  expect((await screen.findByText('Call to action:')).parentElement)
-    .toHaveTextContent('Studio replaced an unsupported CTA with LEARN_MORE during generation.');
-  expect(screen.getByText('Ad text:').parentElement).not.toHaveTextContent('unsupported CTA');
-});
-
 it('shows the original failed item number beside a saved card on partial success', async () => {
   const container = await generate({
     ...failedBatch, count_succeeded: 1, count_failed: 1, failed_indices: [1],
-    results: [warnedDraft],
+    results: [metaDraft],
     field_failures: [headlineFailure],
   });
 
   expect(screen.getByRole('article')).toHaveTextContent('Saved headline');
-  expect(screen.getByRole('article')).toHaveTextContent(warningText);
   expect(container).toHaveTextContent('1 of 2 succeeded. 1 failed. Click “Generate 2 more” to retry.');
   expect(container).toHaveTextContent(/Item 2 in this batch was not saved.*headline: 43 characters \(maximum 40\)/i);
 });
@@ -1200,11 +1146,10 @@ it('clears the creative filter but keeps status and source when finding the late
   await waitFor(() => expect(latest).toBeEnabled());
   fireEvent.change(screen.getByDisplayValue('All sources'), { target: { value: 'custom' } });
   await waitFor(() => expect(latest).toBeEnabled());
-  get.mockResolvedValueOnce({ data: { batch_id: metaDraft.batch_id, results: [warnedDraft] } })
-    .mockResolvedValueOnce({ data: { results: [warnedDraft], count: 1 } });
+  get.mockResolvedValueOnce({ data: { batch_id: metaDraft.batch_id, results: [metaDraft] } })
+    .mockResolvedValueOnce({ data: { results: [metaDraft], count: 1 } });
   fireEvent.click(latest);
   await screen.findByText('Saved headline');
-  expect(screen.getByText('CTA:').parentElement).toHaveTextContent(warningText);
   expect(creative).toHaveValue('');
   expect(confirm).not.toHaveBeenCalled();
   expect(get).toHaveBeenLastCalledWith(draftsUrl, { params: {

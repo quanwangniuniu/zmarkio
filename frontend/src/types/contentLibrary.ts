@@ -1,5 +1,3 @@
-import type { CopyWarning } from './adCopyVariation';
-
 export type LibraryKind = 'sources' | 'patterns' | 'similar' | 'contents';
 
 interface LibraryBase {
@@ -89,7 +87,6 @@ export interface LibraryContent extends LibraryBase {
   brief: string;
   platform: string;
   body: Record<string, string>;
-  readonly validation_warning?: CopyWarning | null;
   score: number | null;
   evaluation: ({ notes?: string } & Record<string, unknown>) | null;
   model_name: string;

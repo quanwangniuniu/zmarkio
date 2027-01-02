@@ -1,6 +1,8 @@
 import { resolveRequestPlatform } from "@/lib/platforms";
+import { completeDraftFields } from "@/lib/variationCopy";
 import { defaultCopyGenerator, OllamaError, type CopyGenerator } from "@/src/ai";
 import { formatCopyViolation } from "@/src/platforms/validateCopy";
+import { applyCtaPolicy } from "@/src/platforms/cta";
 import type { PlatformSpec } from "@/src/platforms";
 import { ApiError } from "@/src/platform/http";
 import { insertLibraryItem, type LibraryRow } from "@/src/repo";
@@ -48,7 +50,10 @@ export async function applyPattern(args: {
     throw new ApiError(502, providerError ?? fallback);
   }
 
-  const { fields, validation_warning } = copies[0];
+  const fields = completeDraftFields(spec, copies[0]);
+  if (spec.cta.kind !== "none") {
+    fields[spec.cta.field] = applyCtaPolicy(spec.cta, fields[spec.cta.field]);
+  }
 
   return insertLibraryItem(args.schema, "contents", {
     project_id: args.pattern.project_id,
@@ -56,7 +61,6 @@ export async function applyPattern(args: {
     brief,
     platform: spec.id,
     body: fields,
-    validation_warning: validation_warning ?? null,
     model_name: generator.modelName,
     created_by_id: BigInt(args.userId),
   });

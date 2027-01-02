@@ -16,7 +16,6 @@ export function serializeVariation(row: VariationRow) {
     source_ref: row.sourceRef,
     platform: row.platform,
     fields: row.fields,
-    validation_warning: row.validationWarning,
     hook: row.hook,
     headline: row.headline,
     description: row.description,

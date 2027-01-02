@@ -13,8 +13,8 @@ import {
 import { buildRetryPrompt, buildSystemPrompt } from '@/src/ai/prompts';
 import { ApiError, isUuid, projectIdParam } from '@/src/platform/http';
 import type { PlatformSpec } from '@/src/platforms';
-import { resolveCtaPolicy } from '@/src/platforms/cta';
-import { UnsupportedCopyRulesError, validateCopy, type CopyViolation, type CopyWarning } from '@/src/platforms/validateCopy';
+import { applyCtaPolicy } from '@/src/platforms/cta';
+import { UnsupportedCopyRulesError, validateCopy, type CopyViolation } from '@/src/platforms/validateCopy';
 import { resolveRequestPlatform } from '@/lib/platforms';
 import { requireProjectForUser } from '@/lib/projects';
 import { assertSafeUrl, BrowserlessError, parseExternalUrl } from '@/lib/urlFetch';
@@ -30,9 +30,8 @@ import { isEarlyReturn } from './types';
 import { sourceModeRegistry } from './modes';
 
 type FieldFailure = { index: number; violations: CopyViolation[] };
-export type DraftFields = { fields: CopyJson; validation_warning?: CopyWarning };
 type Progress = Pick<Awaited<ReturnType<typeof registerGenerationBatch>>, 'record' | 'check'> & {
-  previews?: (DraftFields | null)[];
+  previews?: (CopyJson | null)[];
 };
 
 export type GenerateBatchResponse = {
@@ -62,13 +61,13 @@ export async function generateCopies(
   generator: CopyGenerator,
   progress?: Progress
 ): Promise<{
-  copies: DraftFields[];
+  copies: CopyJson[];
   failedIndices: number[];
   fieldFailures: FieldFailure[];
   providerError?: string;
 }> {
   const systemPrompt = buildSystemPrompt(spec);
-  const ordered: Array<DraftFields | null> = progress?.previews?.slice() ?? Array.from({ length: count }, () => null);
+  const ordered: Array<CopyJson | null> = progress?.previews?.slice() ?? Array.from({ length: count }, () => null);
   const failedIndices: number[] = [];
   const fieldFailures: FieldFailure[] = [];
   let providerError: string | undefined;
@@ -102,9 +101,8 @@ export async function generateCopies(
       // Keep validateCopy outside requestCopy so an invalid platform spec stops the batch before saving.
       const violations = validateCopy(spec, first);
       if (violations.length === 0) {
-        const draft = draftFields(spec, first);
-        ordered[index] = draft;
-        if (progress) await progress.record(index, { status: 'preview', ...draft });
+        ordered[index] = first;
+        if (progress) await progress.record(index, { status: 'preview', fields: draftFields(spec, first) });
         continue;
       }
 
@@ -116,9 +114,8 @@ export async function generateCopies(
         fieldFailures.push({ index, violations: finalViolations });
         if (progress) await progress.record(index, { status: 'failed', violations: finalViolations });
       } else {
-        const draft = draftFields(spec, retry);
-        ordered[index] = draft;
-        if (progress) await progress.record(index, { status: 'preview', ...draft });
+        ordered[index] = retry;
+        if (progress) await progress.record(index, { status: 'preview', fields: draftFields(spec, retry) });
       }
     }
   }
@@ -128,7 +125,7 @@ export async function generateCopies(
   failedIndices.sort((a, b) => a - b);
   fieldFailures.sort((a, b) => a.index - b.index);
   return {
-    copies: ordered.filter((row): row is DraftFields => row !== null),
+    copies: ordered.filter((row): row is CopyJson => row !== null),
     failedIndices,
     fieldFailures,
     providerError,
@@ -140,30 +137,27 @@ type DraftSource = Pick<
   'sourceMode' | 'sourceRef' | 'instruction' | 'creativeId' | 'projectId' | 'createdById' | 'baseCopy'
 >;
 
-function draftFields(spec: PlatformSpec, copy: CopyJson): DraftFields {
+function draftFields(spec: PlatformSpec, copy: CopyJson) {
   const fields = completeDraftFields(spec, copy);
-  if (spec.cta.kind === 'none') return { fields };
-
-  const { field } = spec.cta;
-  const { value, usedFallback } = resolveCtaPolicy(spec.cta, fields[field]);
-  fields[field] = value;
-  if (!usedFallback) return { fields };
-  return { fields, validation_warning: { field, rule: 'cta_fallback', replacement: value } };
+  if (spec.cta.kind !== 'none') {
+    fields[spec.cta.field] = applyCtaPolicy(spec.cta, fields[spec.cta.field]);
+  }
+  return fields;
 }
 
 function draftRows(
   spec: PlatformSpec,
-  drafts: DraftFields[],
+  copies: CopyJson[],
   source: DraftSource,
   batchId: string | null,
   modelName: string
 ): VariationInsert[] {
-  return drafts.map(({ fields, validation_warning }, index) => {
+  return copies.map((copy, index) => {
+    const fields = draftFields(spec, copy);
     return {
       ...source,
       platform: spec.id,
       fields,
-      validationWarning: validation_warning ?? null,
       modelName,
       promptVersion: spec.promptVersion,
       batchId,
@@ -273,7 +267,7 @@ async function startGeneration(
   args: GenerateArgs,
   projectId: bigint,
   batchId: string,
-  admission: { token: string } | { retryUntil: number; previews: (DraftFields | null)[] }
+  admission: { token: string } | { retryUntil: number; previews: (CopyJson | null)[] }
 ): Promise<GenerateResponse> {
   const generator = args.generator ?? defaultCopyGenerator;
   const count = readCount(args.body.count);

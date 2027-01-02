@@ -9,7 +9,6 @@ import * as yup from "yup";
 import { ArrowLeft, Download, Loader2, Pencil } from "lucide-react";
 
 import DashboardLayout from "@/components/dashboard/DashboardLayout";
-import { CopyFieldMessage } from "@/components/variations-studio/CopyFieldMessage";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -35,7 +34,6 @@ import type {
   AdCopyVariationSourceMode,
   AdCopyVariationStatus,
   BatchFieldFailure,
-  CopyWarning,
   StudioPlatformSpec,
   VariationBatchProgress,
 } from "@/types/adCopyVariation";
@@ -91,6 +89,10 @@ const STUDIO_TAB_INACTIVE =
 
 const COUNT_PILL_PRESETS = [5, 10, 20] as const;
 const MAX_COUNT = 50;
+const COPY_LIMIT_UNITS = new Map([
+  ["max_words", "words"],
+  ["max_chars", "characters"],
+]);
 
 const TIKTOK_DRAFT_PREFIX = "tiktok_draft:";
 const DRAFT_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -109,7 +111,6 @@ interface CardState {
   source_mode: AdCopyVariationSourceMode;
   source_ref: string;
   creative_id: number | null;
-  warning?: CopyWarning | null;
   copy: AdCopyVariationCopy;
   draft: AdCopyVariationCopy;
   status: AdCopyVariationStatus;
@@ -156,7 +157,6 @@ function cardFromVariation(row: AdCopyVariation): CardState {
     source_mode: row.source_mode,
     source_ref: row.source_ref || "",
     creative_id: row.creative,
-    warning: row.validation_warning,
     copy,
     draft: { ...copy },
     status: row.status,
@@ -421,7 +421,6 @@ function VariationsStudioContent({ projectId, initialCreativeId, tikTokDraftId }
                 copy,
                 draft: { ...copy },
                 status: updated.status,
-                warning: updated.validation_warning,
                 editing: false,
                 saving: false,
               }
@@ -816,11 +815,14 @@ function VariationsStudioContent({ projectId, initialCreativeId, tikTokDraftId }
                   <li key={index}>
                     <span className="font-medium">Item {index + 1} in this batch was not saved</span>
                     <ul className="ml-5 list-disc">
-                      {violations.map((issue) => (
-                        <li key={`${issue.field}-${issue.rule}`}>
-                          <CopyFieldMessage issue={issue} />
-                        </li>
-                      ))}
+                      {violations.map(({ field, rule, actual, limit }) => {
+                        const unit = COPY_LIMIT_UNITS.get(rule);
+                        return (
+                          <li key={`${field}-${rule}`}>
+                            {field}: {actual}{unit && ` ${unit}`} (maximum {limit})
+                          </li>
+                        );
+                      })}
                     </ul>
                   </li>
                 ))}
@@ -1033,9 +1035,9 @@ function ResultCard({
       </div>
 
       {spec && (card.editing ? (
-        <CopyEditor spec={spec} copy={card.draft} warning={card.warning} onChange={onChangeDraft} />
+        <CopyEditor spec={spec} copy={card.draft} onChange={onChangeDraft} />
       ) : (
-        <CopyFields spec={spec} copy={card.copy} warning={card.warning} />
+        <CopyFields spec={spec} copy={card.copy} />
       ))}
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 pt-4">
@@ -1066,20 +1068,15 @@ function ResultCard({
   );
 }
 
-function CopyFields({ spec, copy, warning }: {
-  spec: StudioPlatformSpec;
-  copy: AdCopyVariationCopy;
-  warning?: CopyWarning | null;
-}) {
+function CopyFields({ spec, copy }: { spec: StudioPlatformSpec; copy: AdCopyVariationCopy }) {
   return (
     <div className="space-y-4">
-      {spec.fields.filter((field) => field.type === "string").map((field) => (
+      {spec.fields.filter((field) => field.type === "string").map(({ key, label }) => (
         <CardField
-          key={field.key}
-          field={field}
-          warning={warning}
-          value={copy[field.key] ?? ""}
-          isCta={spec.cta.kind !== "none" && spec.cta.field === field.key}
+          key={key}
+          label={label}
+          value={copy[key] ?? ""}
+          isCta={spec.cta.kind !== "none" && spec.cta.field === key}
         />
       ))}
     </div>
@@ -1150,11 +1147,11 @@ function BatchProgress({ progress, pending, reconnecting, platforms, onResume, o
                 {item.status === "failed" ? (
                   <div className="text-sm text-amber-900">
                     <p>{item.error || "This variation could not be generated."}</p>
-                    {item.violations?.map((issue) => (
-                      <p key={`${issue.field}-${issue.rule}`}><CopyFieldMessage issue={issue} /></p>
+                    {item.violations?.map(({ field, rule, actual, limit }) => (
+                      <p key={`${field}-${rule}`}>{field}: {actual} {COPY_LIMIT_UNITS.get(rule)} (maximum {limit})</p>
                     ))}
                   </div>
-                ) : spec && <CopyFields spec={spec} copy={item.fields} warning={item.validation_warning} />}
+                ) : spec && <CopyFields spec={spec} copy={item.fields} />}
               </article>
             ))}
           </div>
@@ -1198,12 +1195,11 @@ function PlatformFieldPreview({ spec }: { spec: StudioPlatformSpec }) {
   );
 }
 
-function CopyEditor({ spec, copy, onChange, source = false, warning }: {
+function CopyEditor({ spec, copy, onChange, source = false }: {
   spec: StudioPlatformSpec;
   copy: AdCopyVariationCopy;
   onChange: (copy: AdCopyVariationCopy) => void;
   source?: boolean;
-  warning?: CopyWarning | null;
 }) {
   return (
     <div className="space-y-3">
@@ -1211,7 +1207,6 @@ function CopyEditor({ spec, copy, onChange, source = false, warning }: {
         <label key={key} className={source ? "grid grid-cols-[88px_1fr] items-start gap-2" : "block"}>
           <span className={source ? "pt-1 text-[14px] text-gray-500" : "text-xs font-semibold text-slate-500"}>{label}</span>
           <textarea
-            aria-label={label}
             value={copy[key] ?? ""}
             onChange={(e) => onChange({ ...copy, [key]: e.target.value })}
             rows={2}
@@ -1219,23 +1214,17 @@ function CopyEditor({ spec, copy, onChange, source = false, warning }: {
               ? TEXTAREA_BASE
               : "mt-1 w-full resize-y rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm leading-6 text-slate-800 outline-none transition focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15"}
           />
-          <CopyFieldMessage issue={warning} field={key} />
         </label>
       ))}
     </div>
   );
 }
 
-function CardField({ field, value, isCta, warning }: {
-  field: StudioPlatformSpec["fields"][number];
-  value: string;
-  isCta: boolean;
-  warning?: CopyWarning | null;
-}) {
+function CardField({ label, value, isCta }: { label: string; value: string; isCta: boolean }) {
   const valueClass = "min-h-9 whitespace-pre-wrap text-[14px] leading-6 text-slate-800";
   return (
     <div>
-      <div className="mb-1.5 text-xs font-semibold text-slate-500">{field.label}</div>
+      <div className="mb-1.5 text-xs font-semibold text-slate-500">{label}</div>
       {isCta ? (
         value ? (
           <span className="inline-flex rounded bg-gray-100 px-2 py-0.5 font-mono text-[12px] text-gray-700">{value}</span>
@@ -1259,7 +1248,6 @@ function CardField({ field, value, isCta, warning }: {
       ) : (
         <div className={valueClass}>{value || "—"}</div>
       )}
-      <CopyFieldMessage issue={warning} field={field.key} />
     </div>
   );
 }
@@ -1812,7 +1800,7 @@ function AiDraftsTab({
                 </div>
                 {isEditing && spec ? (
                   <div className="mt-4 rounded-lg border border-gray-100 bg-gray-50/60 p-4">
-                    <CopyEditor spec={spec} copy={editingDraft} warning={row.validation_warning} onChange={setEditingDraft} />
+                    <CopyEditor spec={spec} copy={editingDraft} onChange={setEditingDraft} />
                   </div>
                 ) : (
                   <div className="mt-3 grid gap-3 text-[12px] text-gray-500 md:grid-cols-2">
@@ -1820,7 +1808,6 @@ function AiDraftsTab({
                       <div key={field.key} className="min-w-0">
                         <span className="font-medium text-gray-700">{field.label}:</span>{" "}
                         <span className="whitespace-pre-wrap break-words">{row.fields[field.key] || "—"}</span>
-                        <CopyFieldMessage issue={row.validation_warning} field={field.key} />
                       </div>
                     ))}
                     {row.source_ref && !isTikTokDraft && (

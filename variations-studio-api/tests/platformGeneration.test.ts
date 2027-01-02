@@ -116,7 +116,6 @@ describe('platform configuration in generation and creation', () => {
     expect(insertVariations).toHaveBeenLastCalledWith('test_tenant', [expect.objectContaining({
       platform: testTextSpec.id, slug: 'a-shorter-offer', promptVersion: testTextSpec.promptVersion,
       fields: { ad_text: 'A shorter offer', action: 'SKIP', tagline: '' },
-      validationWarning: { field: 'action', rule: 'cta_fallback', replacement: 'SKIP' },
     })], mockTx);
   });
 

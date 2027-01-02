@@ -14,3 +14,8 @@ export function resolveCtaPolicy(policy: CtaPolicy, raw: string) {
     ? { value: normalized, usedFallback: false }
     : { value: policy.fallback, usedFallback: true };
 }
+
+/** Apply a registered policy; free-text and absent CTA policies leave text alone. */
+export function applyCtaPolicy(policy: CtaPolicy, raw: string): string {
+  return resolveCtaPolicy(policy, raw).value;
+}

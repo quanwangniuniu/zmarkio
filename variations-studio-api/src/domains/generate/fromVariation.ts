@@ -98,7 +98,6 @@ function replaceDraft(schema: string, projectId: bigint, row: VariationRow, draf
       current,
       {
         fields: draft.fields,
-        validationWarning: draft.validationWarning ?? null,
         instruction: draft.instruction,
         modelName: draft.modelName,
         promptVersion: draft.promptVersion,
