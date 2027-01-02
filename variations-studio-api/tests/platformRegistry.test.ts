@@ -6,7 +6,7 @@ import {
   listPlatformIds,
   type PlatformSpec,
 } from '@/src/platforms';
-import { applyCtaPolicy } from '@/src/platforms/cta';
+import { resolveCtaPolicy } from '@/src/platforms/cta';
 import { googleRsaSpec } from '@/src/platforms/googleRsa';
 import { metaSpec } from '@/src/platforms/meta';
 
@@ -109,14 +109,16 @@ describe('platform spec validation', () => {
   });
 });
 
-describe('applyCtaPolicy', () => {
-  it.each<[string, PlatformSpec['cta'], string, string]>([
-    ['keeps a Meta value', metaSpec.cta, 'LEARN_MORE', 'LEARN_MORE'],
-    ['normalizes Meta case and spaces', metaSpec.cta, ' learn more ', 'LEARN_MORE'],
-    ['falls back for an unknown Meta value', metaSpec.cta, 'not a known CTA', 'SHOP_NOW'],
-    ['requires an exact match', { ...metaSpec.cta, normalization: 'exact' }, ' LEARN_MORE ', 'SHOP_NOW'],
-    ['leaves free text unchanged', { kind: 'freeText', field: 'action' }, ' Learn More ', ' Learn More '],
-  ])('%s', (_name, policy, raw, expected) => {
-    expect(applyCtaPolicy(policy, raw)).toBe(expected);
+describe('resolveCtaPolicy', () => {
+  it.each<[string, PlatformSpec['cta'], string, string, boolean]>([
+    ['keeps a Meta value', metaSpec.cta, 'LEARN_MORE', 'LEARN_MORE', false],
+    ['keeps an explicit SHOP_NOW without a fallback', metaSpec.cta, 'SHOP_NOW', 'SHOP_NOW', false],
+    ['normalizes Meta case and spaces', metaSpec.cta, ' learn more ', 'LEARN_MORE', false],
+    ['falls back for an unknown Meta value', metaSpec.cta, 'not a known CTA', 'SHOP_NOW', true],
+    ['uses the TikTok fallback', getPlatformSpec('tiktok').cta, 'not a known CTA', 'LEARN_MORE', true],
+    ['requires an exact match', { ...metaSpec.cta, normalization: 'exact' }, ' LEARN_MORE ', 'SHOP_NOW', true],
+    ['leaves free text unchanged', { kind: 'freeText', field: 'action' }, ' Learn More ', ' Learn More ', false],
+  ])('%s', (_name, policy, raw, expected, usedFallback) => {
+    expect(resolveCtaPolicy(policy, raw)).toEqual({ value: expected, usedFallback });
   });
 });
